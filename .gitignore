@@ -1,0 +1,16 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+tools/__pycache__/
+.kotlin/
+dist/
+*.apk
+*.keystore
+*.zip
+tools/out/
+signing/
+backups/

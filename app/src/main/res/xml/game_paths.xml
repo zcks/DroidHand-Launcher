@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Games live anywhere on the card, so the provider is allowed to serve the whole filesystem.
+     Nothing is shared until an emulator is handed one URI with a one-shot read grant. -->
+<paths>
+    <root-path name="root" path="/" />
+    <external-path name="external" path="." />
+</paths>

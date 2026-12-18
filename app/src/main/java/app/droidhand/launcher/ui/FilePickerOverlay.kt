@@ -1,0 +1,171 @@
+package app.droidhand.launcher.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.io.File
+
+/**
+ * 内置文件/目录选择器：替代系统 DocumentsUI（SAF），不依赖外部文件管理器，
+ * 记忆上次目录，触屏点一下选中、再点一下进入/确定，手柄上下 + A/B/+ 操作。
+ */
+@Composable
+fun FilePickerOverlay(
+    title: String,
+    mode: String,
+    dir: File,
+    entries: List<File>,
+    sel: Int,
+    error: String?,
+    canChooseDir: Boolean,
+    dirActionLabel: String,
+    onPick: (Int) -> Unit,
+    onConfirm: (File) -> Unit,
+    onUp: () -> Unit,
+    onChooseDir: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val c = LocalNs2.current
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(sel) {
+        if (entries.isNotEmpty()) listState.animateScrollToItem(sel.coerceIn(0, entries.lastIndex))
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(Color(0xAA000000)).blockTouches(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .width(1380.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(c.surface)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 52.dp, vertical = 30.dp)) {
+                Text(title, color = c.text, fontSize = 32.sp, fontWeight = nsW(FontWeight.Medium))
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    dir.absolutePath,
+                    color = c.sub,
+                    fontSize = 22.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    when (mode) {
+                        "tree" -> "选择包含游戏的宿主目录；进入目标文件夹后点「$dirActionLabel」"
+                        "export_cfg" -> "配置文件会存到当前目录，点「$dirActionLabel」即可开始导出"
+                        "font" -> "只显示 .ttf / .otf / .ttc 字体文件"
+                        "cover", "avatar" -> "只显示图片文件（jpg / png / webp / bmp / gif）"
+                        "import_cfg" -> "只显示 .zip 配置备份文件"
+                        "soundpack" -> "选择包含 move / confirm / back 音频的文件夹，点「$dirActionLabel」导入"
+                        "sfx_move", "sfx_confirm", "sfx_back" -> "只显示音频文件（wav / ogg / mp3 / m4a / flac）"
+                        else -> "点一下选中，再点一下打开 / 确定"
+                    },
+                    color = c.sub,
+                    fontSize = 21.sp
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+
+            LazyColumn(Modifier.fillMaxWidth().height(600.dp)) {
+                item {
+                    Box(
+                        Modifier.fillMaxWidth().height(70.dp)
+                            .clickable { onUp() }
+                            .padding(horizontal = 44.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(".. 上一级", color = c.sub, fontSize = 25.sp)
+                    }
+                }
+                itemsIndexed(entries) { i, f ->
+                    val focused = sel == i
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(70.dp)
+                            .background(if (focused) c.accent.copy(alpha = 0.12f) else Color.Transparent)
+                            .clickable { if (focused) onConfirm(f) else onPick(i) }
+                            .padding(horizontal = 44.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            if (f.isDirectory) "目录" else "文件",
+                            color = if (f.isDirectory) c.name else c.sub,
+                            fontSize = 20.sp
+                        )
+                        Spacer(Modifier.width(18.dp))
+                        Text(
+                            f.name,
+                            color = c.text,
+                            fontSize = 25.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (entries.isEmpty()) {
+                    item {
+                        Box(
+                            Modifier.fillMaxWidth().height(140.dp)
+                                .then(if (canChooseDir) Modifier.clickable { onChooseDir() } else Modifier),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                error ?: "这个目录是空的",
+                                color = if (error != null) Color(0xFFD9534F) else c.sub,
+                                fontSize = 24.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 44.dp, vertical = 22.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (canChooseDir) {
+                    KeyHint("+", dirActionLabel, gap = 10.dp, onClick = { onChooseDir() })
+                }
+                Spacer(Modifier.weight(1f))
+                KeyHint("A", "打开 / 确定", gap = 10.dp, onClick = {
+                    if (sel == -1) {
+                        if (canChooseDir) onChooseDir()
+                    } else {
+                        entries.getOrNull(sel)?.let { onConfirm(it) }
+                    }
+                })
+                KeyHint("B", "关闭", gap = 0.dp, onClick = { onClose() })
+            }
+        }
+    }
+}
