@@ -19,11 +19,11 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 - **共享目录**：`/storage/emulated/0/DroidHand/<宿主>/`（如 `DroidHand/Peanuts`、`DroidHand/Banana`），启动器自动创建；在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
 - **资料库**：我的游戏 / 安卓软件两栏、搜索与拼音首字母定位、排序、批量选择、游戏选项菜单。
 - **封面**：按优先级 用户自设封面 → 手填封面源 → 本地 NUP 图标 → Steam 公开接口（PC 游戏）→ 默认占位。**不内置任何更新源或封面源地址**，均在 设置 → 联网与隐私 / 系统与高级 里手动填写；留空则只用本地图标 / 不检查更新。
-- **设置**：深色主题、界面玻璃效果、主页动效、界面/字体缩放、内置 MiSans 字体（可自选本地字体）、自定义壁纸/动态壁纸/背景音乐。
+- **设置**：深色主题、界面玻璃效果、主页动效、锁屏设置（锁屏齿轮 / 亮屏弹出锁屏）、界面/字体缩放、内置 MiSans 字体（可自选本地字体）。
 - **用户与音效**：多用户各自独立的封面/隐藏/游玩记录/启动参数；用户昵称与头像（12 张自绘预置头像或相册选图）；移动/确认/返回三个槽位可导入自定义音效或音效包。
 - **锁屏**：按同一按键 3 次或点按 HOME 图标 3 次解锁；可开关亮屏弹出锁屏。
 - **快速设置**：长按 HOME 呼出（仅在本前端界面内生效）：亮度、音量、飞行模式、蓝牙、Wi-Fi、全部设置。
-- **相册**：读取系统相册图片/视频，全屏查看、设为壁纸、分享、删除。
+- **相册**：读取系统相册图片/视频，全屏查看、设为系统壁纸、分享、删除。
 - **电源菜单**：休眠 / 重启 / 关机（Root 时通过 su 执行）。
 - **存档与数据**：软件信息里查看存档大小、备份到 `DroidHandSaves`、从最近备份还原；存储清理；配置导出/导入 zip。
 - **手柄按键测试**：显示手柄正面示意图并点亮当前按下的键。
@@ -44,11 +44,12 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 
 ```bash
 echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器不同，已被 .gitignore 忽略
-./gradlew assembleDebug                                   # → app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease                                 # → app/build/outputs/apk/release/app-release.apk
 ```
 
 - 包名 `app.droidhand.launcher`，显示名 `DroidHand`。
-- **签名**：`app/build.gradle.kts` 仅在工作区存在 `../signing/ns2-debug.keystore` 时使用这个固定的本地测试签名；别人 clone 后没有该文件，自动回退 Gradle 默认 debug 签名，可直接编译安装。正式发布请配置自己的 release keystore，不要把 keystore 提交到仓库。
+- 正式版用 `assembleRelease`；`assembleDebug`（输出在 `apk/debug/`）只用于开发调试。
+- **签名**：工作区存在 `../signing/ns2-debug.keystore` 时，release 构建也会用这个固定的本地签名，方便覆盖升级；别人 clone 后没有该文件，需自行配置 release keystore（否则产出未签名的 release 包），debug 构建则自动回退 Gradle 默认 debug 签名可直接安装。不要把 keystore 提交到仓库。
 - 工程路径含中文时 Linux 下需 `export LC_ALL=C.UTF-8`，否则 JVM 可能加载原生库失败。
 
 ## 目录结构

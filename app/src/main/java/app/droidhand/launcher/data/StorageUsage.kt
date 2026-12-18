@@ -194,7 +194,7 @@ object StorageUsage {
             StorageItem(
                 key = "app",
                 title = "启动器数据",
-                detail = "设置、封面、壁纸、字体、音效与存档快照",
+                detail = "设置、封面、字体、音效与存档快照",
                 bytes = appBytes,
                 clearable = false,
             ),

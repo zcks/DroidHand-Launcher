@@ -53,6 +53,8 @@ android {
             if (localDebugKeystore.isFile) signingConfig = signingConfigs.getByName("localDebug")
         }
         release {
+            // 本地有固定 keystore 时给 release 也签上，方便本地覆盖升级；没有则产出未签名包（自行配置 release keystore）。
+            if (localDebugKeystore.isFile) signingConfig = signingConfigs.getByName("localDebug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
