@@ -1821,6 +1821,8 @@ private fun AppRoot(
             }
             i == avatarPickAlbumIndex -> {
                 avatarPickOpen = false
+                // 进相册选头像时连用户卡片一起关掉，否则卡片会盖在相册上，还得先取消。
+                userProfileOpen = false
                 openAlbumForAvatar()
             }
             else -> {
