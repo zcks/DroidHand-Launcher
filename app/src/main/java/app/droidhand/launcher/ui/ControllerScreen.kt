@@ -83,7 +83,6 @@ private val K_BACK = listOf(4, 111)
 fun ControllerScreen(
     pressed: Set<Int>,
     lastCode: Int?,
-    lineArt: Boolean = false,
     onExit: () -> Unit = {},
 ) {
     ControllerLegacy(pressed, lastCode, onExit)

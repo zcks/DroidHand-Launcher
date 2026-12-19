@@ -16,8 +16,8 @@ import java.util.zip.ZipOutputStream
  *
  * 这个 launcher 的个性化数据：SharedPreferences（`droidhand.xml`：主页 pin、用户名/头像路径、封面
  * 路径、启动参数、分类覆盖…）、`filesDir/covers/` 里的封面图、`filesDir/avatars/` 里的
- * 用户头像、`filesDir/sounds/` 里的自定义音效、`filesDir/fonts/` 里的自定义字体，以及
- * `filesDir/wallpaper/` 里的壁纸（prefs 里存的是绝对路径，文件不跟着走的话换机后这些都会退化）。
+ * 用户头像、`filesDir/sounds/` 里的自定义音效、`filesDir/fonts/` 里的自定义字体
+ * （prefs 里存的是绝对路径，文件不跟着走的话换机后这些都会退化）。
  * 导入时会把 prefs 里的旧 files 路径前缀改写成新设备的 filesDir，跨包名/跨设备也能用。
  * ROM、Steam 游戏都是从设备里重新扫出来的，不需要备份。
  */
@@ -28,8 +28,7 @@ object ConfigBackup {
     private const val AVATARS = "avatars/"
     private const val SOUNDS = "sounds/"
     private const val FONTS = "fonts/"
-    private const val WALLPAPER = "wallpaper/"
-    private val EXTRA_DIRS = listOf(SOUNDS to "sounds", FONTS to "fonts", WALLPAPER to "wallpaper")
+    private val EXTRA_DIRS = listOf(SOUNDS to "sounds", FONTS to "fonts")
 
     data class Result(val ok: Boolean, val message: String)
 
@@ -59,7 +58,7 @@ object ConfigBackup {
                 zip.closeEntry()
             }
 
-            // 自定义音效 / 字体 / 壁纸：同样是 prefs 里存绝对路径，文件一并带走。
+            // 自定义音效 / 字体：同样是 prefs 里存绝对路径，文件一并带走。
             val extraCounts = LinkedHashMap<String, Int>()
             for ((prefix, dirName) in EXTRA_DIRS) {
                 val dir = File(ctx.filesDir, dirName)
@@ -80,7 +79,6 @@ object ConfigBackup {
                 .put("avatars", avatars.listFiles()?.count { it.isFile } ?: 0)
                 .put("sounds", extraCounts["sounds"] ?: 0)
                 .put("fonts", extraCounts["fonts"] ?: 0)
-                .put("wallpaper", extraCounts["wallpaper"] ?: 0)
             zip.putNextEntry(ZipEntry("meta.json"))
             zip.write(meta.toString().toByteArray(Charsets.UTF_8))
             zip.closeEntry()
@@ -174,8 +172,7 @@ object ConfigBackup {
                 if (n > 0) {
                     val label = when (dirName) {
                         "sounds" -> "个音效"
-                        "fonts" -> "个字体"
-                        else -> "张壁纸"
+                        else -> "个字体"
                     }
                     parts += "$n $label"
                 }

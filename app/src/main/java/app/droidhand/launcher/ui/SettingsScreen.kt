@@ -276,6 +276,7 @@ fun settingsGroups(
             "about", "系统与高级",
             buildList {
                 add(SettingRow("pad_test", "通用手柄测试", "打开测试页", "pad_test", section = "设备测试"))
+                add(SettingRow("root_check", "Root 能力自检", "检测", "root_check", hint = "检查 root 权限、挂载与可用能力"))
                 add(SettingRow(
                     "update_url", "更新源地址",
                     s.updateUrl.ifBlank { "未配置" },

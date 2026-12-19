@@ -221,8 +221,6 @@ data class Host(
                     }
                 }
             }
-            // 用户填包名添加的自定义宿主：和内置条目一样参与绑定、兜底与 ROM 扫描。
-            found.addAll(customInstalled(ctx))
             cached = found
             return found
         }
@@ -234,95 +232,6 @@ data class Host(
             if (have.any { it.id == wanted.id }) return have.first { it.id == wanted.id }
             // Same family first: a yuzu fork behaves like the one the game was picked for.
             return have.firstOrNull { it.family == wanted.family } ?: have.first()
-        }
-
-        // ---- 用户自定义宿主：设置里填包名，运行时探测，不用重新编译 ----------------
-
-        /** 家族 id 的缺省传参方式；自定义宿主只填包名，其余照同家族的内置条目抄。 */
-        private fun buildCustom(pkg: String, fam: String, activity: String, home: String, label: String): Host {
-            val short = label.filter { it.isLetterOrDigit() }.take(3).uppercase().ifEmpty { "APP" }
-            return when (fam) {
-                "native" -> Host(
-                    id = pkg, label = label, short = short, packages = listOf(pkg),
-                    activity = activity, action = "android.intent.action.MAIN", extra = "game",
-                    handoff = Handoff.PATH_EXTRA, family = Family.NATIVE, home = home,
-                )
-                "ryujinx" -> Host(
-                    id = pkg, label = label, short = short, packages = listOf(pkg),
-                    activity = activity, action = "$pkg.LAUNCH_GAME", extra = "bootPath",
-                    handoff = Handoff.URI_EXTRA, family = Family.RYUJINX, home = home,
-                )
-                "skyline" -> Host(
-                    id = pkg, label = label, short = short, packages = listOf(pkg),
-                    activity = activity, action = "android.intent.action.VIEW",
-                    handoff = Handoff.URI_DATA, family = Family.SKYLINE, home = home,
-                )
-                else -> Host(
-                    id = pkg, label = label, short = short, packages = listOf(pkg),
-                    activity = activity, action = "android.nfc.action.TECH_DISCOVERED",
-                    handoff = Handoff.URI_DATA, family = Family.YUZU, home = home,
-                )
-            }
-        }
-
-        /**
-         * 填包名自动探测：确认包已安装，找出最像"跑游戏"的 exported Activity
-         * （名字带 Emulation 的优先，native 家族找 Launch），包名查不到或找不到返回 null。
-         */
-        fun detectCustom(ctx: android.content.Context, pkg: String, fam: String): Host? {
-            if (pkg.isBlank()) return null
-            val pm = ctx.packageManager
-            val ai = try {
-                pm.getApplicationInfo(pkg, 0)
-            } catch (e: Exception) {
-                return null
-            }
-            val label = try {
-                pm.getApplicationLabel(ai).toString().ifBlank { pkg }
-            } catch (e: Exception) {
-                pkg
-            }
-            val acts = try {
-                pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_ACTIVITIES)
-                    .activities?.toList().orEmpty()
-            } catch (e: Exception) {
-                emptyList()
-            }
-            val launch = try {
-                pm.getLaunchIntentForPackage(pkg)?.component?.className
-            } catch (e: Exception) {
-                null
-            }
-            val usable = acts.filter { it.exported || it.name == launch }
-            // yuzu/skyline 系必须有名字带 Emulation 的 Activity 才算模拟器——
-            // 否则随便一个 app（文件管理器等）都会被当成宿主。ryujinx 系的入口本来就
-            // 叫 MainActivity（Kenji-NX），native 系叫 Launch，允许用启动 Activity 兜底。
-            val pick = usable
-                .firstOrNull { it.name.substringAfterLast('.').equals("EmulationActivity", true) }
-                ?: usable.firstOrNull { it.name.contains("Emulation", true) }
-                ?: (if (fam == "native") usable.firstOrNull { it.name.substringAfterLast('.').equals("Launch", true) } else null)
-                ?: (if (fam == "ryujinx") launch?.let { l -> usable.firstOrNull { it.name == l } } else null)
-                ?: return null
-            val home = launch ?: acts.firstOrNull()?.name ?: return null
-            return buildCustom(pkg, fam, pick.name, home, label)
-        }
-
-        /** 设置里存的自定义宿主列表（"包名|家族id"），逐个探测后返回可用条目。 */
-        private fun customInstalled(ctx: android.content.Context): List<Host> {
-            val entries = try {
-                Store.state.value.customHosts
-            } catch (e: Exception) {
-                emptyList()
-            }
-            if (entries.isEmpty()) return emptyList()
-            val out = ArrayList<Host>(entries.size)
-            for (e in entries) {
-                val pkg = e.substringBefore('|').trim()
-                val fam = e.substringAfter('|', "yuzu").trim().ifEmpty { "yuzu" }
-                if (out.any { it.pkg == pkg } || ALL.any { pkg in it.packages }) continue
-                detectCustom(ctx, pkg, fam)?.let { out.add(it) }
-            }
-            return out
         }
     }
 }

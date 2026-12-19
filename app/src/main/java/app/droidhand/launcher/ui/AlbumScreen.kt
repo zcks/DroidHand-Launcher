@@ -109,7 +109,7 @@ private val ALBUM_TOOLS = listOf(AlbumTool.FILTER, AlbumTool.SORT, AlbumTool.LAY
 
 /**
  * 相册：直接读系统相册（MediaStore，图片 + 视频），新的在前，16:9 格子、选中加环、A 全屏查看。
- * 手柄 +（START）在前面那一项上弹出选项：设为壁纸（仅图片）/ 分享 / 删除；B 或 BACK 关掉选项。
+ * 手柄 +（START）在前面那一项上弹出选项：分享 / 删除；B 或 BACK 关掉选项。
  * Y（或点页眉的排序/类型/存储文字）打开排序/筛选面板：2 排序 + 3 类型 + 3 存储，共 8 行。
  */
 @Composable
@@ -743,7 +743,7 @@ private fun MediaPreview(shot: Gallery.Shot, modifier: Modifier) {
 }
 
 /**
- * 选项弹层：设为壁纸（仅图片）/ 分享 / 删除 / 取消。
+ * 选项弹层：分享 / 删除 / 取消。
  * 文字与顺序由 [albumMenuItems] 决定，App.kt 用同一份定义决定按 A 执行什么。
  * A 确定、B 或 BACK 关闭（按键在 App.kt 里处理）。
  */
@@ -808,9 +808,8 @@ fun AlbumActionSheet(
     }
 }
 
-/** 选项（顺序 = 光标顺序）：图片可设为壁纸、分享、删除、取消。 */
+/** 选项（顺序 = 光标顺序）：分享、删除、取消。 */
 fun albumMenuItems(shot: Gallery.Shot?): List<Pair<String, String>> = buildList {
-    if (shot != null && !shot.isVideo) add("设为壁纸" to "wallpaper")
     add("分享" to "share")
     add("删除" to "delete")
     add("取消" to "cancel")

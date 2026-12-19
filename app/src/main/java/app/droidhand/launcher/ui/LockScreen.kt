@@ -34,7 +34,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -55,10 +54,6 @@ fun LockScreen(
     count: Int,
     fading: Boolean,
     onTap: () -> Unit,
-    wallpaperPath: String? = null,
-    wallpaperMode: String = "cover",
-    videoWallpaper: String? = null,
-    videoPlaying: Boolean = true,
     showGear: Boolean = true,
     onSleep: () -> Unit = {},
 ) {
@@ -118,16 +113,6 @@ fun LockScreen(
                 }
             }
     ) {
-        // 有自定义壁纸：自己再画一层（不透明），再压一层浅白遮罩保证深色字可读。
-        // 不能只把底色改成半透明——那样透出来的是主页，不是壁纸。
-        if (videoWallpaper != null) {
-            // 动态壁纸：锁屏自己再播一份（静音、循环），并保持和主页同一个暂停状态。
-            WallVideo(videoWallpaper, videoPlaying, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(lockVeil()))
-        } else if (wallpaperPath != null) {
-            WallpaperLayer(wallpaperPath, wallpaperMode)
-            Box(Modifier.fillMaxSize().background(lockVeil()))
-        }
         // 中央太阳/齿轮图标：步进动画——每按一次键转一格（45°），带一点弹性回缩
         val iconAngle by animateFloatAsState(
             targetValue = count * 45f,
@@ -240,13 +225,3 @@ fun LockScreen(
 
     }
 }
-
-/**
- * 锁屏的可读性遮罩：以前是整屏一层白（像蒙了层雾），现在改成竖渐变——
- * 中间基本不压（壁纸原色），顶部（状态/时间）和底部（解锁提示、圆点）稍亮一点。
- */
-private fun lockVeil(): Brush = Brush.verticalGradient(
-    0f to Color.Transparent,
-    0.72f to Color.Transparent,
-    1f to Color.White.copy(alpha = 0.30f),
-)

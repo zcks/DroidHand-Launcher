@@ -86,8 +86,6 @@ data class Settings(
     val homeOrder: List<String> = emptyList(),
     /** 资料库排序：0 名称 / 1 最近游玩 / 2 游玩时长 / 3 宿主（全局偏好，不随用户切换）。 */
     val libSort: Int = 0,
-    /** 用户填包名添加的自定义宿主，每项 "包名|家族id"（yuzu/native/ryujinx/skyline）。 */
-    val customHosts: List<String> = emptyList(),
     /**
      * 「宿主接入」里为每个宿主选的前端清单目录（host id → 目录路径）。空 = 不读清单，
      * 一切照旧；选了就按 [FrontendExport] 读，给磁贴补「已准备」状态。
@@ -105,14 +103,8 @@ data class Settings(
     val fontScale: Float = 1f,
     /** 全界面粗体：开 = 所有文字加粗（含原本 Medium 的标题/标签）。 */
     val bold: Boolean = false,
-    /** 自定义壁纸的本地文件路径；null = 用主题背景（系统默认）。 */
-    val wallpaper: String? = null,
-    /** 壁纸铺法：cover = 居中裁切铺满；blur = 原图居中 + 两侧同图模糊。 */
-    val wallpaperMode: String = "cover",
     /** 界面玻璃效果（dock 药丸、设置里的选中行）：开 = 液态玻璃，关 = 原来的实色。 */
     val glassOn: Boolean = true,
-    /** 手柄测试页样式：false = 经典，true = 线稿。 */
-    val padLineArt: Boolean = false,
     /** 首次启动的开机动画是否已经放过（只在第一次启动时播一遍）。 */
     val firstRunSeen: Boolean = false,
     /** 锁屏中间那颗齿轮：显示 / 隐藏。 */
@@ -125,11 +117,6 @@ data class Settings(
     val sleepTimerMin: Int = 0,
     /** 内置文件选择器上次停留的目录（记忆最近目录）。 */
     val recentDir: String? = null,
-    /** 动态壁纸（视频）的本地副本路径；和静态壁纸互斥，有它就不显示静态图。 */
-    val videoWallpaper: String? = null,
-    /** 自定义背景音乐的文件路径 + 开关；开着且可用时压过壁纸自带音轨。 */
-    val bgmPath: String? = null,
-    val bgmOn: Boolean = false,
     /** 主界面动效：true = 滑动/放大/环淡入/按下回弹，false = 改动前的瞬跳无放大。 */
     val homeFx: Boolean = true,
     /** 主页右上角电池图标旁是否显示「100%」数字；无电池设备整组电池信息会隐藏。 */
@@ -379,7 +366,6 @@ object Store {
             libHidden = readList("libHidden"),
             homeOrder = readList("homeOrder"),
             libSort = sp.getInt("libSort", 0),
-            customHosts = readList("customHosts"),
             exportDirs = readMap("exportDirs"),
             lastPlayed = readMap("lastPlayed").mapValues { it.value.toLongOrNull() ?: 0L },
             playtime = readMap("playtime").mapValues { it.value.toLongOrNull() ?: 0L },
@@ -387,19 +373,13 @@ object Store {
             uiScale = sp.getFloat("uiScale", 1f),
             fontScale = sp.getFloat("fontScale", 1f),
             bold = sp.getBoolean("bold", false),
-            wallpaper = sp.getString("wallpaper", null)?.takeIf { java.io.File(it).isFile },
-            wallpaperMode = sp.getString("wallpaperMode", "cover") ?: "cover",
             glassOn = sp.getBoolean("glassOn", true),
-            padLineArt = sp.getBoolean("padLineArt", false),
             firstRunSeen = sp.getBoolean("firstRunSeen", false),
             lockGear = sp.getBoolean("lockGear", true),
             lockOnWake = sp.getBoolean("lockOnWake", true),
             idleSaverMin = sp.getInt("idleSaverMin", 5),
             sleepTimerMin = sp.getInt("sleepTimerMin", 0),
             recentDir = sp.getString("recentDir", null),
-            videoWallpaper = sp.getString("videoWallpaper", null)?.takeIf { java.io.File(it).isFile },
-            bgmPath = sp.getString("bgmPath", null)?.takeIf { java.io.File(it).isFile },
-            bgmOn = sp.getBoolean("bgmOn", false),
             homeFx = sp.getBoolean("homeFx", true),
             showBatteryPercent = sp.getBoolean("showBatteryPercent", true),
             fontPath = sp.getString("fontPath", null),
@@ -439,19 +419,13 @@ object Store {
             .putFloat("uiScale", next.uiScale)
             .putFloat("fontScale", next.fontScale)
             .putBoolean("bold", next.bold)
-            .putString("wallpaper", next.wallpaper)
-            .putString("wallpaperMode", next.wallpaperMode)
             .putBoolean("glassOn", next.glassOn)
-            .putBoolean("padLineArt", next.padLineArt)
             .putBoolean("firstRunSeen", next.firstRunSeen)
             .putBoolean("lockGear", next.lockGear)
             .putBoolean("lockOnWake", next.lockOnWake)
             .putInt("idleSaverMin", next.idleSaverMin)
             .putInt("sleepTimerMin", next.sleepTimerMin)
             .putString("recentDir", next.recentDir)
-            .putString("videoWallpaper", next.videoWallpaper)
-            .putString("bgmPath", next.bgmPath)
-            .putBoolean("bgmOn", next.bgmOn)
             .putBoolean("homeFx", next.homeFx)
             .putBoolean("showBatteryPercent", next.showBatteryPercent)
             .putString("fontPath", next.fontPath)
@@ -478,7 +452,6 @@ object Store {
         putList(ed, "homeHidden", next.homeHidden)
         putList(ed, "libHidden", next.libHidden)
         putList(ed, "homeOrder", next.homeOrder)
-        putList(ed, "customHosts", next.customHosts)
         putMap(ed, "exportDirs", next.exportDirs)
         putMapLong(ed, "lastPlayed", next.lastPlayed)
         putMapLong(ed, "playtime", next.playtime)
@@ -742,137 +715,6 @@ object Store {
         out.absolutePath
     } catch (e: Exception) {
         null
-    }
-
-    /**
-     * 壁纸：把用户选的图拷进 files/wallpaper/wall.jpg，长边压到 1920（1:1 内存 ≈ 8MB，够全屏铺）。
-     * 先 decodeBounds 校验是不是真图片、尺寸别太小；解码失败返回 null，调用方回退默认背景。
-     */
-    fun importWallpaper(ctx: Context, uri: Uri, name: String = "wall.jpg"): String? {
-        return try {
-            val resolver = ctx.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            val w = bounds.outWidth
-            val h = bounds.outHeight
-            if (w <= 0 || h <= 0) return null
-            if (minOf(w, h) < 240) return null
-            val long = maxOf(w, h)
-            var sample = 1
-            while (long / (sample * 2) >= 1920) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                ?: return null
-            val scaled = if (maxOf(bmp.width, bmp.height) > 1920) {
-                val f = 1920f / maxOf(bmp.width, bmp.height)
-                Bitmap.createScaledBitmap(
-                    bmp,
-                    (bmp.width * f).toInt().coerceAtLeast(1),
-                    (bmp.height * f).toInt().coerceAtLeast(1),
-                    true
-                )
-            } else bmp
-            val out = File(dir("wallpaper"), name)
-            out.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            if (scaled !== bmp) bmp.recycle()
-            out.absolutePath
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /**
-     * 每次存壁纸都用一个新文件名（wall_<时间戳>.jpg），旧的全部删掉。
-     * 用固定文件名时，界面那层按 path 缓存的位图不会重载，换图后仍显示上一张。
-     */
-    private fun newWallFile(): File = File(dir("wallpaper"), "wall_" + System.currentTimeMillis() + ".jpg")
-
-    private fun sweepOldWalls(keep: File?) {
-        try {
-            dir("wallpaper").listFiles()?.forEach { f ->
-                if (f.isFile && f.name.startsWith("wall_") && f.name != keep?.name) f.delete()
-            }
-        } catch (e: Exception) {
-        }
-    }
-
-    /** 比例没对上时先存成 pending.jpg，选定处理方式后再提升成正式壁纸。 */
-    fun promoteWallpaper(pending: String): String? = try {
-        val src = File(pending)
-        val dst = newWallFile()
-        src.copyTo(dst, overwrite = true)
-        src.delete()
-        sweepOldWalls(dst)
-        dst.absolutePath
-    } catch (e: Exception) {
-        null
-    }
-
-    /** 用户取消：把 pending 图删掉，设置保持不变。 */
-    fun dropPendingWallpaper() {
-        try {
-            File(dir("wallpaper"), "pending.jpg").delete()
-        } catch (e: Exception) {
-        }
-    }
-
-    /** AI 扩图产出的 16:9 图直接当壁纸。 */
-    fun saveWallpaperBitmap(bmp: Bitmap): String? = try {
-        val out = newWallFile()
-        out.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-        sweepOldWalls(out)
-        out.absolutePath
-    } catch (e: Exception) {
-        null
-    }
-
-    /** 动态壁纸：把系统相册里的视频拷一份到 files/wallpaper/video.mp4（副本不受相册权限影响）。 */
-    fun importVideoWallpaper(ctx: Context, uri: Uri): String? = try {
-        val dst = File(dir("wallpaper"), "video.mp4")
-        ctx.contentResolver.openInputStream(uri)?.use { i ->
-            dst.outputStream().use { o -> i.copyTo(o) }
-        }
-        if (dst.length() < 64 * 1024L) {
-            dst.delete()
-            null
-        } else {
-            dst.absolutePath
-        }
-    } catch (e: Exception) {
-        null
-    }
-
-    /** 背景音乐：拷进 files/bgm.mp3。 */
-    fun importBgm(ctx: Context, uri: Uri): String? = try {
-        val dst = File(base, "bgm.mp3")
-        ctx.contentResolver.openInputStream(uri)?.use { i ->
-            dst.outputStream().use { o -> i.copyTo(o) }
-        }
-        if (dst.length() < 4096L) {
-            dst.delete()
-            null
-        } else {
-            dst.absolutePath
-        }
-    } catch (e: Exception) {
-        null
-    }
-
-    fun clearVideoWallpaper() {
-        try {
-            File(dir("wallpaper"), "video.mp4").delete()
-        } catch (e: Exception) {
-        }
-    }
-
-    /** 恢复默认背景：删掉所有壁纸文件（设置里的 wallpaper 由调用方清空）。 */
-    fun clearWallpaper() {
-        try {
-            sweepOldWalls(null)
-            File(dir("wallpaper"), "wall.jpg").delete()
-            File(dir("wallpaper"), "pending.jpg").delete()
-        } catch (e: Exception) {
-        }
     }
 
     /** Copies a font the user picked into app storage; the picker's URI may not outlive a reboot. */

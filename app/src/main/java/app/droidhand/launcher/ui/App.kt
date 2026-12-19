@@ -224,7 +224,6 @@ fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false) {
             Box(Modifier.fillMaxSize().background(LocalDroidHand.current.bg)) {
                 CompositionLocalProvider(
                     LocalPageWidth provides pageW,
-                    LocalWallpaperPath provides null,
                     app.droidhand.launcher.ui.LocalGlassOn provides settings.glassOn,
                 ) {
                     RootGate(activity) {
@@ -494,8 +493,6 @@ private fun AppRoot(
     var albumIndex by remember { mutableStateOf(0) }
     var albumViewing by remember { mutableStateOf(-1) }
     var albumLoading by remember { mutableStateOf(false) }
-    /** 壁纸比例不符时的处理方式弹层：待定的临时图 + 光标位置。 */
-
     /** 相册选项弹层（+ 键打开）：光标位置 + 是否打开。 */
     var albumMenu by remember { mutableStateOf(false) }
     var albumMenuIndex by remember { mutableStateOf(0) }
@@ -768,9 +765,6 @@ private fun AppRoot(
     val updScrollState = rememberScrollState()
     /** 关于弹层正文滚动：长说明可上下滚动查看。 */
     val aboutScrollState = rememberScrollState()
-    /** 添加自定义宿主：应用列表弹层（"名字（包名）"），选中按 A 确定后再做家族分析。 */
-    var customPickOpen by remember { mutableStateOf(false) }
-    var customPickSel by remember { mutableStateOf(0) }
     /** 当前用户弹层：点头像/设置里「当前用户」打开（改名、换头像、删除）。 */
     var userProfileOpen by remember { mutableStateOf(false) }
     var userProfileSel by remember { mutableStateOf(0) }
@@ -785,8 +779,6 @@ private fun AppRoot(
     /** 预置头像选择弹层（v1.0.221）：0..11 = 预置网格，12 = 从相册选择，13 = 取消。 */
     var avatarPickOpen by remember { mutableStateOf(false) }
     var avatarPickSel by remember { mutableStateOf(0) }
-    /** 列表弹层的数据，打开时一次性取好（label to pkg）。 */
-    var customApps by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     /** 配合 renameOpen：正在编辑的是 args / user_rename / app_rename。 */
     var storeEditField by remember { mutableStateOf("") }
 
@@ -800,7 +792,7 @@ private fun AppRoot(
     val iconDir = remember { File(ctx.filesDir, "icons") }
 
     var hosts by remember { mutableStateOf(Host.installed(ctx)) }
-    // 能力矩阵的行：内置宿主 + 用户自定义宿主；已安装的排前面，未安装的排后面。
+    // 能力矩阵的行：内置宿主；已安装的排前面，未安装的排后面。
     val capHostItems = remember(hosts) {
         val have = hosts.map { it.id }.toSet()
         (Host.ALL + hosts.filter { h -> Host.ALL.none { it.id == h.id } })
@@ -1360,23 +1352,6 @@ private fun AppRoot(
         val shot = albumShots.getOrNull(if (albumViewing >= 0) albumViewing else albumIndex) ?: return
         sfx.play(Slot.BACK)
         when (action) {
-            "wallpaper" -> {
-                albumMenu = false
-                if (shot.isVideo) return
-                scope.launch {
-                    val ok = withContext(Dispatchers.IO) {
-                        try {
-                            ctx.contentResolver.openInputStream(shot.uri)?.use { input ->
-                                android.app.WallpaperManager.getInstance(ctx).setStream(input)
-                            }
-                            true
-                        } catch (e: Exception) {
-                            false
-                        }
-                    }
-                    toast(ctx, if (ok) "已设为系统壁纸" else "设置壁纸失败（系统限制了壁纸权限）")
-                }
-            }
             "share" -> {
                 albumMenu = false
                 try {
@@ -2034,7 +2009,7 @@ private fun AppRoot(
 
     // 顶层弹层是否打开。与 handleKey 同一处判定，避免各处各写一遍漏掉新弹层。
     val modalUpNow = lockOpen || closeOpen || clearDataOpen || uninstallOpen || batchUninstallAsk || updOpen ||
-        storageOpen || manualOpen || statsOpen || keylogOpen || scanlogOpen || capOpen || customPickOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || quickOpen || renameOpen || pickOpen ||
+        storageOpen || manualOpen || statsOpen || keylogOpen || scanlogOpen || capOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || quickOpen || renameOpen || pickOpen ||
         showAbout || setupOpen || launchOverlay != null ||
         infoGame != null || infoApp != null || menuGame != null || menuApp != null ||
         pinItem != null || switchAsk != null || launchFailInfo != null || saveRestoreAsk != null
@@ -2055,7 +2030,6 @@ private fun AppRoot(
         keylogOpen = false
         scanlogOpen = false
         capOpen = false
-        customPickOpen = false
         userPickOpen = false
         userDelAsk = -1
         userProfileOpen = false
@@ -2162,9 +2136,6 @@ private fun AppRoot(
             }
             "glass_on" -> {
                 Store.update { it.copy(glassOn = !it.glassOn) }
-            }
-            "pad_art" -> {
-                Store.update { it.copy(padLineArt = !it.padLineArt) }
             }
             "lock_gear" -> {
                 Store.update { it.copy(lockGear = !it.lockGear) }
@@ -2314,26 +2285,6 @@ private fun AppRoot(
             "apps" -> openApps()
             "default_home" -> openHomeSettingsPage(ctx)
             "home" -> goHomeFromAnywhere()
-            "custom_add" -> {
-                // 打开应用列表弹层：复用抽屉那份完整清单（去重、排除自己、噪音已滤）。
-                scope.launch {
-                    val list = withContext(Dispatchers.IO) { AppList.installed(ctx) }
-                    if (list.isEmpty()) {
-                        toast(ctx, "没有可选的应用")
-                    } else {
-                        customApps = list.map { it.label to it.pkg }
-                        customPickSel = 0
-                        customPickOpen = true
-                    }
-                }
-            }
-            "custom_del" -> {
-                val pkg = row.id.substringAfter("custom_del:").trim()
-                Store.update { s -> s.copy(customHosts = s.customHosts.filterNot { it.substringBefore('|').trim() == pkg }) }
-                hosts = Host.installed(ctx, fresh = true)
-                rescan()
-                toast(ctx, "已删除宿主 $pkg")
-            }
             "root" -> {
                 // 1.0.288：row.value 是显示文案（「按 A 删除」），真实路径在 id 里（root:<路径>）。
                 val path = row.id.removePrefix("root:")
@@ -3186,33 +3137,6 @@ private fun AppRoot(
         }
     }
 
-    /**
-     * 自定义宿主：列表里选定包名后按确定触发分析——按包名自动探测模拟 Activity
-     * （包名里带 native/ryujinx 等关键词时顺带猜家族，猜不出默认 yuzu 系），
-     * 成功则入库并刷新宿主表。
-     */
-    fun confirmCustomPick(pkg: String) {
-        sfx.play(Slot.CONFIRM)
-        customPickOpen = false
-        val fam = when {
-            pkg.contains("nxnative", true) || pkg.contains("banana", true) || pkg.contains("peanuts", true) -> "native"
-            pkg.contains("kenjinx", true) || pkg.contains("ryujinx", true) -> "ryujinx"
-            pkg.contains("skyline", true) || pkg.contains("strato", true) -> "skyline"
-            else -> "yuzu"
-        }
-        val h = Host.detectCustom(ctx, pkg, fam)
-        if (h == null) {
-            toast(ctx, "「${customApps.getOrNull(customPickSel)?.first ?: pkg}」没找到可拉起的模拟 Activity")
-            return
-        }
-        Store.update { s ->
-            s.copy(customHosts = s.customHosts.filterNot { it.substringBefore('|').trim() == pkg } + "$pkg|$fam")
-        }
-        hosts = Host.installed(ctx, fresh = true)
-        rescan()
-        toast(ctx, "已添加宿主「${h.label}」（$fam 系，${h.activity.substringAfterLast('.')}）")
-    }
-
     // —— 手柄键盘的编辑助手：按当前打开的弹窗写对应的草稿 ——
     fun activateBar(idx: Int) {
         sfx.play(Slot.CONFIRM)
@@ -3810,26 +3734,6 @@ private fun AppRoot(
             }
             return true
         }
-
-        // 自定义宿主应用列表：上下移动，A 确定后按包名做家族分析，B/BACK/X 取消。
-        if (customPickOpen) {
-            val n = customApps.size
-            when {
-                up -> {
-                    customPickSel = (customPickSel - 1 + n) % n
-                }
-                down -> {
-                    customPickSel = (customPickSel + 1) % n
-                }
-                okKey -> confirmCustomPick(customApps[customPickSel.coerceIn(0, n - 1)].second)
-                backKey || xKey -> {
-                    customPickOpen = false
-                }
-                else -> Unit
-            }
-            return true
-        }
-
 
         // 头像选择弹层：预置头像（行优先 6 列网格）+ 从相册选择 + 取消。
         if (avatarPickOpen) {
@@ -4620,7 +4524,7 @@ private fun AppRoot(
     val overlaysGone = page != Page.DETAIL && !showIntro && !setupOpen && !lockOpen &&
         !idleSaverOpen &&
         !renameOpen && !closeOpen && !clearDataOpen && !uninstallOpen && !updOpen && !storageOpen &&
-        !customPickOpen && !userPickOpen && userDelAsk < 0 && !userProfileOpen && !avatarPickOpen && !manualOpen && !statsOpen && !keylogOpen && !scanlogOpen && !capOpen && !pickOpen &&
+        !userPickOpen && userDelAsk < 0 && !userProfileOpen && !avatarPickOpen && !manualOpen && !statsOpen && !keylogOpen && !scanlogOpen && !capOpen && !pickOpen &&
         !albumSelOpen && !albumMenu && !powerOpen && !quickOpen && !showAbout &&
         switchAsk == null && diagText == null && homeDiagText == null &&
         launchFailInfo == null && saveRestoreAsk == null &&
@@ -4697,8 +4601,6 @@ private fun AppRoot(
             hideIme()
         } else if (pickOpen) {
             pickOpen = false
-        } else if (customPickOpen) {
-            customPickOpen = false
         } else if (userDelAsk >= 0) {
             userDelAsk = -1
         } else if (userPickOpen) {
@@ -4903,7 +4805,6 @@ private fun AppRoot(
             Page.PAD -> ControllerScreen(
                 pressed = padPressed.keys.toSet(),
                 lastCode = lastPadKey,
-                lineArt = settingsLive.value.padLineArt,
                 onExit = {
                     padPressed.clear()
                     lastPadKey = null
@@ -5432,22 +5333,6 @@ private fun AppRoot(
             )
         }
 
-        if (customPickOpen) {
-            AppPickOverlay(
-                apps = customApps,
-                sel = customPickSel,
-                onMove = { i ->
-                    if (i in customApps.indices) {
-                        customPickSel = i
-                    }
-                },
-                onConfirm = { i -> confirmCustomPick(customApps.getOrNull(i)?.second ?: return@AppPickOverlay) },
-                onClose = {
-                    customPickOpen = false
-                },
-            )
-        }
-
         if (showAbout) {
             AboutOverlay(
                 versionLabel = versionLabel,
@@ -5467,10 +5352,6 @@ private fun AppRoot(
             LockScreen(
                 count = lockCount,
                 fading = lockFade,
-                wallpaperPath = null,
-                wallpaperMode = "cover",
-                videoWallpaper = null,
-                videoPlaying = false,
                 // 总开关（设置里「隐藏」）永远优先；再叠一层「只有亮屏唤醒才画」。
                 showGear = settings.lockGear && lockByWake,
                 onTap = { lockPress(-100) },

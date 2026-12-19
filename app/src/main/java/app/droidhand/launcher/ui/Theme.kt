@@ -96,9 +96,6 @@ val LocalSymFont = staticCompositionLocalOf<FontFamily?> { null }
 /** 界面玻璃效果总开关（设置 → 显示与主题）。关掉后 dock / 设置选中行回到实色。 */
 val LocalGlassOn = androidx.compose.runtime.staticCompositionLocalOf { true }
 
-/** 当前静态壁纸的路径（null = 没设）。dock 的液态玻璃要拿它做"背后模糊"。 */
-val LocalWallpaperPath = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
-
 /**
  * 页面设计宽度（dp）。1920 设计稿下等于 1920；超宽屏（如 2400×1080）时
  * 内容铺满全屏，这里就是实际可用的设计宽，页面用它按比例放大左右边距。

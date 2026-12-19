@@ -690,72 +690,26 @@ data class BarItem(
 /**
  * 液态玻璃底：dock 药丸和系统设置里的选中行共用同一份材质。
  * 参考图里那些"线"是背景透过玻璃看到的，所以这里不画装饰条纹：
- *   1) 背后内容：壁纸 1/4 解码，分 18 条横带逐条按正弦横向偏移几像素——背景纹理跟着弯
- *   2) 只压很薄一层主题色（越透越好，文字靠自身颜色与描边保证可读）
- *   3) 内描边 + 顶部亮边 = 玻璃厚度
+ *   1) 底层压一层半透明主题色（文字靠自身颜色与描边保证可读）
+ *   2) 内描边 + 顶部亮边 = 玻璃厚度
  * [corner] 圆角半径，药丸传一个很大的值（内部按半高收口），列表行传 10~12dp。
  */
 @Composable
 fun Modifier.liquidGlass(
     fallback: Color,
     corner: androidx.compose.ui.unit.Dp,
-    tint: Float = 0.08f,
     topSheen: Float = 0.22f,
     edge: Float = 0.26f,
-    amp: androidx.compose.ui.unit.Dp = 7.dp,
 ): Modifier {
-    // 总开关关掉：直接回到原来的实色，连位图和动画都不启动
+    // 总开关关掉：直接回到原来的实色
     if (!LocalGlassOn.current) {
         return this.drawBehind { drawRect(fallback) }
     }
-    val wall = LocalWallpaperPath.current
-    val small by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = null,
-        wall
-    ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val p = wall ?: return@withContext null
-            try {
-                val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
-                android.graphics.BitmapFactory.decodeFile(p, o)?.asImageBitmap()
-            } catch (e: Exception) {
-                null
-            }
-        }
-    }
-    val t = rememberInfiniteTransition(label = "glass")
-    val phase by t.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Restart),
-        label = "glassPhase"
-    )
-    val img = small
     return this.drawBehind {
         val w = size.width
         val h = size.height
         val r = androidx.compose.ui.geometry.CornerRadius(corner.toPx().coerceAtMost(h / 2f))
-        if (img != null) {
-            val strips = 18
-            val a = amp.toPx()
-            val srcH = img.height.toFloat() / strips
-            val dstH = h / strips
-            for (i in 0 until strips) {
-                val dx = kotlin.math.sin(phase * 6.2831855f + i * 0.55f) * a
-                drawImage(
-                    image = img,
-                    srcOffset = androidx.compose.ui.unit.IntOffset(0, (i * srcH).toInt()),
-                    srcSize = androidx.compose.ui.unit.IntSize(img.width, srcH.toInt().coerceAtLeast(1)),
-                    dstOffset = androidx.compose.ui.unit.IntOffset((dx - a).toInt(), (i * dstH).toInt()),
-                    dstSize = androidx.compose.ui.unit.IntSize((w + a * 2).toInt(), dstH.toInt() + 2),
-                    alpha = 1f,
-                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
-                )
-            }
-            drawRect(fallback.copy(alpha = tint))
-        } else {
-            drawRect(fallback.copy(alpha = 0.55f))
-        }
+        drawRect(fallback.copy(alpha = 0.55f))
         // 折射感：上亮下暗——顶部厚玻璃的受光边
         drawRoundRect(
             brush = Brush.verticalGradient(
@@ -934,158 +888,6 @@ fun BatteryGlyph(level: Int, charging: Boolean, tint: Color, bg: Color, size: Dp
  *   3) 左上镜面高光点 = 液体反光
  * 高光色写死（冷白偏蓝），不随深色/浅色主题变化；深浅色只差强度补偿。
  */
-/**
- * 动态壁纸层：最底层播一段静音循环视频，不参与布局。
- * 用 TextureView（不是 VideoView/SurfaceView）：SurfaceView 会在窗口上开洞，
- * 锁屏这种"白垫底"的场景会把下面的主页内容漏出来；TextureView 正常参与层级合成。
- * 暂停时只 pause，纹理保留最后一帧，画面不会消失也不会黑。
- */
-@Composable
-fun WallVideo(path: String?, playing: Boolean, modifier: Modifier = Modifier) {
-    if (path.isNullOrBlank()) return
-    // Wall.rearm 每次回前台 +1：整个 TextureView 连同播放器一起重建，
-    // 因为熄屏/切走后 surface 会被系统收掉，只调 start() 是救不回来的。
-    val epoch = Wall.rearm
-    remember(path) { Unit }
-    androidx.compose.runtime.key(path, epoch) {
-    val holder = remember(path, epoch) { VideoHolder() }
-    androidx.compose.ui.viewinterop.AndroidView(
-        factory = { ctx ->
-            android.view.TextureView(ctx).apply {
-                val tv = this
-                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                        holder.attach(tv, path)
-                        holder.setPlaying(playing)
-                    }
-
-                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
-
-                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                        holder.release()
-                        return true
-                    }
-
-                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
-                }
-            }
-        },
-        update = { holder.setPlaying(playing) },
-        modifier = modifier
-    )
-    DisposableEffect(path, epoch) {
-        onDispose { holder.release() }
-    }
-    }
-}
-
-/** 一个 TextureView + MediaPlayer 的组合（静音、循环）。 */
-private class VideoHolder {
-    private var mp: android.media.MediaPlayer? = null
-    private var want = true
-    private var view: android.view.TextureView? = null
-    private var path: String? = null
-
-    fun attach(view: android.view.TextureView, path: String) {
-        this.view = view
-        this.path = path
-        release()
-        try {
-            val player = android.media.MediaPlayer()
-            player.setDataSource(path)
-            player.isLooping = true
-            player.setVolume(0f, 0f)   // 画面静音；声音交给 WallAudio（背景音乐 / 壁纸音乐）
-            view.surfaceTexture?.let { st -> player.setSurface(android.view.Surface(st)) }
-            player.prepare()
-            if (want) player.start()
-            mp = player
-        } catch (e: Exception) {
-            mp = null
-        }
-    }
-
-    fun setPlaying(on: Boolean) {
-        want = on
-        // 之前没建起来（surface 还没就绪 / 被回收）：恢复播放时重连一次，别停在第一帧
-        if (on && mp == null) {
-            val v = view
-            val p = path
-            if (v != null && p != null && v.isAvailable) attach(v, p)
-            return
-        }
-        val p = mp ?: return
-        try {
-            if (on && !p.isPlaying) p.start() else if (!on && p.isPlaying) p.pause()
-        } catch (e: Exception) {
-        }
-    }
-
-    fun release() {
-        try {
-            mp?.stop()
-        } catch (e: Exception) {
-        }
-        try {
-            mp?.release()
-        } catch (e: Exception) {
-        }
-        mp = null
-    }
-}
-
-@Composable
-fun WallpaperLayer(path: String?, mode: String = "cover") {
-    if (path.isNullOrBlank()) return
-    val c = LocalDroidHand.current
-    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
-        initialValue = null,
-        path
-    ) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                android.graphics.BitmapFactory.decodeFile(path)
-            } catch (e: Exception) {
-                null
-            }
-        }
-    }
-    val image = bmp
-    if (image == null) return
-    Box(Modifier.fillMaxSize()) {
-        if (mode == "blur") {
-            // 两边模糊：同一张图先铺满并重度模糊，再把原图按 Fit 摆中间，空白由模糊底兜住。
-            Image(
-                bitmap = image.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize().blur(46.dp)
-            )
-            Image(
-                bitmap = image.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                alignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Image(
-                bitmap = image.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        // 可读性遮罩：压一点，但不会把壁纸盖死（深浅色各一档）
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(c.bg.copy(alpha = if (c.dark) 0.26f else 0.14f))
-        )
-    }
-}
-
 @Composable
 fun PadChip(tint: Color, compact: Boolean = false) {
     Canvas(Modifier.size(if (compact) 58.dp else 104.dp, if (compact) 30.dp else 44.dp)) {
@@ -1630,9 +1432,9 @@ val MANUAL_LINES = listOf(
     "■ 安卓软件",
     "从 Dock 的「全部游戏」进资料库后，用 RB（或点顶部标签）切到「安卓软件」，那里是已安装应用列表。",
     "■ 相册",
-    "直接读系统相册（图片 + 视频，新的在前）。左右上下选、A 全屏看；视频在全屏里按 A 用系统播放器打开。格子或全屏下按 +（START）弹选项：图片为 设为系统壁纸 / 分享 / 删除 / 取消，视频为 分享 / 删除 / 取消；上下选、A 确定、B 或 BACK 关闭。",
+    "直接读系统相册（图片 + 视频，新的在前）。左右上下选、A 全屏看；视频在全屏里按 A 用系统播放器打开。格子或全屏下按 +（START）弹选项：分享 / 删除 / 取消；上下选、A 确定、B 或 BACK 关闭。",
     "■ 全部游戏（资料库）",
-    "左右选游戏、A 开始；按 Y 打开选项菜单：游戏详情 / 设置封面 / 指定宿主 / 启动参数 / 在宿主里打开 / 归类（安卓软件·我的游戏）/ 排序方式 / 关闭；+ 打开软件信息。",
+    "左右选游戏、A 开始；按 Y 打开选项菜单：游戏详情 / 设置封面 / 指定宿主 / 启动参数 / 在宿主里打开 / 归类（安卓软件·我的游戏）/ 排序方式 / 关闭；+ 打开主页管理页。",
     "■ 封面来源",
     "封面优先级：用户自设封面 > 设置里手填的封面源 > 本地 NUP 图标 > 默认占位；Steam 游戏（DroidDeck）还会按 App ID 从 Steam 公开接口取封面。设置 → 联网与隐私 可关闭「联网获取封面」「联网获取简介」或填写封面源地址。",
     "■ 改名与输入（系统输入法）",
