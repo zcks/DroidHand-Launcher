@@ -5704,7 +5704,7 @@ private fun GameMenu(
             Text(g.name, color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
             Text(if (g.exportOnly) "宿主库（本机没有游戏文件）" else g.path, color = c.sub, fontSize = 19.sp)
             val facts = listOfNotNull(
-                LibItem.Game(g).platform.label,
+                settings.hostOf(g).label,
                 g.titleId?.let { "ID $it" },
                 g.version?.let { "v$it" },
                 g.altName?.takeIf { it != g.name },

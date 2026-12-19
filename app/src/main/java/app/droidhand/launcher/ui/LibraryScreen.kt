@@ -307,7 +307,7 @@ fun LibraryScreen(
                                 )
                             }
                             Text(
-                                item.subtitle,
+                                item.subtitleFor(settings),
                                 color = c.sub,
                                 fontSize = 17.sp,
                                 maxLines = 1,

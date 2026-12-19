@@ -53,7 +53,6 @@ import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.Settings
-import app.droidhand.launcher.data.platform
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -301,7 +300,7 @@ fun SoftwareInfoSheet(
                         Text("软件种类", color = SubInk, fontSize = 21.sp)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            LibItem.Game(game).platform.label + " 软件",
+                            settings.hostOf(game).label + " 软件",
                             color = Ink,
                             fontSize = 26.sp
                         )
@@ -313,7 +312,7 @@ fun SoftwareInfoSheet(
                             when {
                                 introBusy -> "正在联网搜刮介绍…"
                                 intro != null -> intro
-                                else -> localInfo(game)
+                                else -> localInfo(game, settings.hostOf(game).label)
                             },
                             color = Ink,
                             fontSize = 21.sp,
@@ -419,10 +418,10 @@ fun SoftwareInfoSheet(
 }
 
 /** What to show when the web has nothing: the facts in this ROM, plainly labelled as local. */
-private fun localInfo(g: GameEntry): String = buildString {
+private fun localInfo(g: GameEntry, hostLabel: String): String = buildString {
     append("《").append(g.name).append("》")
     append(" · ")
-    append(LibItem.Game(g).platform.label + " 软件")
+    append(hostLabel + " 软件")
     append(" · 版本 ").append(g.version ?: "1.0.0")
     g.titleId?.let { append(" · ID ").append(it) }
     append("。联网没有搜到可用的介绍，以上是本机文件信息；选中「重新搜刮介绍」可重试。")

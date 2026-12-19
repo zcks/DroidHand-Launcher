@@ -6,10 +6,8 @@ enum class LibTab { GAMES, APPS }
 /** Which column an item sits in. A manual choice beats the automatic one. */
 enum class LibKind { GAME, APP }
 
-/** What a tile actually is, guessed from the dump or from the app's own category. */
+/** Android 应用在资料库里的分类标签。游戏的显示标签直接用宿主名（见 [subtitleFor]）。 */
 enum class Platform(val label: String) {
-    GEN1("一代"),
-    GEN2("二代"),
     ANDROID_GAME("安卓游戏"),
     ANDROID_APP("安卓软件"),
 }
@@ -21,8 +19,13 @@ enum class Platform(val label: String) {
 sealed class LibItem {
     abstract val key: String
     abstract val name: String
-    abstract val platform: Platform
     abstract val subtitle: String
+
+    /** 资料库副标题：游戏用实际宿主的显示名（Peanuts Native / Banana Native…），应用用平台标签。 */
+    fun subtitleFor(settings: Settings): String = when (this) {
+        is Game -> settings.hostOf(e).label + (e.version?.let { " · v$it" } ?: "")
+        is App -> subtitle
+    }
 
     /** A-Z, or "#" for digits, CJK titles and anything else. */
     val letter: String
@@ -38,31 +41,17 @@ sealed class LibItem {
     data class Game(val e: GameEntry) : LibItem() {
         override val key: String get() = e.key
         override val name: String get() = e.name
-        override val platform: Platform get() = e.platform
-        override val subtitle: String
-            get() = platform.label + (e.version?.let { " · v$it" } ?: "")
+        override val subtitle: String get() = e.host.label + (e.version?.let { " · v$it" } ?: "")
     }
 
     data class App(val a: AppInfo) : LibItem() {
         override val key: String get() = a.key
         override val name: String get() = a.label
-        override val platform: Platform
+        val platform: Platform
             get() = if (a.isGame) Platform.ANDROID_GAME else Platform.ANDROID_APP
         override val subtitle: String get() = if (a.isSteam) "Steam" else platform.label
     }
 }
-
-/**
- * 二代标题 ID 以 04 开头，一代以 01 开头（见 Host.guess）。没有标题 ID 的文件跟随所交给的宿主：
- * 只有原生二代前端接收 04 转储，yuzu 系和其它宿主都按一代处理。
- */
-val GameEntry.platform: Platform
-    get() = when {
-        titleId?.startsWith("04", ignoreCase = true) == true -> Platform.GEN2
-        titleId?.startsWith("01", ignoreCase = true) == true -> Platform.GEN1
-        host.id == "banana" -> Platform.GEN2
-        else -> Platform.GEN1
-    }
 
 fun Settings.kindOf(item: LibItem): LibKind = when (kindOverride[item.key]?.uppercase()) {
     "GAME" -> LibKind.GAME
