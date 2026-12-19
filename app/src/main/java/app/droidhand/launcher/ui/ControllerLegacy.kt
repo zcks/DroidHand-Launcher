@@ -88,7 +88,7 @@ fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {})
             Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("手柄按键测试", color = c.text, fontSize = 38.sp, fontWeight = dhW(FontWeight.Medium))
+            Text("手柄按键测试", color = c.text, fontSize = 38.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(24.dp))
             Text(
                 when {

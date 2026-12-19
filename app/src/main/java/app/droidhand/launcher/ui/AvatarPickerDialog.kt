@@ -92,7 +92,7 @@ fun AvatarPickerDialog(
                     "选择头像",
                     color = ink,
                     fontSize = 36.sp,
-                    fontWeight = dhW(FontWeight.Bold)
+                    fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.weight(1f))
                 Text(

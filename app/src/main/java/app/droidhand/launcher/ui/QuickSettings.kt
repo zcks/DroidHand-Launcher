@@ -253,7 +253,7 @@ private fun HeaderRow(st: QuickState, c: DroidHandColors) {
                 st.clock,
                 color = c.text,
                 fontSize = 30.sp,
-                fontWeight = dhW(FontWeight.Medium),
+                fontWeight = FontWeight.Medium,
                 letterSpacing = 0.4.sp
             )
             Spacer(Modifier.width(14.dp))
@@ -288,7 +288,7 @@ private fun RowItem(item: Int, onPick: (Int) -> Unit, content: @Composable BoxSc
 @Composable
 private fun QuickLabel(text: String, insetX: Dp) {
     Box(Modifier.fillMaxSize().padding(start = insetX), contentAlignment = Alignment.CenterStart) {
-        Text(text, color = Color.White, fontSize = 34.sp, fontWeight = dhW(FontWeight.Normal))
+        Text(text, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Normal)
     }
 }
 

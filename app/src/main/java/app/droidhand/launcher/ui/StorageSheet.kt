@@ -60,7 +60,7 @@ fun StorageSheet(
     SheetShell {
         // 标题 + 右侧内部存储摘要。
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text("存储与数据", color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
+            Text("存储与数据", color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
             Text("内部存储", color = c.sub, fontSize = 20.sp)
             Spacer(Modifier.width(12.dp))
@@ -171,7 +171,7 @@ private fun StorageRow(
                 item.title,
                 color = c.text,
                 fontSize = 25.sp,
-                fontWeight = dhW(FontWeight.Medium),
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -188,7 +188,7 @@ private fun StorageRow(
             StorageUsage.fmtBytes(item.bytes),
             color = c.text,
             fontSize = 26.sp,
-            fontWeight = dhW(FontWeight.Medium),
+            fontWeight = FontWeight.Medium,
             textAlign = TextAlign.End,
             maxLines = 1,
             modifier = Modifier.width(150.dp),
@@ -215,7 +215,7 @@ private fun StorageTag(clearable: Boolean) {
                 "可清理",
                 color = c.name,
                 fontSize = 17.sp,
-                fontWeight = dhW(FontWeight.Medium),
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
         }

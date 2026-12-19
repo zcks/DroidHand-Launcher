@@ -82,7 +82,7 @@ private fun WizardHeader(step: Int) {
         else -> "准备就绪"
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = c.text, fontSize = 34.sp, fontWeight = dhW(FontWeight.Medium))
+        Text(title, color = c.text, fontSize = 34.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             repeat(3) { i ->
@@ -106,7 +106,7 @@ private fun WizardHeader(step: Int) {
 private fun WelcomeStep(sel: Int, onPick: (Int) -> Unit) {
     val c = LocalDroidHand.current
     val lines = listOf(
-        KeyLabels.fix("把装在模拟器宿主里的游戏，集中成一张磁贴桌面，按 A 直接启动。"),
+        "把装在模拟器宿主里的游戏，集中成一张磁贴桌面，按 A 直接启动。",
         "启动器本身不运行游戏，也不改动游戏文件；游戏由你装好的宿主（Peanuts Native、Banana Native 等）实际运行。",
         "游戏文件统一放在共享目录 DroidHand（按宿主分子目录）；封面、简介、游玩时长都记在本机，可随时卸载。",
     )
@@ -211,7 +211,7 @@ private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
     val items = listOf(
         "先安装并打开一次宿主（如 Peanuts Native、Banana Native）——启动器只负责把游戏交给它启动。",
         "在模拟器宿主里把游戏目录设到 DroidHand 下对应宿主的子目录（如 DroidHand/Peanuts），启动器会自动识别。",
-        KeyLabels.fix("回到主页，用十字键选游戏、按 A 开始；在资料库按 Y 可换封面、指定宿主。"),
+        "回到主页，用十字键选游戏、按 A 开始；在资料库按 Y 可换封面、指定宿主。",
         "完整说明随时可看：设置 → 使用说明 → 使用说明书。",
     )
     Column(Modifier.fillMaxWidth()) {
@@ -227,7 +227,7 @@ private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
                         .border(1.dp, c.name, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("${i + 1}", color = c.name, fontSize = 17.sp, fontWeight = dhW(FontWeight.Medium))
+                    Text("${i + 1}", color = c.name, fontSize = 17.sp, fontWeight = FontWeight.Medium)
                 }
                 Spacer(Modifier.width(16.dp))
                 Text(
@@ -281,14 +281,14 @@ private fun ToggleRow(
                 label,
                 color = c.text,
                 fontSize = 24.sp,
-                fontWeight = dhW(FontWeight.Medium),
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 if (on) "开" else "关",
                 color = if (on) c.name else c.sub,
                 fontSize = 20.sp,
-                fontWeight = dhW(FontWeight.Medium),
+                fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.width(12.dp))
             WizardSwitch(on)
@@ -376,6 +376,6 @@ private fun WizardButton(
             .padding(horizontal = 34.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = fg, fontSize = 25.sp, fontWeight = dhW(FontWeight.Medium))
+        Text(text, color = fg, fontSize = 25.sp, fontWeight = FontWeight.Medium)
     }
 }

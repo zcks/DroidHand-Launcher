@@ -66,7 +66,7 @@ fun FilePickerOverlay(
                 .background(c.surface)
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 52.dp, vertical = 30.dp)) {
-                Text(title, color = c.text, fontSize = 32.sp, fontWeight = dhW(FontWeight.Medium))
+                Text(title, color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(10.dp))
                 Text(
                     dir.absolutePath,

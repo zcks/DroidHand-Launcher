@@ -60,10 +60,6 @@ data class Settings(
      * （设置 →「回到前端时结束模拟器」）。开着它时「正在游玩」徽标只闪一下就消失。
      */
     val autoKillHost: Boolean = false,
-    /** Also reap every other installed emulator/frontend, not just the one just used. */
-    val autoKillAllHosts: Boolean = false,
-    /** Treat apps started from "查找软件" the same way as emulators. */
-    val autoKillApps: Boolean = false,
     val covers: Map<String, String> = emptyMap(),
     val hostOverride: Map<String, String> = emptyMap(),
     /** 每宿主的启动参数串（--es/--ez/--ei/--el/--eb 写法），keyed by 宿主 id。 */
@@ -101,8 +97,6 @@ data class Settings(
     val uiScale: Float = 1f,
     /** 字体缩放（0.85..1.15），只影响文字大小。 */
     val fontScale: Float = 1f,
-    /** 全界面粗体：开 = 所有文字加粗（含原本 Medium 的标题/标签）。 */
-    val bold: Boolean = false,
     /** 界面玻璃效果（dock 药丸、设置里的选中行）：开 = 液态玻璃，关 = 原来的实色。 */
     val glassOn: Boolean = true,
     /** 首次启动向导是否已经看过（只在第一次启动时弹一遍）。 */
@@ -128,8 +122,6 @@ data class Settings(
     val sfxConfirm: String? = null,
     val sfxBack: String? = null,
     val sfxOn: Boolean = true,
-    /** 手柄 A/B 互换：开 = 物理 A/B 当作 B/A 用，界面上的按键提示同步换字。 */
-    val abSwap: Boolean = false,
     /** 联网获取封面：扫描/刷新后自动补封面缓存；关掉后不自动联网下载（仍可手动选本地封面图片）。 */
     val netCover: Boolean = true,
     /** 联网获取游戏简介：打开游戏信息时自动查简介；关掉后不自动联网（手动获取仍可用）。 */
@@ -352,8 +344,6 @@ object Store {
             roots = readList("roots"),
             autoScanHosts = sp.getBoolean("autoScanHosts", true),
             autoKillHost = sp.getBoolean("autoKillHost", false),
-            autoKillAllHosts = sp.getBoolean("autoKillAllHosts", false),
-            autoKillApps = sp.getBoolean("autoKillApps", false),
             covers = readMap("covers"),
             hostOverride = readMap("hostOverride"),
             kindOverride = readMap("kindOverride"),
@@ -372,7 +362,6 @@ object Store {
             dark = sp.getBoolean("dark", false),
             uiScale = sp.getFloat("uiScale", 1f),
             fontScale = sp.getFloat("fontScale", 1f),
-            bold = sp.getBoolean("bold", false),
             glassOn = sp.getBoolean("glassOn", true),
             firstRunSeen = sp.getBoolean("firstRunSeen", false),
             lockGear = sp.getBoolean("lockGear", true),
@@ -387,7 +376,6 @@ object Store {
             sfxConfirm = sp.getString("sfxConfirm", null),
             sfxBack = sp.getString("sfxBack", null),
             sfxOn = sp.getBoolean("sfxOn", true),
-            abSwap = sp.getBoolean("abSwap", false),
             netCover = sp.getBoolean("netCover", true),
             netIntro = sp.getBoolean("netIntro", true),
             updateUrl = sp.getString("updateUrl", "") ?: "",
@@ -413,12 +401,9 @@ object Store {
         ed
             .putBoolean("autoScanHosts", next.autoScanHosts)
             .putBoolean("autoKillHost", next.autoKillHost)
-            .putBoolean("autoKillAllHosts", next.autoKillAllHosts)
-            .putBoolean("autoKillApps", next.autoKillApps)
             .putBoolean("dark", next.dark)
             .putFloat("uiScale", next.uiScale)
             .putFloat("fontScale", next.fontScale)
-            .putBoolean("bold", next.bold)
             .putBoolean("glassOn", next.glassOn)
             .putBoolean("firstRunSeen", next.firstRunSeen)
             .putBoolean("lockGear", next.lockGear)
@@ -433,7 +418,6 @@ object Store {
             .putString("sfxConfirm", next.sfxConfirm)
             .putString("sfxBack", next.sfxBack)
             .putBoolean("sfxOn", next.sfxOn)
-            .putBoolean("abSwap", next.abSwap)
             .putBoolean("netCover", next.netCover)
             .putBoolean("netIntro", next.netIntro)
             .putString("updateUrl", next.updateUrl)

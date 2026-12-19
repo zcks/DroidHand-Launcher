@@ -57,7 +57,7 @@ fun GameDetailScreen(
             Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("游戏详情", color = c.text, fontSize = 38.sp, fontWeight = dhW(FontWeight.Medium))
+            Text("游戏详情", color = c.text, fontSize = 38.sp, fontWeight = FontWeight.Medium)
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 64.dp).height(2.dp).background(c.divider))
 
@@ -84,7 +84,7 @@ fun GameDetailScreen(
                     entry.name,
                     color = c.text,
                     fontSize = 40.sp,
-                    fontWeight = dhW(FontWeight.Medium),
+                    fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

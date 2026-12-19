@@ -77,7 +77,7 @@ object SessionGuard {
         trace( "settle: kind=$kind away=${away}ms raw=$raw")
         if (away < MIN_AWAY_MS || away > MAX_AGE_MS) return false
 
-        val enabled = if (kind == "app") settings.autoKillApps else settings.autoKillHost
+        val enabled = settings.autoKillHost
         trace( "settle: enabled=$enabled")
         if (!enabled) return true
 
@@ -89,13 +89,7 @@ object SessionGuard {
         }.filter { it != ctx.packageName }
         if (pkgs.isEmpty()) return true
 
-        // Frontends such as Banana/Peanuts can leave a second emulator process behind; the
-        // optional sweep covers every installed host package, including that one.
-        val targets = if (kind == "emu" && settings.autoKillAllHosts) {
-            (pkgs + Host.installed(ctx).flatMap { it.packages }).distinct()
-        } else {
-            pkgs
-        }
+        val targets = pkgs
 
         io.launch {
             delay(GRACE_MS)

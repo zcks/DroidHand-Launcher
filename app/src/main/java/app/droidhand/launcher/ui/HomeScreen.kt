@@ -221,7 +221,7 @@ fun HomeScreen(
             // 排版/字号/线宽按定稿：时钟 30sp Medium、图标墨迹≈28px（线宽 3.0–3.6px）、间距 14dp、百分比距 4dp。
             Text(
                 clock, color = c.text, fontSize = 30.sp,
-                fontWeight = dhW(FontWeight.Medium), letterSpacing = 0.4.sp
+                fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp
             )
             // 关掉的开关整项隐藏、不留空位：每个图标前置 14dp，这样两个都关掉时时间和电池之间也只留 14dp。
             Spacer(Modifier.width(14.dp))
@@ -237,7 +237,7 @@ fun HomeScreen(
                 // 电池外框内高只有 ~12dp，数字塞不进去；放在图标右侧，24sp 与时钟同色
                 Text(
                     "$battery%", color = c.text, fontSize = 24.sp,
-                    fontWeight = dhW(FontWeight.Medium), letterSpacing = 0.3.sp
+                    fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp
                 )
                 // 充电标识：数字右侧的绿色闪电，电池本体保持普通填充不变绿（无电池设备整组隐藏）
                 if (charging) {
@@ -372,7 +372,7 @@ fun HomeScreen(
                     if (loading) "扫描中…" else "还没有找到游戏",
                     color = c.text,
                     fontSize = 32.sp,
-                    fontWeight = dhW(FontWeight.Medium)
+                    fontWeight = FontWeight.Medium
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(

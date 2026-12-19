@@ -257,7 +257,7 @@ fun settingsGroups(
                 )
                 add(SettingRow("add_root", "添加扫描目录", null, "add_root"))
                 s.roots.forEach { r ->
-                    add(SettingRow("root:$r", r.substringAfterLast('/').ifEmpty { r }, KeyLabels.fix("按 A 删除"), "root", danger = true))
+                    add(SettingRow("root:$r", r.substringAfterLast('/').ifEmpty { r }, "按 A 删除", "root", danger = true))
                 }
                 add(SettingRow("rescan", "重新扫描", null, "rescan", hint = "游戏文件有增减时手动来一次"))
             }
@@ -314,7 +314,7 @@ fun settingsGroups(
         SettingsGroup(
             "manual", "使用说明",
             listOf(
-                SettingRow("manual_open", "使用说明书", KeyLabels.fix("按 A 查看"), "manual_open"),
+                SettingRow("manual_open", "使用说明书", "按 A 查看", "manual_open"),
                 SettingRow("version", "当前版本", versionLabel, "version", hint = "当前安装的版本号"),
             )
         )

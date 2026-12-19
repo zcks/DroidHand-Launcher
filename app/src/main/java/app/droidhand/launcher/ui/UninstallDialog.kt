@@ -83,7 +83,7 @@ fun UninstallDialog(
                 }
                 Spacer(Modifier.width(48.dp))
                 Column {
-                    Text("注意：将卸载本软件。", color = warn, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
+                    Text("注意：将卸载本软件。", color = warn, fontSize = 30.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(16.dp))
                     Text(
                         "「${app?.label ?: "此软件"}」会从这台设备上删除，软件本身连同它的全部数据、存档和设置一起消失，此操作无法恢复。",

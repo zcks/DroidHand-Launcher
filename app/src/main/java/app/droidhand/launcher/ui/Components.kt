@@ -537,7 +537,7 @@ fun GameTile(
                                 labelFor(entry.name),
                                 color = Color.White.copy(alpha = 0.96f),
                                 fontSize = fontFor(labelFor(entry.name)),
-                                fontWeight = dhW(FontWeight.Medium),
+                                fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center,
                                 lineHeight = fontFor(labelFor(entry.name)) * 1.18f,
                                 maxLines = 3,
@@ -616,7 +616,7 @@ fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
                     "正在游玩",
                     color = Color.White,
                     fontSize = 32.sp,
-                    fontWeight = dhW(FontWeight.Medium),
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
             }
@@ -646,7 +646,7 @@ fun RunningMiniBadge(modifier: Modifier = Modifier) {
             "正在游玩",
             color = Color.White,
             fontSize = 22.sp,
-            fontWeight = dhW(FontWeight.Medium),
+            fontWeight = FontWeight.Medium,
             maxLines = 1
         )
     }
@@ -987,8 +987,7 @@ fun KeyHint(
     val c = LocalDroidHand.current
     val fg = tint ?: c.text
     val symbols = LocalSymFont.current
-    // A/B 交换开启时，提示上的 A/B 要跟着物理键一起换字（设置里只拨一个开关，所有提示同步变）。
-    val label = KeyLabels.button(button)
+    val label = button
     val glyph = SYMBOLS[label]
     val dirs = padDirs(label)
     val press = remember { MutableInteractionSource() }
@@ -1057,7 +1056,7 @@ fun KeyHint(
                 }
             }
             Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
-            Text(text, color = fg, fontSize = if (compact) 22.sp else 32.sp, fontWeight = dhW(FontWeight.Medium))
+            Text(text, color = fg, fontSize = if (compact) 22.sp else 32.sp, fontWeight = FontWeight.Medium)
             }
         }
         Spacer(Modifier.width(gap))
@@ -1541,14 +1540,14 @@ fun ManualOverlay(
                 }
                 .padding(30.dp)
         ) {
-            Text("使用说明书", color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
+            Text("使用说明书", color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
 
             Spacer(Modifier.height(16.dp))
             MANUAL_LINES.drop(scroll).take(14).forEach { line ->
                 val head = line.startsWith("■")
                 Text(
-                    KeyLabels.fix(line.removePrefix("■ ")),
+                    line.removePrefix("■ "),
                     color = if (head) c.name else c.text,
                     fontSize = if (head) 24.sp else 20.sp,
                     fontWeight = if (head) FontWeight.Medium else FontWeight.Normal,
@@ -1614,7 +1613,7 @@ fun AboutOverlay(
                 .padding(horizontal = 42.dp, vertical = 30.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("关于 / 启动器接口", color = c.text, fontSize = 32.sp, fontWeight = dhW(FontWeight.Medium))
+                Text("关于 / 启动器接口", color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
                 Text("DroidHand Launcher $versionLabel", color = c.sub, fontSize = 20.sp)
             }
@@ -1628,7 +1627,7 @@ fun AboutOverlay(
                 ABOUT_PARAS.forEach { p ->
                     val head = p.startsWith("已适配")
                     Text(
-                        KeyLabels.fix(p),
+                        p,
                         color = if (head) c.name else c.text,
                         fontSize = if (head) 21.sp else 20.sp,
                         fontWeight = if (head) FontWeight.Medium else FontWeight.Normal,

@@ -84,7 +84,7 @@ fun UserProfileDialog(
                         name,
                         color = ink,
                         fontSize = 36.sp,
-                        fontWeight = dhW(FontWeight.Bold),
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

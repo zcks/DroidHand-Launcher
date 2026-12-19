@@ -282,7 +282,7 @@ fun AlbumScreen(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (pickAvatar) "选择头像图片" else "相册",
-                    color = c.text, fontSize = 40.sp, fontWeight = dhW(FontWeight.Medium)
+                    color = c.text, fontSize = 40.sp, fontWeight = FontWeight.Medium
                 )
             }
             Row(
@@ -664,7 +664,7 @@ private fun BoxScope.VideoBadge(durationMs: Long) {
         "视频 " + clock(durationMs),
         color = Color.White,
         fontSize = 17.sp,
-        fontWeight = dhW(FontWeight.Medium),
+        fontWeight = FontWeight.Medium,
         modifier = Modifier
             .align(Alignment.BottomEnd)
             .padding(8.dp)
@@ -805,7 +805,7 @@ fun AlbumActionSheet(
                         pair.first,
                         color = if (pair.second == "delete") c.accent else c.text,
                         fontSize = 28.sp,
-                        fontWeight = if (on) dhW(FontWeight.Medium) else FontWeight.Normal
+                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal
                     )
                 }
             }

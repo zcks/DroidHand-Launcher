@@ -90,7 +90,7 @@ fun StatsOverlay(
     val totalMs = entries.sumOf { it.playedMs }
     OverlayCard(width = 1440, onScroll = onScroll) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("游玩统计", color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
+            Text("游玩统计", color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(18.dp))
             Text(
                 if (entries.isEmpty()) "还没有记录" else "共 ${entries.size} 款 · 累计 ${playTime(totalMs)}",

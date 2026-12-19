@@ -109,7 +109,7 @@ fun UserSheet(
                 "切换用户",
                 color = c.text,
                 fontSize = 24.sp,
-                fontWeight = dhW(FontWeight.Bold),
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 123.dp, top = 60.dp)
             )
 
@@ -231,7 +231,7 @@ private fun UserSlot(
             // 当前用户用主题蓝标出来。
             color = if (isCurrent) c.name else c.text,
             fontSize = 24.sp,
-            fontWeight = dhW(FontWeight.Medium),
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

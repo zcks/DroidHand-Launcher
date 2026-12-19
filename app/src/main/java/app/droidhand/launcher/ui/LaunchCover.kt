@@ -46,7 +46,6 @@ data class LaunchCoverSpec(
     val hostLabel: String,
     val cancelHint: String,
     val dark: Boolean,
-    val bold: Boolean = false,
     val uiScale: Float = 1f,
     val fontScale: Float = 1f,
 )
@@ -396,10 +395,7 @@ private class LaunchCoverView(
         val barW = 720f * s
         val barH = 12f * s
 
-        textPaint.typeface = Typeface.create(
-            Typeface.DEFAULT,
-            if (spec.bold) Typeface.BOLD else Typeface.NORMAL,
-        )
+        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
 
         fun heightOf(size: Float): Float {
             textPaint.textSize = size
@@ -490,7 +486,7 @@ private class LaunchCoverView(
         textPaint.textSize = hintSize
         textPaint.color = subColor
         fm = textPaint.fontMetrics
-        val hint = KeyLabels.fix(spec.cancelHint)
+        val hint = spec.cancelHint
         canvas.drawText(hint, w / 2f, y - fm.ascent, textPaint)
         val hintW = textPaint.measureText(hint)
         val hintH = fm.descent - fm.ascent

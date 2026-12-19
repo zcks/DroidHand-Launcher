@@ -219,7 +219,7 @@ fun SoftwareInfoSheet(
                         game.name,
                         color = Ink,
                         fontSize = 30.sp,
-                        fontWeight = dhW(FontWeight.Medium),
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -461,7 +461,7 @@ private fun SheetKeyHint(
             Modifier.size(38.dp).clip(CircleShape).border(2.dp, Ink, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(button, color = Ink, fontSize = 20.sp, fontWeight = dhW(FontWeight.Medium))
+            Text(button, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.width(12.dp))
         Text(text, color = Ink, fontSize = 21.sp)
@@ -498,7 +498,7 @@ fun RenameDialog(
         Column(Modifier.fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 48.dp)) {
                 Spacer(Modifier.height(52.dp))
-                Text(title, color = Color.White, fontSize = 52.sp, fontWeight = dhW(FontWeight.Medium))
+                Text(title, color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Medium)
                 if (subtitle.isNotBlank()) {
                     Spacer(Modifier.height(14.dp))
                     Text(
@@ -593,7 +593,7 @@ fun RenameDialog(
                                 "保存",
                                 color = if (valid) Color.White else Color.White.copy(alpha = 0.5f),
                                 fontSize = 28.sp,
-                                fontWeight = dhW(FontWeight.Medium),
+                                fontWeight = FontWeight.Medium,
                             )
                         }
                     }
@@ -756,7 +756,7 @@ fun AppSoftwareSheet(
                         app.label,
                         color = Ink,
                         fontSize = 30.sp,
-                        fontWeight = dhW(FontWeight.Medium),
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

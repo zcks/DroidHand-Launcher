@@ -56,7 +56,7 @@ fun UserDeleteDialog(
                 .background(shell)
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 56.dp, vertical = 44.dp)) {
-                Text("注意：将删除用户「$name」。", color = warn, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
+                Text("注意：将删除用户「$name」。", color = warn, fontSize = 30.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(16.dp))
                 Text(
                     "该用户的封面、隐藏游戏、游玩时长、启动参数等私人数据会一并删除，此操作无法恢复。当前用户会切换到剩余用户中的一位。",

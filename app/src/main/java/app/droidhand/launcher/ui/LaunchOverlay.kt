@@ -114,7 +114,7 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
                         coverLabel(state.name),
                         color = c.text,
                         fontSize = 92.sp,
-                        fontWeight = dhW(FontWeight.Medium),
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
@@ -123,7 +123,7 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
                 state.name,
                 color = c.text,
                 fontSize = 40.sp,
-                fontWeight = dhW(FontWeight.Medium),
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(14.dp))
@@ -132,7 +132,7 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
             SweepBar(sweep)
             Spacer(Modifier.height(44.dp))
             Text(
-                KeyLabels.fix(state.cancelHint),
+                state.cancelHint,
                 color = c.sub,
                 fontSize = 19.sp,
                 modifier = Modifier.clickable { onCancel() },

@@ -42,7 +42,7 @@ fun NoticeOverlay(
                 .background(c.surface)
                 .padding(horizontal = 56.dp, vertical = 44.dp)
         ) {
-            Text(title, color = c.text, fontSize = 34.sp, fontWeight = dhW(FontWeight.Medium))
+            Text(title, color = c.text, fontSize = 34.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(20.dp))
             Text(message, color = c.sub, fontSize = 24.sp, lineHeight = 36.sp)
             Spacer(Modifier.height(28.dp))
@@ -54,7 +54,7 @@ fun NoticeOverlay(
                         .clickable { onClose() }
                         .padding(horizontal = 40.dp, vertical = 14.dp)
                 ) {
-                    Text("好", color = Color.White, fontSize = 26.sp, fontWeight = dhW(FontWeight.Medium))
+                    Text("好", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -81,7 +81,7 @@ fun SaveRestoreOverlay(
                 .background(c.surface)
                 .padding(horizontal = 56.dp, vertical = 44.dp)
         ) {
-            Text("还原存档", color = c.text, fontSize = 34.sp, fontWeight = dhW(FontWeight.Medium))
+            Text("还原存档", color = c.text, fontSize = 34.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(20.dp))
             Text(
                 "将用 DroidHandSaves 里的备份「$backupName」覆盖「$gameName」现在的存档。请先退出游戏；覆盖后当前进度无法恢复。",
@@ -106,7 +106,7 @@ fun SaveRestoreOverlay(
                         .clickable { onConfirm() }
                         .padding(horizontal = 36.dp, vertical = 14.dp)
                 ) {
-                    Text("还原", color = Color.White, fontSize = 26.sp, fontWeight = dhW(FontWeight.Medium))
+                    Text("还原", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -136,7 +136,7 @@ fun ConfirmOverlay(
                 .background(c.surface)
                 .padding(horizontal = 56.dp, vertical = 44.dp)
         ) {
-            Text(title, color = c.text, fontSize = 34.sp, fontWeight = dhW(FontWeight.Medium))
+            Text(title, color = c.text, fontSize = 34.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(20.dp))
             Text(message, color = c.sub, fontSize = 24.sp, lineHeight = 36.sp)
             Spacer(Modifier.height(28.dp))
@@ -158,7 +158,7 @@ fun ConfirmOverlay(
                         .clickable { onConfirm() }
                         .padding(horizontal = 36.dp, vertical = 14.dp)
                 ) {
-                    Text(confirmLabel, color = Color.White, fontSize = 26.sp, fontWeight = dhW(FontWeight.Medium))
+                    Text(confirmLabel, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

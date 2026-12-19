@@ -362,7 +362,7 @@ private fun LibTabLabel(text: String, active: Boolean, onClick: () -> Unit) {
             text,
             color = if (active) c.text else c.sub,
             fontSize = 34.sp,
-            fontWeight = dhW(FontWeight.Medium)
+            fontWeight = FontWeight.Medium
         )
         Spacer(Modifier.height(8.dp))
         Box(

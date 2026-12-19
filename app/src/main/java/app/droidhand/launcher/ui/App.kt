@@ -216,7 +216,7 @@ fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false) {
             val f = File(ctx.filesDir, "fonts/symbols.ttf")
             if (f.isFile) f.absolutePath else null
         }
-        DroidHandTheme(settings.dark, settings.fontPath, symbols, bold = settings.bold) {
+        DroidHandTheme(settings.dark, settings.fontPath, symbols) {
             // 页面可用的设计宽（dp）：屏宽 px ÷ 实际 density。16:9 下是 1920，
             // 超宽屏（2400×1080）下是 2400——页面据此把左右边距按比例放大，内容铺满。
             val pageW = (widthPx / (scale * settings.uiScale)).dp
@@ -369,7 +369,7 @@ private fun RootGate(activity: Activity, content: @Composable () -> Unit) {
                 if (phase == RootPhase.REQUESTING) {
                     Spacer(Modifier.height(28.dp))
                     Text(
-                        KeyLabels.fix("请在弹出的授权框里点「允许」；按 B 退出"),
+                        "请在弹出的授权框里点「允许」；按 B 退出",
                         color = c.sub,
                         fontSize = 19.sp,
                     )
@@ -382,7 +382,7 @@ private fun RootGate(activity: Activity, content: @Composable () -> Unit) {
                 }
                 Spacer(Modifier.height(28.dp))
                 Text(
-                    KeyLabels.fix("A / 触屏：请求 Root 权限    B：退出"),
+                    "A / 触屏：请求 Root 权限    B：退出",
                     color = c.sub,
                     fontSize = 19.sp,
                 )
@@ -788,9 +788,7 @@ private fun AppRoot(
         val edition = if (ctx.packageName.endsWith(".test")) "测试版" else "正式版"
         "$v · $edition"
     }
-    // 按键提示里的 A/B 跟着「A/B 互换」换字；必须赶在 settingsGroups / KeyHint 之前写，
-    // 否则切换设置的那一帧文案会慢一拍。Steam 封面后台下载同理受「联网获取封面」控制。
-    KeyLabels.abSwapped = settings.abSwap
+    // Steam 封面后台下载受「联网获取封面」控制。
     SteamList.netEnabled = settings.netCover
     val groups = remember(settings, hosts, versionLabel, games, allFiles) {
         settingsGroups(settings, hosts, versionLabel, games)
@@ -1544,7 +1542,6 @@ private fun AppRoot(
                     hostLabel = host.label,
                     cancelHint = state.cancelHint,
                     dark = settings.dark,
-                    bold = settings.bold,
                     uiScale = settings.uiScale,
                     fontScale = settings.fontScale,
                 ),
@@ -3341,13 +3338,11 @@ private fun AppRoot(
                 val handled = dispatchKey?.invoke(ev) ?: false
                 // 按键兜底音效：具体动作没出声时，按确认/返回/移动给一个提示音。
                 if (handled && page != Page.PAD && sfx.plays == before) {
-                    // 与 dispatchKey 一致：A/B 互换后按逻辑键选音效，物理 B 确认时不应响"返回"。
-                    val lk = KeyLabels.logical(ev.key)
                     when {
-                        lk == Key.ButtonA || lk == Key.DirectionCenter ||
-                            lk == Key.Enter || lk == Key.NumPadEnter ||
-                            lk == Key.Spacebar -> sfx.play(Slot.CONFIRM)
-                        lk == Key.ButtonB || lk == Key.Escape ||
+                        ev.key == Key.ButtonA || ev.key == Key.DirectionCenter ||
+                            ev.key == Key.Enter || ev.key == Key.NumPadEnter ||
+                            ev.key == Key.Spacebar -> sfx.play(Slot.CONFIRM)
+                        ev.key == Key.ButtonB || ev.key == Key.Escape ||
                             code == android.view.KeyEvent.KEYCODE_BACK -> sfx.play(Slot.BACK)
                         else -> sfx.play(Slot.MOVE)
                     }
@@ -3363,8 +3358,7 @@ private fun AppRoot(
 
     dispatchKey = fun(ev: KeyEvent): Boolean {
         if (ev.type != KeyEventType.KeyDown) return false
-        // 「A/B 互换」只在这里换一次：后续所有分支看到的都是逻辑键，提示文案也按同一套换字。
-        val k = KeyLabels.logical(ev.key)
+        val k = ev.key
         val left = k == Key.DirectionLeft
         val right = k == Key.DirectionRight
         val up = k == Key.DirectionUp
@@ -5379,7 +5373,7 @@ private fun GameMenu(
                 .border(1.dp, c.divider, RoundedCornerShape(22.dp))
                 .padding(32.dp)
         ) {
-            Text(g.name, color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
+            Text(g.name, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
             Text(if (g.exportOnly) "宿主库（本机没有游戏文件）" else g.path, color = c.sub, fontSize = 19.sp)
             val facts = listOfNotNull(
                 settings.hostOf(g).label,
@@ -5424,7 +5418,7 @@ private fun AppOptionsMenu(
                 .border(1.dp, c.divider, RoundedCornerShape(22.dp))
                 .padding(32.dp)
         ) {
-            Text(app.label, color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
+            Text(app.label, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
             Text(if (app.isSteam) "由 DroidDeck 提供 · id ${app.steamId}" else app.pkg, color = c.sub, fontSize = 19.sp)
             Text(
                 when {

@@ -78,16 +78,6 @@ private val Dark = DroidHandColors(
 val LocalDroidHand = staticCompositionLocalOf { Light }
 
 /**
- * 全界面粗体开关（设置 → 显示与主题 → 粗体）。
- * 根层把默认文字样式设成 Bold，显式写了 Medium 的地方用 dhW() 跟着变粗。
- */
-val LocalBold = staticCompositionLocalOf { false }
-
-/** 字体粗细：开了粗体就是 Bold，否则用传进来的原值。只能在 @Composable 里用。 */
-@androidx.compose.runtime.Composable
-fun dhW(base: FontWeight): FontWeight = if (LocalBold.current) FontWeight.Bold else base
-
-/**
  * 可选的符号字体（U+E0E0 Ⓐ, U+E0E1 Ⓑ, U+E0EF ⊕ …），用户把字体文件放到
  * `files/fonts/symbols.ttf`; null means the key hints draw their own circles.
  */
@@ -167,12 +157,12 @@ private val schemeDark = darkColorScheme(
 /**
  * 内置 MiSans 静态字体（res/font/misans_{medium,demibold,bold}.ttf，原件未修改）。
  */
-private fun bundledMiSans(bold: Boolean): FontFamily {
+private fun bundledMiSans(): FontFamily {
     // MiSans 的 Regular 在 1080p 小字号下偏细、发虚；界面正文改用 Medium，强调用 Demibold。
     val regular = Font(R.font.misans_medium, FontWeight.Normal)
     val medium = Font(R.font.misans_demibold, FontWeight.Medium)
     val boldFont = Font(R.font.misans_bold, FontWeight.Bold)
-    return if (bold) FontFamily(medium, boldFont) else FontFamily(regular, medium, boldFont)
+    return FontFamily(regular, medium, boldFont)
 }
 
 @Composable
@@ -180,26 +170,24 @@ fun DroidHandTheme(
     dark: Boolean,
     fontPath: String? = null,
     symbolPath: String? = null,
-    bold: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val ctx = LocalContext.current
     val colors = if (dark) Dark else Light
     // A font the user handed us (any .ttf/.otf) replaces the system one for every string on
     // screen; without one the theme uses the bundled MiSans.
-    val family = remember(fontPath, bold) {
+    val family = remember(fontPath) {
         // 默认使用内置 MiSans 静态字体（Medium / Demibold / Bold）；
         // 用户在设置里自选了字体文件时以用户字体为准。
         val path = fontPath?.takeIf { java.io.File(it).isFile }
         if (path != null) {
             try {
-                val base = Typeface.createFromFile(path)
-                FontFamily(if (bold) Typeface.create(base, Typeface.BOLD) else base)
+                FontFamily(Typeface.createFromFile(path))
             } catch (e: Exception) {
-                bundledMiSans(bold)
+                bundledMiSans()
             }
         } else {
-            bundledMiSans(bold)
+            bundledMiSans()
         }
     }
     val symbols = remember(symbolPath) {
@@ -213,8 +201,7 @@ fun DroidHandTheme(
     }
     CompositionLocalProvider(
         LocalDroidHand provides colors,
-        LocalSymFont provides symbols,
-        LocalBold provides bold
+        LocalSymFont provides symbols
     ) {
         MaterialTheme(
             colorScheme = if (dark) schemeDark else schemeLight,
@@ -224,12 +211,10 @@ fun DroidHandTheme(
                 bodyMedium = MaterialTheme.typography.bodyMedium.copy(fontSize = 20.sp),
             ),
             content = {
-                // 开了粗体：默认文字样式直接给 Bold（没显式写 fontSynthesis 的地方靠合成加粗，
-                // 自带粗体字的字体直接用真字形），显式写了 Medium 的由 dhW() 处理。
                 ProvideTextStyle(
                     TextStyle(
                         fontFamily = family ?: FontFamily.Default,
-                        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                        fontWeight = FontWeight.Normal,
                         fontSynthesis = FontSynthesis.All,
                     )
                 ) {
