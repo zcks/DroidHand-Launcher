@@ -121,8 +121,6 @@ data class Settings(
     val recentDir: String? = null,
     /** 主界面动效：true = 滑动/放大/环淡入/按下回弹，false = 改动前的瞬跳无放大。 */
     val homeFx: Boolean = true,
-    /** 性能监控：true = 屏幕顶部显示半透明性能悬浮横条（快速设置「性能监控」开关）。 */
-    val perfHud: Boolean = false,
     /** A .ttf/.otf the user picked: the whole UI is drawn with it instead of the system font. */
     val fontPath: String? = null,
     /** 音效：move/confirm/back 可换成用户自己的音频，其余两个槽位固定内置。 */
@@ -384,7 +382,6 @@ object Store {
             sleepTimerMin = sp.getInt("sleepTimerMin", 0),
             recentDir = sp.getString("recentDir", null),
             homeFx = sp.getBoolean("homeFx", true),
-            perfHud = sp.getBoolean("perfHud", false),
             fontPath = sp.getString("fontPath", null),
             sfxMove = sp.getString("sfxMove", null),
             sfxConfirm = sp.getString("sfxConfirm", null),
@@ -431,7 +428,6 @@ object Store {
             .putInt("sleepTimerMin", next.sleepTimerMin)
             .putString("recentDir", next.recentDir)
             .putBoolean("homeFx", next.homeFx)
-            .putBoolean("perfHud", next.perfHud)
             .putString("fontPath", next.fontPath)
             .putString("sfxMove", next.sfxMove)
             .putString("sfxConfirm", next.sfxConfirm)

@@ -55,8 +55,8 @@ import app.droidhand.launcher.data.QuickSys
  * 行顺序：自動調節亮度 / 亮度 / 音量 / 飛航模式 / 提示 / 使用Bluetooth / 提示 /
  * 使用Wi-Fi / 使用NFC / 全部設定。本机两根传感器都没有（无光线传感器、无 NFC 硬件），
  * 且已 root（系统开关可以直接切、不用跳设置页），所以：
- *   去掉「自动亮度」「使用NFC」两行和两条提示行 → 7 行：亮度 / 音量 / 飞行模式 /
- *   Bluetooth / Wi-Fi / 性能监控 / 全部设置；每行 128dp + 头部 180dp ≈ 1080，不用滚动，
+ *   去掉「自动亮度」「使用NFC」两行和两条提示行 → 剩 6 行：亮度 / 音量 / 飞行模式 /
+ *   Bluetooth / Wi-Fi / 全部设置；每行 150dp + 头部 180dp 正好 1080，不用滚动，
  *   「全部设置」首屏就能点到。
  *
  * 布局：面板贴右、全高、宽 714、底色 #272527；顶部时钟 +（飞行模式图标 / Wi-Fi）
@@ -76,21 +76,19 @@ private val CHEVRON_FG = Color(0xFF8A888B)
 private val CARD_BG = Color(0xFF0A0A0A)
 
 private val HEADER_H = 180.dp
-/** 7 行：180 + 7×128 = 1076，首屏仍全部可见（性能监控加入后从 150 降到 128）。 */
-private val ROW_H = 128.dp
+private val ROW_H = 150.dp
 
-/** 行序（自上而下）。7 行、全部可聚焦。 */
+/** 行序（自上而下）。6 行、全部可聚焦。 */
 object QuickItems {
     const val BRIGHT = 0
     const val VOLUME = 1
     const val FLIGHT = 2
     const val BLUETOOTH = 3
     const val WIFI = 4
-    const val PERF = 5
-    const val ALL = 6
-    const val COUNT = 7
+    const val ALL = 5
+    const val COUNT = 6
     val labels = listOf(
-        "亮度", "音量", "飞行模式", "蓝牙", "Wi-Fi", "性能监控", "全部设置",
+        "亮度", "音量", "飞行模式", "蓝牙", "Wi-Fi", "全部设置",
     )
 }
 
@@ -104,7 +102,6 @@ data class QuickState(
     val flight: Boolean,
     val bluetooth: Boolean,
     val wifi: Boolean,
-    val perfHud: Boolean = false,
 )
 
 /** 行顶端（面板局部 y）：6 × 150 = 900，加头部 180 正好 1080。 */
@@ -207,10 +204,6 @@ fun QuickSettings(
                 RowItem(QuickItems.WIFI, onPick) {
                     QuickLabel(QuickItems.labels[QuickItems.WIFI], insetX = 93.dp)
                     QuickSwitch(st.wifi)
-                }
-                RowItem(QuickItems.PERF, onPick) {
-                    QuickLabel(QuickItems.labels[QuickItems.PERF], insetX = 93.dp)
-                    QuickSwitch(st.perfHud)
                 }
                 RowItem(QuickItems.ALL, onPick) {
                     QuickLabel(QuickItems.labels[QuickItems.ALL], insetX = 93.dp)
