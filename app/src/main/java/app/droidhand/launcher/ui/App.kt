@@ -1077,8 +1077,11 @@ private fun AppRoot(
                 batteryPresent = i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)
                 val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                 val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-                charging = st == BatteryManager.BATTERY_STATUS_CHARGING ||
-                    (st == BatteryManager.BATTERY_STATUS_FULL && plugged != 0)
+                // 本机实测：真在充电时广播里的 status 也常被写成 4(NOT_CHARGING)，
+                // EXTRA_STATUS 不可靠；以「插着充电器」(plugged) 为准，状态栏闪电同口径。
+                charging = plugged != 0 ||
+                    st == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    st == BatteryManager.BATTERY_STATUS_FULL
             }
         }
         // 必须 RECEIVER_EXPORTED：ACTION_BATTERY_CHANGED 是系统保护广播，
@@ -1100,8 +1103,11 @@ private fun AppRoot(
                 batteryPresent = i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)
                 val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                 val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-                charging = st == BatteryManager.BATTERY_STATUS_CHARGING ||
-                    (st == BatteryManager.BATTERY_STATUS_FULL && plugged != 0)
+                // 本机实测：真在充电时广播里的 status 也常被写成 4(NOT_CHARGING)，
+                // EXTRA_STATUS 不可靠；以「插着充电器」(plugged) 为准，状态栏闪电同口径。
+                charging = plugged != 0 ||
+                    st == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    st == BatteryManager.BATTERY_STATUS_FULL
             }
             allFiles = Environment.isExternalStorageManager()
             // Apps come and go behind the launcher's back; re-ask every so often.
