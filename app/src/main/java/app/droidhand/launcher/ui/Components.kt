@@ -208,12 +208,16 @@ private fun DrawScope.drawPad(tint: Color, s: Float, lw: Float, dir: PadDir) {
     drawPath(tri, tint)
 }
 
-/** Small hand-drawn marks: no icon font, no trademarked art, and they stay crisp at any scale. */
+/**
+ * 顶栏小图标专用版本（主页 / 快速设置右上角）：图形与 [Glyph] 完全一致，
+ * 只额外允许指定线宽（设计稿里顶栏图标的笔画粗细与文字竖笔对齐，不再随画布等比缩放）。
+ * strokeWidth 为 null 时沿用原来的 s * 0.085f。
+ */
 @Composable
-fun Glyph(g: Glyph, tint: Color, size: Dp, modifier: Modifier = Modifier) {
+fun Glyph(g: Glyph, tint: Color, size: Dp, modifier: Modifier = Modifier, strokeWidth: Dp? = null) {
     Canvas(modifier.size(size)) {
         val s = minOf(this.size.width, this.size.height)
-        val lw = s * 0.085f
+        val lw = if (strokeWidth != null) strokeWidth.toPx() else s * 0.085f
         val stroke = Stroke(width = lw, cap = StrokeCap.Round)
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
         when (g) {
@@ -295,7 +299,8 @@ fun Glyph(g: Glyph, tint: Color, size: Dp, modifier: Modifier = Modifier) {
                         tint, 213f, 114f, false,
                         topLeft = Offset(apex.x - r, apex.y - r),
                         size = Size(r * 2, r * 2),
-                        style = Stroke(lw * 0.95f, cap = StrokeCap.Round)
+                        // 显式指定线宽时（顶栏）按该线宽画；否则沿用原来的 0.95 折
+                        style = Stroke(if (strokeWidth != null) lw else lw * 0.95f, cap = StrokeCap.Round)
                     )
                 }
                 drawCircle(tint, s * 0.055f, Offset(apex.x, apex.y - s * 0.02f))
@@ -308,11 +313,12 @@ fun Glyph(g: Glyph, tint: Color, size: Dp, modifier: Modifier = Modifier) {
                 val leftDown = Offset(c.x - s * 0.26f, c.y + s * 0.22f)
                 val rightDown = Offset(c.x + s * 0.26f, c.y + s * 0.22f)
                 val leftUp = Offset(c.x - s * 0.26f, c.y - s * 0.22f)
-                drawLine(tint, top, bottom, lw * 0.9f, StrokeCap.Round)
-                drawLine(tint, top, rightUp, lw * 0.9f, StrokeCap.Round)
-                drawLine(tint, rightUp, leftDown, lw * 0.9f, StrokeCap.Round)
-                drawLine(tint, bottom, rightDown, lw * 0.9f, StrokeCap.Round)
-                drawLine(tint, rightDown, leftUp, lw * 0.9f, StrokeCap.Round)
+                val btW = if (strokeWidth != null) lw else lw * 0.9f
+                drawLine(tint, top, bottom, btW, StrokeCap.Round)
+                drawLine(tint, top, rightUp, btW, StrokeCap.Round)
+                drawLine(tint, rightUp, leftDown, btW, StrokeCap.Round)
+                drawLine(tint, bottom, rightDown, btW, StrokeCap.Round)
+                drawLine(tint, rightDown, leftUp, btW, StrokeCap.Round)
             }
             Glyph.BATTERY -> {
                 val w = s * 0.72f
@@ -824,12 +830,13 @@ fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
 fun BatteryGlyph(
     level: Int, charging: Boolean, tint: Color, bg: Color, size: Dp,
     chargeTint: Color = Color(0xFF34C759),
+    strokeWidth: Dp? = null,
 ) {
     Canvas(Modifier.size(size)) {
         val s = this.size.minDimension
         val w = s * 0.82f
         val h = s * 0.42f
-        val lw = s * 0.075f
+        val lw = strokeWidth?.toPx() ?: (s * 0.075f)
         val left = (this.size.width - w - s * 0.07f) / 2f
         val top = (this.size.height - h) / 2f
         val corner = androidx.compose.ui.geometry.CornerRadius(h * 0.30f)

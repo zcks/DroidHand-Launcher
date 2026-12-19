@@ -253,16 +253,17 @@ private fun HeaderRow(st: QuickState, c: DroidHandColors) {
             Text(
                 st.clock,
                 color = c.text,
-                fontSize = 36.sp,
-                fontWeight = dhW(FontWeight.SemiBold),
-                letterSpacing = 1.5.sp
+                fontSize = 30.sp,
+                fontWeight = dhW(FontWeight.Medium),
+                letterSpacing = 0.4.sp
             )
-            Spacer(Modifier.width(30.dp))
-            if (st.flight) AirplaneGlyph(c.text, 40.dp) else Glyph(Glyph.WIFI, c.text, 40.dp)
-            Spacer(Modifier.width(30.dp))
+            Spacer(Modifier.width(14.dp))
+            if (st.flight) AirplaneGlyph(c.text, 30.dp) else Glyph(Glyph.WIFI, c.text, 54.dp, strokeWidth = 3.2.dp)
+            Spacer(Modifier.width(14.dp))
             BatteryGlyph(
-                st.battery, st.charging, c.text, c.bg, 52.dp,
+                st.battery, st.charging, c.text, c.bg, 58.dp,
                 chargeTint = if (c.bg.luminance() < 0.5f) Color(0xFF30D158) else Color(0xFF34C759),
+                strokeWidth = 3.6.dp,
             )
         }
     }

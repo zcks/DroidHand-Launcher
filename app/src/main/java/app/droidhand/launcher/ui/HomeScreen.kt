@@ -218,32 +218,32 @@ fun HomeScreen(
             Modifier.align(Alignment.TopEnd).padding(top = 88.dp, end = 74.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 顶栏：时间→WiFi→电池（墨迹中心 y≈113、右缘 x≈1846）。
-            // 1.0.238：按用户要求在 Wi-Fi 左侧补蓝牙、电池右侧补百分比数字，其余位置不动。
+            // 顶栏：时间→蓝牙→WiFi→电池→百分比（墨迹中心 y≈114、右缘 x≈1846）。
+            // 排版/字号/线宽按定稿：时钟 30sp Medium、图标墨迹≈28px（线宽 3.0–3.6px）、间距 14dp、百分比距 4dp。
             Text(
-                clock, color = c.text, fontSize = 36.sp,
-                fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp
+                clock, color = c.text, fontSize = 30.sp,
+                fontWeight = dhW(FontWeight.Medium), letterSpacing = 0.4.sp
             )
-            // 关掉的开关整项隐藏、不留空位：每个图标自带前置 30dp，末尾补 30dp 兜底，
-            // 这样两个都关掉时时间和电池之间也只留 30dp，不会叠成 60dp。
-            Spacer(Modifier.width(30.dp))
-            if (btOn) Glyph(Glyph.BLUETOOTH, c.text, 40.dp)
-            if (btOn && wifiOn) Spacer(Modifier.width(30.dp))
-            if (wifiOn) Glyph(Glyph.WIFI, c.text, 40.dp)
+            // 关掉的开关整项隐藏、不留空位：每个图标前置 14dp，这样两个都关掉时时间和电池之间也只留 14dp。
+            Spacer(Modifier.width(14.dp))
+            if (btOn) Glyph(Glyph.BLUETOOTH, c.text, 29.dp, strokeWidth = 3.dp)
+            if (btOn && wifiOn) Spacer(Modifier.width(14.dp))
+            if (wifiOn) Glyph(Glyph.WIFI, c.text, 54.dp, strokeWidth = 3.2.dp)
             // 无电池设备（EXTRA_PRESENT=false）整组隐藏，避免显示假的 0%；有电池时百分比数字受「显示电量百分比」控制。
             if (batteryPresent) {
-                Spacer(Modifier.width(30.dp))
-                // 电池 52dp；电量数字单列在图标右侧
+                Spacer(Modifier.width(14.dp))
+                // 电池 58dp（线宽 3.6px）；电量数字单列在图标右侧
                 BatteryGlyph(
-                    battery, charging, c.text, c.bg, 52.dp,
+                    battery, charging, c.text, c.bg, 58.dp,
                     chargeTint = if (c.bg.luminance() < 0.5f) Color(0xFF30D158) else Color(0xFF34C759),
+                    strokeWidth = 3.6.dp,
                 )
                 if (settings.showBatteryPercent) {
-                    Spacer(Modifier.width(8.dp))
-                    // 电池外框内高只有 ~8dp，数字塞不进去；放在图标右侧，28sp 与时钟同色
+                    Spacer(Modifier.width(4.dp))
+                    // 电池外框内高只有 ~12dp，数字塞不进去；放在图标右侧，24sp 与时钟同色
                     Text(
-                        "$battery%", color = c.text, fontSize = 28.sp,
-                        fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp
+                        "$battery%", color = c.text, fontSize = 24.sp,
+                        fontWeight = dhW(FontWeight.Medium), letterSpacing = 0.3.sp
                     )
                 }
             }
