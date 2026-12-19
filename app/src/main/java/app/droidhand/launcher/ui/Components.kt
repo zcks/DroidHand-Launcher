@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -823,13 +824,12 @@ fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
 }
 
 /**
- * 电量图标：外框 + 右侧电极 + 按电量填充，充电时在填充块上盖一个闪电。
- * 原来只有空框、`100%` 后面再跟一个 `+`，看着像框里没电。
+ * 电量图标：外框 + 右侧电极 + 按电量填充。
+ * 充电不再把电池主体变绿——充电标识是画在百分比数字右侧的绿色闪电（ChargeBoltGlyph）。
  */
 @Composable
 fun BatteryGlyph(
-    level: Int, charging: Boolean, tint: Color, bg: Color, size: Dp,
-    chargeTint: Color = Color(0xFF34C759),
+    level: Int, tint: Color, size: Dp,
     strokeWidth: Dp? = null,
 ) {
     Canvas(Modifier.size(size)) {
@@ -853,15 +853,7 @@ fun BatteryGlyph(
         val innerW = w - inset * 2
         val innerH = h - inset * 2
         val lvl = level.coerceIn(0, 100) / 100f
-        if (charging) {
-            // 充电时整格填满并改用充电绿（不再按电量截断），一眼就能看出在充电
-            drawRoundRect(
-                chargeTint,
-                Offset(left + inset, top + inset),
-                Size(innerW, innerH),
-                androidx.compose.ui.geometry.CornerRadius(innerH * 0.28f)
-            )
-        } else if (lvl > 0.02f) {
+        if (lvl > 0.02f) {
             drawRoundRect(
                 tint,
                 Offset(left + inset, top + inset),
@@ -869,25 +861,34 @@ fun BatteryGlyph(
                 androidx.compose.ui.geometry.CornerRadius(innerH * 0.28f)
             )
         }
-        // 充电闪电：用背景色在填满的电池上挖出来，比原来更大更粗
-        if (charging) {
-            val cx = left + w / 2f
-            val cy = top + h / 2f
-            val bw = s * 0.085f
-            val bh = s * 0.20f
-            val bolt = Path().apply {
-                moveTo(cx + bw * 0.55f, cy - bh)
-                lineTo(cx - bw, cy + bh * 0.12f)
-                lineTo(cx - bw * 0.06f, cy + bh * 0.12f)
-                lineTo(cx - bw * 0.55f, cy + bh)
-                lineTo(cx + bw, cy - bh * 0.12f)
-                lineTo(cx + bw * 0.06f, cy - bh * 0.12f)
-                close()
-            }
-            drawPath(bolt, bg)
-        }
     }
 }
+
+/** 充电闪电：独立的绿色小图标，画在百分比数字右侧（顶栏）或电池右侧（快捷设置）。 */
+@Composable
+fun ChargeBoltGlyph(tint: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.minDimension
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val bw = s * 0.30f
+        val bh = s * 0.42f
+        val bolt = Path().apply {
+            moveTo(cx + bw * 0.55f, cy - bh)
+            lineTo(cx - bw, cy + bh * 0.12f)
+            lineTo(cx - bw * 0.06f, cy + bh * 0.12f)
+            lineTo(cx - bw * 0.55f, cy + bh)
+            lineTo(cx + bw, cy - bh * 0.12f)
+            lineTo(cx + bw * 0.06f, cy - bh * 0.12f)
+            close()
+        }
+        drawPath(bolt, tint)
+    }
+}
+
+/** 充电绿：深底用亮绿 30D158，浅底用标准绿 34C759（顶栏与快捷设置共用这一个取色）。 */
+fun chargeGreen(bg: Color): Color =
+    if (bg.luminance() < 0.5f) Color(0xFF30D158) else Color(0xFF34C759)
 
 /**
  * 锁屏图标的"液态玻璃"效果：只有图标灰色那一部分变成玻璃，背景保持全透明。

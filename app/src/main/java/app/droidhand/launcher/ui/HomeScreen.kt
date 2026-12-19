@@ -50,7 +50,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -233,11 +232,7 @@ fun HomeScreen(
             if (batteryPresent) {
                 Spacer(Modifier.width(14.dp))
                 // 电池 58dp（线宽 3.6px）；电量数字单列在图标右侧
-                BatteryGlyph(
-                    battery, charging, c.text, c.bg, 58.dp,
-                    chargeTint = if (c.bg.luminance() < 0.5f) Color(0xFF30D158) else Color(0xFF34C759),
-                    strokeWidth = 3.6.dp,
-                )
+                BatteryGlyph(battery, c.text, 58.dp, strokeWidth = 3.6.dp)
                 if (settings.showBatteryPercent) {
                     Spacer(Modifier.width(4.dp))
                     // 电池外框内高只有 ~12dp，数字塞不进去；放在图标右侧，24sp 与时钟同色
@@ -245,6 +240,11 @@ fun HomeScreen(
                         "$battery%", color = c.text, fontSize = 24.sp,
                         fontWeight = dhW(FontWeight.Medium), letterSpacing = 0.3.sp
                     )
+                }
+                // 充电标识：数字右侧的绿色闪电，电池本体保持普通填充不变绿（无电池设备整组隐藏）
+                if (charging) {
+                    Spacer(Modifier.width(6.dp))
+                    ChargeBoltGlyph(chargeGreen(c.bg), 26.dp)
                 }
             }
         }

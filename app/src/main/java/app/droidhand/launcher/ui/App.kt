@@ -1081,9 +1081,11 @@ private fun AppRoot(
                     (st == BatteryManager.BATTERY_STATUS_FULL && plugged != 0)
             }
         }
+        // 必须 RECEIVER_EXPORTED：ACTION_BATTERY_CHANGED 是系统保护广播，
+        // 本机 NOT_EXPORTED 会被直接过滤收不到（同 MainActivity 的 ACTION_SCREEN_ON 接收器）。
         androidx.core.content.ContextCompat.registerReceiver(
             ctx, recv, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
         )
         onDispose { runCatching { ctx.unregisterReceiver(recv) } }
     }

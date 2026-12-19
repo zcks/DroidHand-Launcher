@@ -37,7 +37,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -260,11 +259,12 @@ private fun HeaderRow(st: QuickState, c: DroidHandColors) {
             Spacer(Modifier.width(14.dp))
             if (st.flight) AirplaneGlyph(c.text, 30.dp) else Glyph(Glyph.WIFI, c.text, 54.dp, strokeWidth = 3.2.dp)
             Spacer(Modifier.width(14.dp))
-            BatteryGlyph(
-                st.battery, st.charging, c.text, c.bg, 58.dp,
-                chargeTint = if (c.bg.luminance() < 0.5f) Color(0xFF30D158) else Color(0xFF34C759),
-                strokeWidth = 3.6.dp,
-            )
+            BatteryGlyph(st.battery, c.text, 58.dp, strokeWidth = 3.6.dp)
+            // 这里没有百分比数字，充电闪电跟在电池右侧（与顶栏同一取色）
+            if (st.charging) {
+                Spacer(Modifier.width(6.dp))
+                ChargeBoltGlyph(chargeGreen(c.bg), 26.dp)
+            }
         }
     }
 }
