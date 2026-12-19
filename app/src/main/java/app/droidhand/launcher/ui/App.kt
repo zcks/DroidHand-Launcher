@@ -1772,7 +1772,8 @@ private fun AppRoot(
         }
     }
 
-    /** 把相册里的某张图片设为当前用户头像（压到 512 的 jpg 存 files/avatars/u_<id>.jpg）。 */
+    /** 把相册里的某张图片设为当前用户头像（压到 512 的 jpg 存 files/avatars/u_<id>_<时间戳>.jpg）。
+     *  每次换图用新文件名：路径变了 Compose 才会重绘，Coil 也不会命中旧的内存缓存。 */
     fun setAvatarFromUri(uri: Uri) {
         val user = settings.users.getOrNull(settings.current)
         if (user == null) {
@@ -1780,13 +1781,19 @@ private fun AppRoot(
             return
         }
         scope.launch {
+            val oldPath = user.avatar
+            val newKey = "u_" + user.id + "_" + System.currentTimeMillis()
             val path = withContext(Dispatchers.IO) {
-                Store.importImage(ctx, uri, "avatars", "u_" + user.id)
+                Store.importImage(ctx, uri, "avatars", newKey)
             }
             if (path != null) {
                 Store.update { s ->
                     if (s.current in s.users.indices) s.withUser(s.current, s.users[s.current].copy(avatar = path))
                     else s
+                }
+                // 清掉旧的自定义头像文件，避免 avatars 目录越积越多。
+                if (!oldPath.isNullOrEmpty() && oldPath != path) {
+                    runCatching { java.io.File(oldPath).delete() }
                 }
                 toast(ctx, "头像已更新")
             } else {
@@ -1941,23 +1948,7 @@ private fun AppRoot(
                     }
                 }
             }
-            "avatar" -> {
-                val user = settings.users.getOrNull(settings.current)
-                if (user == null) toast(ctx, "当前用户不存在") else scope.launch {
-                    val path = withContext(Dispatchers.IO) {
-                        Store.importImage(ctx, uri, "avatars", "u_" + user.id)
-                    }
-                    if (path != null) {
-                        Store.update { s ->
-                            if (s.current in s.users.indices) s.withUser(s.current, s.users[s.current].copy(avatar = path))
-                            else s
-                        }
-                        toast(ctx, "头像已更新")
-                    } else {
-                        toast(ctx, "这张图读不出来，换一张试试")
-                    }
-                }
-            }
+            "avatar" -> setAvatarFromUri(uri)
             "import_cfg" -> scope.launch {
                 val r = withContext(Dispatchers.IO) { ConfigBackup.import(ctx, uri) }
                 toast(ctx, r.message)
