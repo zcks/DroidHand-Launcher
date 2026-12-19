@@ -19,9 +19,9 @@ object RootCapability {
             t.contains("Permission denied", ignoreCase = true) ||
                 t.contains("error=13", ignoreCase = true) ||
                 t.contains("not allowed", ignoreCase = true) ->
-                "${action}失败：没有 Root 权限。请先在 Root 管理器（Magisk / KernelSU 等）里给「DroidHand」授权；没有 Root 的设备可改用系统电源键或系统电源菜单。"
+                "${action}失败：没有 Root 权限。请先在 Root 管理器（Magisk / KernelSU / APatch）里给「DroidHand」授权；也可改用机身电源键或系统电源菜单。"
             t.contains("not found", ignoreCase = true) || t.contains("No such file", ignoreCase = true) ->
-                "${action}失败：本机没有 su 命令（未安装 Root 管理器）。可改用系统电源键或系统电源菜单完成$action。"
+                "${action}失败：本机没有 su 命令（未安装 Root 管理器）。可改用机身电源键或系统电源菜单完成$action。"
             t.isBlank() -> "${action}失败：系统没有返回原因，请重试或使用系统电源键。"
             else -> "${action}失败：$t"
         }
@@ -32,6 +32,6 @@ object RootCapability {
         if (available()) {
             "Root 可用：su 命令可正常执行。休眠、重启、关机以及部分系统开关会通过 Root 完成。"
         } else {
-            "Root 不可用：su 命令无法执行（可能是设备未 Root，或本应用未获得授权）。此时休眠、重启、关机会失败并提示；请改用系统电源键/系统电源菜单，或在 Root 管理器里给本应用授权后重试。"
+            "Root 不可用：su 命令无法执行（本应用未获得授权）。休眠、重启、关机会失败并提示；请在 Root 管理器里给本应用授权后重试，或改用机身电源键/系统电源菜单。"
         }
 }
