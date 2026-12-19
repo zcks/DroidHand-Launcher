@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import app.droidhand.launcher.data.DetailPart
+import app.droidhand.launcher.data.FrontendExport
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.Nup
 import java.io.File
@@ -92,6 +93,12 @@ fun GameDetailScreen(
                     entry.titleId?.let { "标题 ID  $it" },
                     entry.version?.let { "版本  v$it" },
                     entry.host.label,
+                    when (entry.readyState) {
+                        FrontendExport.State.READY -> "准备状态  已准备"
+                        FrontendExport.State.PREPARING -> "准备状态  准备中"
+                        FrontendExport.State.NEEDS_SETUP -> "准备状态  需要先在宿主里准备"
+                        FrontendExport.State.UNKNOWN -> null
+                    },
                     if (entry.exportOnly) "宿主库（本机没有游戏文件）" else null,
                     sizeText(entry.sizeBytes),
                 )

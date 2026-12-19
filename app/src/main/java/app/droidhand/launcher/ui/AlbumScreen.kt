@@ -125,10 +125,11 @@ fun AlbumScreen(
     storage: Int = 0,
     selOpen: Boolean,
     selIndex: Int,
-    /** true = 「选择头像」模式：只列图片，A/点图直接设为头像，底部提示随模式切换。 */
+    /** true = 「选择头像」模式：只列图片，点图/A 先进大图预览，预览里再按 A 设为头像。 */
     pickAvatar: Boolean = false,
     onSelect: (Int) -> Unit,
     onOpen: () -> Unit,
+    onConfirmAvatar: () -> Unit = {},
     onPlay: (Int) -> Unit,
     onMenu: () -> Unit,
     onMenuPick: (Int) -> Unit,
@@ -232,16 +233,20 @@ fun AlbumScreen(
                 Modifier.align(Alignment.BottomEnd).padding(48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (shot.isVideo) {
+                if (pickAvatar) {
+                    AlbumHint("A", "设为头像", onClick = onConfirmAvatar)
+                } else if (shot.isVideo) {
                     AlbumHint(
                         "A", "播放",
                         onClick = { onPlay(viewing.coerceIn(0, shots.lastIndex)) },
                     )
                 }
-                AlbumHint("+", "选项", onClick = onMenu)
-                AlbumHint("B", "返回", onClick = onViewBack)
-                AlbumHint("◀", "上一张", onClick = { onStep(-1) }, enabled = shots.size > 1)
-                AlbumHint("▶", "下一张", onClick = { onStep(1) }, enabled = shots.size > 1)
+                if (!pickAvatar) AlbumHint("+", "选项", onClick = onMenu)
+                AlbumHint("B", if (pickAvatar) "重新选择" else "返回", onClick = onViewBack)
+                if (!pickAvatar || shots.size > 1) {
+                    AlbumHint("◀", "上一张", onClick = { onStep(-1) }, enabled = shots.size > 1)
+                    AlbumHint("▶", "下一张", onClick = { onStep(1) }, enabled = shots.size > 1)
+                }
             }
             }
         }
@@ -645,7 +650,7 @@ private fun AlbumBottomBar(
             ControllerIcon(c.icon, ALBUM_CTRL_ICON_W, ALBUM_CTRL_ICON_H)
             Spacer(Modifier.weight(1f))
             KeyHint("B", if (pickAvatar) "取消" else "返回", gap = 20.dp, compact = true, onClick = onBack)
-            KeyHint("A", if (pickAvatar) "设为头像" else "查看", gap = 20.dp, compact = true, onClick = onView, enabled = enabled)
+            KeyHint("A", if (pickAvatar) "预览" else "查看", gap = 20.dp, compact = true, onClick = onView, enabled = enabled)
             KeyHint("Y", "排序/筛选", gap = 20.dp, compact = true, onClick = onSort, enabled = enabled)
             KeyHint("+", "选项", gap = 20.dp, compact = true, onClick = onMenu, enabled = enabled && !pickAvatar)
         }

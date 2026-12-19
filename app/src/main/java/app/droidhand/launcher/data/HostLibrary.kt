@@ -32,14 +32,26 @@ object HostLibrary {
         }
 
         val out = ArrayList<Pair<Host, FrontendExport.Item>>()
+        val rooted = RootCapability.available()
         for (h in hosts) {
             if (h.family != Family.NATIVE) continue
             val found = LinkedHashMap<String, MutableItem>()
+            var readable = false
             for (pkg in h.packages) {
                 for (storage in storages) {
                     val files = File(storage, "Android/data/$pkg/files")
-                    if (files.isDirectory) scanHostDir(files, found)
+                    if (files.isDirectory && runCatching { files.listFiles() }.getOrNull() != null) {
+                        readable = true
+                        scanHostDir(files, found)
+                    }
                 }
+            }
+            // Android 11+ 普通应用（包括有 MANAGE_EXTERNAL_STORAGE 的）读不到别的应用的
+            // Android/data：listFiles() 可能返回 null，也可能返回空数组（FUSE 过滤掉子项），
+            // 有时只列得出 saves/temp 却列不出 packs/readiness；所以只要 root 可用，且还没
+            // 拿到任何 READY 条目，就用 root 只读兜底再扫一遍 packs/readiness/build-logs。
+            if (rooted && (!readable || found.values.none { it.state == FrontendExport.State.READY })) {
+                rootScanHost(h, storages, found)
             }
             for ((tid, it) in found) {
                 out.add(
@@ -53,6 +65,53 @@ object HostLibrary {
             }
         }
         return out
+    }
+
+    /**
+     * 用 root 只读列原生宿主的 external files 目录：
+     * 只取 packs/<TID>/、readiness-<TID>.txt、build-logs/<TID>.log（且日志末段显示 ready）三条准备痕迹。
+     */
+    private fun rootScanHost(host: Host, storages: Collection<String>, found: LinkedHashMap<String, MutableItem>) {
+        val dirs = ArrayList<String>()
+        for (pkg in host.packages) for (storage in storages) {
+            val d = "$storage/Android/data/$pkg/files"
+            if (d !in dirs) dirs.add(d)
+        }
+        if (dirs.isEmpty()) return
+        val script = buildString {
+            for (d in dirs) {
+                // 目录名是包名/存储路径，不含引号与空格，直接用双引号包裹即可。
+                // 注意：这里是顶层脚本，不能用 continue（sh 里循环外的 continue 会直接报错退出）。
+                append("D=\"$d\"; if [ -d \"\$D\" ]; then\n")
+                append("for x in \"\$D\"/packs/*/; do [ -d \"\$x\" ] && echo \"P:\$(basename \"\$x\")\"; done 2>/dev/null\n")
+                append("for x in \"\$D\"/readiness-*.txt; do [ -f \"\$x\" ] && echo \"R:\$(basename \"\$x\")\"; done 2>/dev/null\n")
+                append("for x in \"\$D\"/build-logs/*.log; do [ -f \"\$x\" ] || continue; tail -c 4096 \"\$x\" 2>/dev/null | grep -qE '\\[end\\] ready|is ready to play' && echo \"L:\$(basename \"\$x\")\"; done 2>/dev/null\n")
+                append("fi\n")
+            }
+        }
+        val res = SessionGuard.suOut(script, 8_000L) ?: return
+        fun put(tid: String, ready: Boolean) {
+            val t = tid.uppercase()
+            if (!TID.matches(t)) return
+            val cur = found[t] ?: MutableItem().also { found[t] = it }
+            if (ready) cur.state = FrontendExport.State.READY
+        }
+        for (line in res.lineSequence()) {
+            val s = line.trim()
+            when {
+                s.startsWith("P:") -> TID.find(s.removePrefix("P:"))?.value?.let { put(it, true) }
+                s.startsWith("R:") -> {
+                    val n = s.removePrefix("R:")
+                    if (n.startsWith("readiness-") && n.endsWith(".txt")) {
+                        TID.find(n)?.value?.let { put(it, true) }
+                    }
+                }
+                s.startsWith("L:") -> {
+                    val n = s.removePrefix("L:")
+                    if (n.endsWith(".log")) TID.find(n)?.value?.let { put(it, true) }
+                }
+            }
+        }
     }
 
     private class MutableItem(

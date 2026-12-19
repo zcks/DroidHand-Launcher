@@ -297,6 +297,14 @@ object Library {
         // 手动导入的游戏（改过名的 NSP/XCI 或转储文件夹）文件名里没有标题 ID 时，
         // 从内置的名称索引补全，方便后续按标题 ID 匹配封面。
         if (tid == null) tid = TitleIds.resolve(assets, name)
+        // 文件名/目录名只有 16 位标题 ID（或名字读不出来）时，反向查表补成可读游戏名。
+        if (metaName == null && tid != null) {
+            val bareId = TitleIds.looksLikeTitleId(name) ||
+                name.replace(" ", "").replace("_", "").replace("-", "").equals(tid, true)
+            if (bareId || name.length < 2 || isLanguageTag(name)) {
+                TitleIds.nameFor(assets, tid)?.let { name = it }
+            }
+        }
         return GameEntry(
             path = f.absolutePath,
             name = name,

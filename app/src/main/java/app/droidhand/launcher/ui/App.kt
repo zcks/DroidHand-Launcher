@@ -1802,9 +1802,19 @@ private fun AppRoot(
         }
     }
 
-    /** 打开相册并进入「选择头像」模式：只列图片，A/点图直接设为头像。 */
+    /** 打开相册并进入「选择头像」模式：只列图片；点图/A 先预览，预览里再按 A 设为头像。 */
     fun openAlbumForAvatar() {
         openAlbum(pickAvatar = true)
+    }
+
+    /** 相册选头像模式的确认：把当前预览的图片设为头像并回到主页。 */
+    fun confirmAvatarShot(shot: Gallery.Shot?) {
+        if (shot == null || shot.isVideo) return
+        sfx.play(Slot.CONFIRM)
+        setAvatarFromUri(shot.uri)
+        albumPickAvatar = false
+        albumViewing = -1
+        page = Page.HOME
     }
 
     // 用户头像：压到 512 的 jpg 存在 files/avatars/u_<id>.jpg，主页左上角与用户页都读它。
@@ -4470,15 +4480,19 @@ private fun AppRoot(
                         }
                         okKey -> {
                             val shot = albumShots.getOrNull(albumViewing)
-                            if (shot != null && shot.isVideo) {
+                            if (albumPickAvatar) {
+                                confirmAvatarShot(shot)
+                            } else if (shot != null && shot.isVideo) {
                                 albumPlay(shot)
                             } else {
                                 albumViewing = -1
                             }
                         }
                         menuKey -> {
-                            albumMenu = true
-                            albumMenuIndex = 0
+                            if (!albumPickAvatar) {
+                                albumMenu = true
+                                albumMenuIndex = 0
+                            }
                         }
                         backKey -> {
                             albumViewing = -1
@@ -4501,17 +4515,9 @@ private fun AppRoot(
                         }
                         okKey -> {
                             if (total > 0) {
-                                if (albumPickAvatar) {
-                                    val shot = albumShots.getOrNull(albumIndex)
-                                    if (shot != null && !shot.isVideo) {
-                                        sfx.play(Slot.CONFIRM)
-                                        setAvatarFromUri(shot.uri)
-                                        albumPickAvatar = false
-                                        page = Page.HOME
-                                    }
-                                } else {
-                                    albumViewing = albumIndex
-                                }
+                                // 选头像模式也先进大图预览，确认后按 A 才设为头像。
+                                albumViewing = albumIndex
+                                sfx.play(Slot.CONFIRM)
                             }
                         }
                         // Y：打开排序/筛选/存储面板（必须在 menuKey 之前——menuKey 里面包含 yKey）。
@@ -4941,19 +4947,11 @@ private fun AppRoot(
                 pickAvatar = albumPickAvatar,
                 onSelect = { albumIndex = it; sfx.play(Slot.MOVE) },
                 onOpen = {
-                    if (albumPickAvatar) {
-                        val shot = albumShots.getOrNull(albumIndex)
-                        if (shot != null && !shot.isVideo) {
-                            sfx.play(Slot.CONFIRM)
-                            setAvatarFromUri(shot.uri)
-                            albumPickAvatar = false
-                            page = Page.HOME
-                        }
-                    } else {
-                        albumViewing = albumIndex
-                        sfx.play(Slot.CONFIRM)
-                    }
+                    // 网格点图 / 底部 A：进入大图预览；选头像模式在预览里再确认。
+                    albumViewing = albumIndex
+                    sfx.play(Slot.CONFIRM)
                 },
+                onConfirmAvatar = { confirmAvatarShot(albumShots.getOrNull(albumViewing.coerceAtLeast(0))) },
                 onPlay = { i -> albumShots.getOrNull(i)?.let { albumPlay(it) } },
                 onMenu = { sfx.play(Slot.MOVE); albumMenu = true; albumMenuIndex = 0 },
                 onMenuPick = { i ->

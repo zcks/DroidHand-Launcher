@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
 import app.droidhand.launcher.data.AppInfo
+import app.droidhand.launcher.data.FrontendExport
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.Settings
@@ -72,6 +73,14 @@ private fun sizeText(bytes: Long): String = when {
     bytes >= 1024L * 1024 * 1024 -> String.format(Locale.US, "%.2f GB", bytes / 1024f / 1024f / 1024f)
     bytes > 0 -> String.format(Locale.US, "%.0f MB", bytes / 1024f / 1024f)
     else -> "未知"
+}
+
+/** 原生宿主（Peanuts / Banana）读到的准备状态；没有清单来源时返回 null。 */
+private fun hostPrepareRow(g: GameEntry): String? = when (g.readyState) {
+    FrontendExport.State.READY -> "已准备（${g.exportSource?.label ?: g.host.label}）"
+    FrontendExport.State.PREPARING -> "准备中"
+    FrontendExport.State.NEEDS_SETUP -> "需要先在宿主里准备"
+    FrontendExport.State.UNKNOWN -> null
 }
 
 /** Both columns read from the same list, so keys and taps can never disagree about indices. */
@@ -102,10 +111,11 @@ fun infoRows(
             g.publisher?.takeIf { it.isNotBlank() }?.let { add(InfoRow("publisher", "发行商", it)) }
             if (g.addonCount > 0) add(InfoRow("dlc", "追加内容", "${g.addonCount} 个"))
         }
-        2 -> listOf(
-            InfoRow("size", "软件大小", sizeText(g.sizeBytes)),
-            InfoRow("path", "游戏文件位置", g.path),
-        )
+        2 -> buildList {
+            add(InfoRow("size", "软件大小", sizeText(g.sizeBytes)))
+            add(InfoRow("path", "游戏文件位置", g.path))
+            hostPrepareRow(g)?.let { add(InfoRow("prepare", "准备状态", it)) }
+        }
         3 -> listOf(
             InfoRow("save", "保管保存数据", saveSize ?: "查看"),
             InfoRow("backup", "备份到本机", "DroidHandSaves"),
