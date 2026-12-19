@@ -125,6 +125,8 @@ fun AlbumScreen(
     storage: Int = 0,
     selOpen: Boolean,
     selIndex: Int,
+    /** true = 「选择头像」模式：只列图片，A/点图直接设为头像，底部提示随模式切换。 */
+    pickAvatar: Boolean = false,
     onSelect: (Int) -> Unit,
     onOpen: () -> Unit,
     onPlay: (Int) -> Unit,
@@ -273,7 +275,10 @@ fun AlbumScreen(
             ) {
                 Glyph(Glyph.ALBUM, c.text, 58.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("相册", color = c.text, fontSize = 40.sp, fontWeight = dhW(FontWeight.Medium))
+                Text(
+                    if (pickAvatar) "选择头像图片" else "相册",
+                    color = c.text, fontSize = 40.sp, fontWeight = dhW(FontWeight.Medium)
+                )
             }
             Row(
                 Modifier
@@ -356,7 +361,7 @@ fun AlbumScreen(
         }
 
         // 底部提示条 y968..1080：顶线 + 控制器图标 (75,987)-(162,1052) + 右侧提示（文字右缘 1821）
-        AlbumBottomBar(c, lineCol, s, shots.isNotEmpty(), onClose, onOpen, onMenu) {
+        AlbumBottomBar(c, lineCol, s, shots.isNotEmpty(), pickAvatar, onClose, onOpen, onMenu) {
             onSelector(if (sortNewest) 0 else 1)
         }
     }
@@ -623,6 +628,7 @@ private fun AlbumBottomBar(
     lineCol: Color,
     s: Float,
     enabled: Boolean,
+    pickAvatar: Boolean = false,
     onBack: () -> Unit,
     onView: () -> Unit,
     onMenu: () -> Unit,
@@ -638,10 +644,10 @@ private fun AlbumBottomBar(
         ) {
             ControllerIcon(c.icon, ALBUM_CTRL_ICON_W, ALBUM_CTRL_ICON_H)
             Spacer(Modifier.weight(1f))
-            KeyHint("B", "返回", gap = 20.dp, compact = true, onClick = onBack)
-            KeyHint("A", "查看", gap = 20.dp, compact = true, onClick = onView, enabled = enabled)
+            KeyHint("B", if (pickAvatar) "取消" else "返回", gap = 20.dp, compact = true, onClick = onBack)
+            KeyHint("A", if (pickAvatar) "设为头像" else "查看", gap = 20.dp, compact = true, onClick = onView, enabled = enabled)
             KeyHint("Y", "排序/筛选", gap = 20.dp, compact = true, onClick = onSort, enabled = enabled)
-            KeyHint("+", "选项", gap = 20.dp, compact = true, onClick = onMenu, enabled = enabled)
+            KeyHint("+", "选项", gap = 20.dp, compact = true, onClick = onMenu, enabled = enabled && !pickAvatar)
         }
     }
 }

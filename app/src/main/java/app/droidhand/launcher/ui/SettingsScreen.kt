@@ -128,11 +128,15 @@ fun settingsGroups(
                 add(SettingRow("glass_on", "界面玻璃效果", if (s.glassOn) "开" else "关", "glass_on"))
                 add(SettingRow(
                     "lock_gear", "锁屏齿轮", if (s.lockGear) "显示" else "隐藏", "lock_gear",
-                    hint = "只在亮屏唤醒弹出的锁屏上显示（冷启动不显示）",
+                    hint = "锁屏中央的太阳图标是否显示",
                 ))
                 add(SettingRow(
-                    "lock_on_wake", "亮屏时弹出锁屏", if (s.lockOnWake) "开" else "关", "lock_on_wake",
-                    hint = "关掉后只有冷启动需要解锁",
+                    "lock_on_wake", "熄屏后亮屏时锁屏", if (s.lockOnWake) "开" else "关", "lock_on_wake",
+                    hint = "只在熄屏再亮屏时弹出锁屏；回到主页不会锁",
+                ))
+                add(SettingRow(
+                    "unlock_taps", "解锁次数", "${s.unlockTaps} 次", "unlock_taps",
+                    hint = "按同一按键或点击空白处几次解锁",
                 ))
                 add(SettingRow(
                     "idle_saver", "空闲屏保",

@@ -70,7 +70,7 @@ import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.Settings
 
-enum class Zone { TILES, BAR }
+enum class Zone { AVATAR, TILES, BAR }
 
 /**
  * One tile of the home row. Usually a scanned game; an Android app the user added with
@@ -276,7 +276,11 @@ fun HomeScreen(
                 Box(
                     Modifier
                         .size(D.avatar + 6.dp)
-                        .border(3.dp, c.text.copy(alpha = 0.8f), CircleShape)
+                        .border(
+                            if (zone == Zone.AVATAR) 5.dp else 3.dp,
+                            if (zone == Zone.AVATAR) c.name else c.text.copy(alpha = 0.8f),
+                            CircleShape
+                        )
                 )
             }
         }
@@ -492,15 +496,22 @@ fun HomeScreen(
             HintBar(
                 compact = false,
                 // 焦点在 Dock 时按 A 其实是进入所选项而不是「开始游戏」，所以提示随焦点切换。
-                hints = if (zone == Zone.BAR) listOf(
-                    HintAction("◀▶", "选择"),
-                    HintAction("A", "确定"),
-                    HintAction("▲", "返回卡片"),
-                ) else listOf(
-                    HintAction("+", "软件信息", onClick = onSoftwareInfo, enabled = tiles.isNotEmpty()),
-                    HintAction("X", "关闭软件", onClick = onCloseSoftware),
-                    HintAction("A", "开始游戏", onClick = onStart, enabled = tiles.isNotEmpty()),
-                )
+                hints = when (zone) {
+                    Zone.BAR -> listOf(
+                        HintAction("◀▶", "选择"),
+                        HintAction("A", "确定"),
+                        HintAction("▲", "返回卡片"),
+                    )
+                    Zone.AVATAR -> listOf(
+                        HintAction("A", "用户", onClick = onAvatar),
+                        HintAction("▼", "返回卡片"),
+                    )
+                    else -> listOf(
+                        HintAction("+", "软件信息", onClick = onSoftwareInfo, enabled = tiles.isNotEmpty()),
+                        HintAction("X", "关闭软件", onClick = onCloseSoftware),
+                        HintAction("A", "开始游戏", onClick = onStart, enabled = tiles.isNotEmpty()),
+                    )
+                }
             )
         }
     }

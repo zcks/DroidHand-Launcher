@@ -48,11 +48,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 
-/** 屏幕解锁进度：按同一按键 / 点按 HOME 图标 3 次解锁，每按一次亮一个点。 */
+/** 屏幕解锁进度：按同一按键 / 点击空白处 N 次解锁（N = taps，每按一次亮一个点）。 */
 @Composable
 fun LockScreen(
     count: Int,
     fading: Boolean,
+    taps: Int = 3,
     onTap: () -> Unit,
     showGear: Boolean = true,
     onSleep: () -> Unit = {},
@@ -78,7 +79,7 @@ fun LockScreen(
     val ink = Color(0xFF3C3C46)
     val iconGrey = Color(0xFF8A8F98)
     val dotGrey = Color(0xFF9AA0A6)
-    val taps = 3
+    val tapsNow = taps.coerceIn(2, 5)
 
     Box(
         Modifier
@@ -86,24 +87,17 @@ fun LockScreen(
             // 底色永远是不透明白：锁屏不能把下面的主页内容透出来。
             .background(Color.White)
             .alpha(alpha)
-            // 拦截全部触摸：不透传给底下的游戏封面；只有点 HOME 图标才计数（点按 HOME 图标 3 次），
-            // 其余区域只吞掉不计数；右下角是「休眠」。
+            // 拦截全部触摸：不透传给底下的游戏封面；点击空白处任意位置都计数（右下角「休眠」除外）。
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     val sleepZone = 260.dp.toPx()
-                    val homeCx = size.width / 2f
-                    val homeCy = size.height - 330.dp.toPx()
-                    val homeHit = 92.dp.toPx()
-                    val dx = (down.position.x - homeCx).toDouble()
-                    val dy = (down.position.y - homeCy).toDouble()
-                    val inHome = kotlin.math.hypot(dx, dy) <= homeHit
                     if (down.position.x > size.width - sleepZone &&
                         down.position.y > size.height - 170.dp.toPx()
                     ) {
                         sleepNow.value()
-                    } else if (inHome) {
+                    } else {
                         tapNow.value()
                     }
                     do {
@@ -150,66 +144,6 @@ fun LockScreen(
             }
         }
 
-        // HOME 图标：触屏解锁要连点 HOME 图标 3 次（点别处不计数）。
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 270.dp)
-                .size(120.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val r = size.minDimension / 2f
-                drawCircle(color = Color.White.copy(alpha = 0.88f), radius = r)
-                drawCircle(color = ink.copy(alpha = 0.55f), radius = r, style = Stroke(width = 2.5.dp.toPx()))
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val s = size.minDimension
-                val roof = Path().apply {
-                    moveTo(cx, cy - s * 0.28f)
-                    lineTo(cx + s * 0.26f, cy - s * 0.02f)
-                    lineTo(cx - s * 0.26f, cy - s * 0.02f)
-                    close()
-                }
-                drawPath(roof, color = ink)
-                drawRoundRect(
-                    color = ink,
-                    topLeft = Offset(cx - s * 0.18f, cy - s * 0.04f),
-                    size = Size(s * 0.36f, s * 0.28f),
-                    cornerRadius = CornerRadius(4.dp.toPx()),
-                )
-                drawRect(
-                    color = Color.White.copy(alpha = 0.88f),
-                    topLeft = Offset(cx - s * 0.05f, cy + s * 0.10f),
-                    size = Size(s * 0.10f, s * 0.14f),
-                )
-            }
-        }
-
-        // 底部：提示文字 + 三个进度点
-        Column(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 70.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "按同一按键 3 次解锁，或点按 HOME 图标 3 次",
-                color = ink,
-                fontSize = 38.sp,
-            )
-            Spacer(Modifier.height(26.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(46.dp)) {
-                repeat(taps) { i ->
-                    val filled = count > i
-                    Box(
-                        Modifier
-                            .size(21.dp)
-                            .clip(CircleShape)
-                            .background(if (filled) dotGrey else Color.Transparent)
-                            .border(2.5.dp, dotGrey, CircleShape)
-                    )
-                }
-            }
-        }
         // 触屏休眠：对应电源菜单里的「休眠」。点击区由外层 pointerInput 判定（整屏计数需要吞掉触摸）。
         Box(
             Modifier
@@ -221,6 +155,31 @@ fun LockScreen(
                 .padding(horizontal = 22.dp, vertical = 10.dp)
         ) {
             Text("休眠", color = ink, fontSize = 28.sp)
+        }
+
+        // 底部：提示文字 + 进度点（数量跟随解锁次数设置）
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 70.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                "按同一按键或点击空白处 $tapsNow 次解锁",
+                color = ink,
+                fontSize = 38.sp,
+            )
+            Spacer(Modifier.height(26.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(46.dp)) {
+                repeat(tapsNow) { i ->
+                    val filled = count > i
+                    Box(
+                        Modifier
+                            .size(21.dp)
+                            .clip(CircleShape)
+                            .background(if (filled) dotGrey else Color.Transparent)
+                            .border(2.5.dp, dotGrey, CircleShape)
+                    )
+                }
+            }
         }
 
     }

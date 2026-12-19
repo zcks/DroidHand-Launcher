@@ -109,8 +109,10 @@ data class Settings(
     val firstRunSeen: Boolean = false,
     /** 锁屏中间那颗齿轮：显示 / 隐藏。 */
     val lockGear: Boolean = true,
-    /** 亮屏（熄屏后再点亮）时是否弹出锁屏；关掉后只有冷启动会锁。 */
+    /** 亮屏（熄屏后再点亮）时是否弹出锁屏；关掉后不再自动锁屏。 */
     val lockOnWake: Boolean = true,
+    /** 锁屏解锁需要按同一按键 / 点击空白处的次数（2–5）。 */
+    val unlockTaps: Int = 3,
     /** 空闲多少分钟后进入时钟屏保（0 = 关闭）。 */
     val idleSaverMin: Int = 5,
     /** 空闲多少分钟后自动熄屏（0 = 关闭）。 */
@@ -377,6 +379,7 @@ object Store {
             firstRunSeen = sp.getBoolean("firstRunSeen", false),
             lockGear = sp.getBoolean("lockGear", true),
             lockOnWake = sp.getBoolean("lockOnWake", true),
+            unlockTaps = sp.getInt("unlockTaps", 3).coerceIn(2, 5),
             idleSaverMin = sp.getInt("idleSaverMin", 5),
             sleepTimerMin = sp.getInt("sleepTimerMin", 0),
             recentDir = sp.getString("recentDir", null),
@@ -423,6 +426,7 @@ object Store {
             .putBoolean("firstRunSeen", next.firstRunSeen)
             .putBoolean("lockGear", next.lockGear)
             .putBoolean("lockOnWake", next.lockOnWake)
+            .putInt("unlockTaps", next.unlockTaps)
             .putInt("idleSaverMin", next.idleSaverMin)
             .putInt("sleepTimerMin", next.sleepTimerMin)
             .putString("recentDir", next.recentDir)

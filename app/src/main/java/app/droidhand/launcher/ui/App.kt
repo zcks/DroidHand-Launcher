@@ -151,6 +151,8 @@ private val SCALE_STEPS = floatArrayOf(0.85f, 0.9f, 0.95f, 1.0f, 1.05f, 1.1f, 1.
 private val IDLE_SAVER_STEPS = intArrayOf(0, 5, 10, 15, 30)
 /** 无操作自动熄屏档位（分钟，0 = 关闭）。 */
 private val SLEEP_TIMER_STEPS = intArrayOf(0, 15, 30, 60, 120)
+/** 锁屏解锁所需次数档位（按同一按键 / 点击空白处）。 */
+private val UNLOCK_TAPS_STEPS = intArrayOf(2, 3, 4, 5)
 
 private fun nextStep(v: Int, steps: IntArray): Int {
     val i = steps.indexOf(v)
@@ -494,6 +496,8 @@ private fun AppRoot(
     /** 相册选项弹层（+ 键打开）：光标位置 + 是否打开。 */
     var albumMenu by remember { mutableStateOf(false) }
     var albumMenuIndex by remember { mutableStateOf(0) }
+    /** 相册页当前是「选择头像」模式：A/点图直接把该图设为当前用户头像，B 返回主页。 */
+    var albumPickAvatar by remember { mutableStateOf(false) }
 
     var apps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
 
@@ -646,12 +650,11 @@ private fun AppRoot(
     }
 
 
-    // 解锁屏：冷启动/亮屏弹出，按同一按键连续 N 次（设置 → 显示与主题 → 解锁点按次数，默认 3）淡出解锁；
+    // 解锁屏：只在「熄屏后再亮屏」时弹出（参照掌机/NS 主机的睡眠锁），冷启动、从游戏回到主页都不锁。
+    // 按同一按键连续 N 次（N 可在 设置 → 显示与主题 → 解锁次数 调，默认 3）或点击空白处 N 次淡出解锁；
     // 熄屏走锁屏右下角「休眠」或电源菜单，B 不是熄屏键。
-    // 首次启动（还没看过开机动画）不弹锁屏：动画放完直接进主页，省掉"连按 3 次解锁"这一步
-    var lockOpen by remember { mutableStateOf(settings.firstRunSeen && !skipInitialLock) }
-    /** 这次锁屏是不是「熄屏后亮屏」唤出来的：只有它才画中间那颗齿轮。
-     *  冷启动（从游戏回来、进程被杀后重启）不画——那时人不是被亮屏叫醒的，齿轮只是噪音。 */
+    var lockOpen by remember { mutableStateOf(false) }
+    /** 这次锁屏是不是「熄屏后亮屏」唤出来的（现在锁屏只由亮屏触发，恒为 true）。 */
     var lockByWake by remember { mutableStateOf(false) }
     /** 解锁后先"消音"：第一个按下的键连它的松开一起吃掉，之后立刻恢复正常。
      *  用"等松手"而不是固定时长：手指按着 A 时的余波一定是"按下+松开"，
@@ -680,7 +683,7 @@ private fun AppRoot(
         } catch (e: Exception) {
         }
     }
-    // 屏幕点亮时弹出解锁屏（冷启动由 lockOpen 初始 true 覆盖）。
+    // 屏幕点亮时弹出解锁屏（冷启动不锁，只在熄屏再亮屏时触发）。
     LaunchedEffect(screenWakeTick.value) {
         if (screenWakeTick.value > 0) {
             // 消费掉这一次事件，避免 Activity/组合重建时把旧亮屏再补弹一次。
@@ -710,7 +713,7 @@ private fun AppRoot(
             unlockSilenceUntil = android.os.SystemClock.uptimeMillis() + 1500
         }
     }
-    /** 锁屏的一次按键（手柄键值或触摸 -100）：同键连续 3 次解锁。 */
+    /** 锁屏的一次按键（手柄键值或触摸 -100）：同键连续 N 次解锁（N = settings.unlockTaps）。 */
     fun lockPress(code: Int) {
         sfx.play(Slot.MOVE)
         if (lockFade) return
@@ -718,7 +721,7 @@ private fun AppRoot(
             lockKey = code
             lockCount = 1
         }
-        if (lockCount >= 3) lockFade = true
+        if (lockCount >= settings.unlockTaps.coerceIn(2, 5)) lockFade = true
     }
 
     // 主页 → +：软件信息弹层。Level 0 聚焦左侧分类，level 1
@@ -1428,8 +1431,9 @@ private fun AppRoot(
     /** 排序 / 筛选（相册页眉「新到舊 ▾｜全部（14）」）：重排可见列表并把光标收回第一格。 */
     fun applyAlbumView() {
         val list = albumRaw.filter {
-            (albumFilter == 0 || (albumFilter == 1 && !it.isVideo) || (albumFilter == 2 && it.isVideo)) &&
-                (albumStorage == 0 || (albumStorage == 1 && !it.external) || (albumStorage == 2 && it.external))
+            (albumPickAvatar || albumFilter == 0 || (albumFilter == 1 && !it.isVideo) || (albumFilter == 2 && it.isVideo)) &&
+                (albumStorage == 0 || (albumStorage == 1 && !it.external) || (albumStorage == 2 && it.external)) &&
+                (!albumPickAvatar || !it.isVideo)
         }
         albumShots = if (albumSortNewest) list.sortedByDescending { it.taken } else list.sortedBy { it.taken }
         albumIndex = 0
@@ -1453,10 +1457,12 @@ private fun AppRoot(
         applyAlbumView()
     }
 
-    fun openAlbum() {
+    fun openAlbum(pickAvatar: Boolean = false) {
+        albumPickAvatar = pickAvatar
         page = Page.ALBUM
         albumViewing = -1
         albumSelOpen = false
+        albumMenu = false
         albumLoading = true
         albumIndex = 0
         scope.launch {
@@ -1766,29 +1772,37 @@ private fun AppRoot(
         }
     }
 
-    // 用户头像：压到 512 的 jpg 存在 files/avatars/u_<id>.jpg，主页左上角与用户页都读它。
-    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val user = settings.users.getOrNull(settings.current)
-            if (user == null) {
-                toast(ctx, "当前用户不存在")
-            } else {
-                scope.launch {
-                    val path = withContext(Dispatchers.IO) {
-                        Store.importImage(ctx, uri, "avatars", "u_" + user.id)
-                    }
-                    if (path != null) {
-                        Store.update { s ->
-                            if (s.current in s.users.indices) s.withUser(s.current, s.users[s.current].copy(avatar = path))
-                            else s
-                        }
-                        toast(ctx, "头像已更新")
-                    } else {
-                        toast(ctx, "这张图读不出来，换一张试试")
-                    }
+    /** 把相册里的某张图片设为当前用户头像（压到 512 的 jpg 存 files/avatars/u_<id>.jpg）。 */
+    fun setAvatarFromUri(uri: Uri) {
+        val user = settings.users.getOrNull(settings.current)
+        if (user == null) {
+            toast(ctx, "当前用户不存在")
+            return
+        }
+        scope.launch {
+            val path = withContext(Dispatchers.IO) {
+                Store.importImage(ctx, uri, "avatars", "u_" + user.id)
+            }
+            if (path != null) {
+                Store.update { s ->
+                    if (s.current in s.users.indices) s.withUser(s.current, s.users[s.current].copy(avatar = path))
+                    else s
                 }
+                toast(ctx, "头像已更新")
+            } else {
+                toast(ctx, "这张图读不出来，换一张试试")
             }
         }
+    }
+
+    /** 打开相册并进入「选择头像」模式：只列图片，A/点图直接设为头像。 */
+    fun openAlbumForAvatar() {
+        openAlbum(pickAvatar = true)
+    }
+
+    // 用户头像：压到 512 的 jpg 存在 files/avatars/u_<id>.jpg，主页左上角与用户页都读它。
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) setAvatarFromUri(uri)
     }
 
     // 头像选择弹层里的确定动作：0..11 预置头像，12 转到系统相册，13 取消。
@@ -1807,7 +1821,7 @@ private fun AppRoot(
             }
             i == avatarPickAlbumIndex -> {
                 avatarPickOpen = false
-                openPickRef.value?.invoke("avatar")
+                openAlbumForAvatar()
             }
             else -> {
                 avatarPickOpen = false
@@ -2065,6 +2079,7 @@ private fun AppRoot(
         albumMenu = false
         albumSelOpen = false
         albumViewing = -1
+        albumPickAvatar = false
         detailGame = null
         detailBackToInfo = null
         libSelect = false
@@ -2115,10 +2130,12 @@ private fun AppRoot(
             "lock_on_wake" -> {
                 val on = !settings.lockOnWake
                 Store.update { it.copy(lockOnWake = on) }
-                toast(ctx, if (on) "已开启：亮屏时弹出锁屏" else "已关闭：亮屏时不再弹锁屏")
+                toast(ctx, if (on) "已开启：熄屏后再亮屏时锁屏" else "已关闭：亮屏时不再弹出锁屏")
             }
             "unlock_taps" -> {
-                // 1.0.288：固定按同一按键/点按 HOME 图标 3 次解锁，不再提供 1 次。
+                val next = nextStep(settings.unlockTaps, UNLOCK_TAPS_STEPS)
+                Store.update { it.copy(unlockTaps = next) }
+                toast(ctx, "解锁需按同一按键或点击屏幕 $next 次")
             }
             "idle_saver" -> {
                 val next = nextStep(settings.idleSaverMin, IDLE_SAVER_STEPS)
@@ -4196,7 +4213,10 @@ private fun AppRoot(
                             zone = Zone.BAR
                             barIndex = 0
                         }
-                        up -> Unit
+                        // 上：磁贴行 → 左上角用户头像（A 打开用户/切换用户，下/右回磁贴）。
+                        up -> {
+                            if (settings.users.getOrNull(settings.current) != null) zone = Zone.AVATAR
+                        }
                         okKey -> homeTilesLive.value.getOrNull(tileIndex)?.let { tile ->
                             when (tile) {
                                 is HomeTile.Game -> launch(tile.e)
@@ -4213,6 +4233,32 @@ private fun AppRoot(
                                 is HomeTile.App -> openAppInfo(it.a)
                             }
                         }
+                        yKey -> openUserPick()
+                        xKey -> {
+                            closeOpen = true
+                            closeIndex = 1
+                        }
+                        optKey -> {
+                            page = Page.SETTINGS
+                            setLevel = 0
+                            setIndex = 0
+                        }
+                        else -> return false
+                    }
+                } else if (zone == Zone.AVATAR) {
+                    when {
+                        okKey -> {
+                            sfx.play(Slot.CONFIRM)
+                            // 多用户：抬头像开选人弹层（切用户 / 新增）；单用户直接改名称头像。
+                            if (settings.users.size > 1) {
+                                userPickSel = settings.current
+                                userPickOpen = true
+                            } else {
+                                openUserProfile()
+                            }
+                        }
+                        down || right -> zone = Zone.TILES
+                        left || up -> Unit
                         yKey -> openUserPick()
                         xKey -> {
                             closeOpen = true
@@ -4462,7 +4508,17 @@ private fun AppRoot(
                         }
                         okKey -> {
                             if (total > 0) {
-                                albumViewing = albumIndex
+                                if (albumPickAvatar) {
+                                    val shot = albumShots.getOrNull(albumIndex)
+                                    if (shot != null && !shot.isVideo) {
+                                        sfx.play(Slot.CONFIRM)
+                                        setAvatarFromUri(shot.uri)
+                                        albumPickAvatar = false
+                                        page = Page.HOME
+                                    }
+                                } else {
+                                    albumViewing = albumIndex
+                                }
                             }
                         }
                         // Y：打开排序/筛选/存储面板（必须在 menuKey 之前——menuKey 里面包含 yKey）。
@@ -4471,12 +4527,13 @@ private fun AppRoot(
                             albumSelOpen = true
                         }
                         menuKey -> {
-                            if (total > 0) {
+                            if (total > 0 && !albumPickAvatar) {
                                 albumMenu = true
                                 albumMenuIndex = 0
                             }
                         }
                         backKey -> {
+                            albumPickAvatar = false
                             page = Page.HOME
                         }
                         else -> return false
@@ -4688,6 +4745,9 @@ private fun AppRoot(
             albumSelOpen = false
         } else if (page == Page.ALBUM && albumViewing >= 0) {
             albumViewing = -1
+        } else if (page == Page.ALBUM && albumPickAvatar) {
+            albumPickAvatar = false
+            page = Page.HOME
         } else if (menuGame != null || menuApp != null) {
             menuGame = null
             menuApp = null
@@ -4885,8 +4945,22 @@ private fun AppRoot(
                 storage = albumStorage,
                 selOpen = albumSelOpen,
                 selIndex = albumSelIndex,
+                pickAvatar = albumPickAvatar,
                 onSelect = { albumIndex = it; sfx.play(Slot.MOVE) },
-                onOpen = { albumViewing = albumIndex; sfx.play(Slot.CONFIRM) },
+                onOpen = {
+                    if (albumPickAvatar) {
+                        val shot = albumShots.getOrNull(albumIndex)
+                        if (shot != null && !shot.isVideo) {
+                            sfx.play(Slot.CONFIRM)
+                            setAvatarFromUri(shot.uri)
+                            albumPickAvatar = false
+                            page = Page.HOME
+                        }
+                    } else {
+                        albumViewing = albumIndex
+                        sfx.play(Slot.CONFIRM)
+                    }
+                },
                 onPlay = { i -> albumShots.getOrNull(i)?.let { albumPlay(it) } },
                 onMenu = { sfx.play(Slot.MOVE); albumMenu = true; albumMenuIndex = 0 },
                 onMenuPick = { i ->
@@ -4898,7 +4972,7 @@ private fun AppRoot(
                     albumSelOpen = true
                 },
                 onPick = { i -> pickAlbumSel(i) },
-                onClose = { sfx.play(Slot.BACK); page = Page.HOME },
+                onClose = { sfx.play(Slot.BACK); albumPickAvatar = false; page = Page.HOME },
                 onViewBack = { sfx.play(Slot.BACK); albumViewing = -1 },
                 onStep = { d ->
                     if (albumShots.isNotEmpty()) {
@@ -5390,7 +5464,8 @@ private fun AppRoot(
             LockScreen(
                 count = lockCount,
                 fading = lockFade,
-                // 总开关（设置里「隐藏」）永远优先；再叠一层「只有亮屏唤醒才画」。
+                taps = settings.unlockTaps.coerceIn(2, 5),
+                // 总开关（设置里「隐藏」）永远优先；锁屏只在亮屏触发，太阳图标必画。
                 showGear = settings.lockGear && lockByWake,
                 onTap = { lockPress(-100) },
                 onSleep = {
