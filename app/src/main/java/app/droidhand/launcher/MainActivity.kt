@@ -85,6 +85,21 @@ class MainActivity : ComponentActivity() {
         // 必须用 RECEIVER_EXPORTED：ACTION_SCREEN_ON 是系统发出的保护广播，
         // Android 12 上 ContextCompat 的 NOT_EXPORTED 会附加一个发送方不具备的权限，直接被过滤。
         // 用 screenOffWhileForeground 区分：从游戏里熄屏亮屏（游戏在前台）回来时不弹锁屏。
+        // 熄屏瞬间记下“熄屏前我们在前台”，亮屏广播据此决定弹不弹锁屏。
+        // 不能在 onPause/onStop 里靠 isInteractive() 判断：RP6 上 onPause/onStop 都发生在系统
+        // 真正进入 Sleeping 之前，isInteractive() 还是 true，screenOffWhileForeground 永远不置位。
+        // 改在 ACTION_SCREEN_OFF 到达时判断：熄屏导致的 onPause 就在 SCREEN_OFF 广播前几百毫秒
+        // （本机约 0.2s）；从游戏/别的应用切走时的 onPause 早已过去，不会误置位。
+        screenOffReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+                val sincePause = SystemClock.uptimeMillis() - lastPauseAt
+                KeyLog.write("act screen off sincePause=$sincePause resumed=$resumed")
+                if (resumed || sincePause in 0..2000L) {
+                    screenOffWhileForeground = true
+                }
+            }
+        }
         screenOnReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent?.action != Intent.ACTION_SCREEN_ON) return
@@ -94,24 +109,29 @@ class MainActivity : ComponentActivity() {
                 screenOffWhileForeground = false
             }
         }
-        screenOnReceiver?.let { receiver ->
-            try {
-                ContextCompat.registerReceiver(
-                    this,
-                    receiver,
-                    IntentFilter(Intent.ACTION_SCREEN_ON),
-                    ContextCompat.RECEIVER_EXPORTED
-                )
-                screenReceiverRegistered = true
-            } catch (e: Exception) {
-                KeyLog.write("act screen receiver register fail: ${e.message}")
-            }
+        try {
+            ContextCompat.registerReceiver(
+                this,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            ContextCompat.registerReceiver(
+                this,
+                screenOnReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_ON),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            screenReceiverRegistered = true
+        } catch (e: Exception) {
+            KeyLog.write("act screen receiver register fail: ${e.message}")
         }
     }
 
     override fun onStop() {
         // 熄屏让 Activity 走到 onStop：记下“熄屏前我们在前台”，亮屏广播据此决定弹不弹锁屏。
         // 从游戏/其他应用切走发生在亮屏状态，不置位，回来时不会误弹。
+        // 主路径是 ACTION_SCREEN_OFF 接收器；这里保留作兜底。
         if (!isScreenInteractive()) screenOffWhileForeground = true
         if (healPending) {
             watch.removeCallbacks(healCheck)
@@ -122,11 +142,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private var screenOnReceiver: BroadcastReceiver? = null
+    private var screenOffReceiver: BroadcastReceiver? = null
     private var screenReceiverRegistered = false
     /** 当前 Activity 是否处于前台（onResume~onPause）。 */
     private var resumed = false
     /** 熄屏发生时我们在前台；亮屏后弹锁屏并清掉。 */
     private var screenOffWhileForeground = false
+    /** 最近一次 onPause 的时刻（uptimeMillis）；SCREEN_OFF 广播据此判断熄屏前是否在前台。 */
+    private var lastPauseAt = 0L
 
     private fun isScreenInteractive(): Boolean =
         getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
@@ -366,6 +389,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         resumed = false
+        lastPauseAt = SystemClock.uptimeMillis()
         UiIdle.foreground = false
         if (!isScreenInteractive()) screenOffWhileForeground = true
         watch.removeCallbacks(watchdog)
@@ -401,6 +425,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (screenReceiverRegistered) {
             screenOnReceiver?.let { try { unregisterReceiver(it) } catch (e: Exception) {} }
+            screenOffReceiver?.let { try { unregisterReceiver(it) } catch (e: Exception) {} }
             screenReceiverRegistered = false
         }
         watch.removeCallbacks(watchdog)
