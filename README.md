@@ -5,7 +5,7 @@
 DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴桌面，点开磁贴时把游戏文件或标题 ID 交给对应宿主启动。
 **它不模拟游戏、不内置游戏、不提供 ROM、密钥或系统固件**；游戏由用户自行安装的宿主应用运行，本启动器只负责界面与启动编排。
 
-本仓库是 **root 分支**（休眠 / 重启 / 关机、系统级启动遮罩等能力需要 Root：Magisk / KernelSU；未授权时会被 Root 门禁拦截）。
+本版本面向已 Root 的设备（休眠 / 重启 / 关机、系统级启动遮罩等能力需要 Root：Magisk / KernelSU / APatch；未授权时会被 Root 门禁拦截）。
 
 ## 功能特性
 
@@ -15,7 +15,7 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
   - **Peanuts Native**（`dev.nxnative.android.peanuts`）
   - **Banana Native**（`dev.bananative.android`）
   - **DroidDeck**（`com.droiddeck.launcher`，Steam / PC 游戏；测试较少）
-  - 也支持在设置里手动填写其它宿主的包名，自动探测其入口 Activity。
+  - **模拟器宿主**：Eden、Suyu、Lemon、Sudachi、yuzu、Kenji-NX、Skyline、Strato（按各自公开的 Activity / Intent 接口启动）
 - **共享目录**：`/storage/emulated/0/DroidHand/<宿主>/`（如 `DroidHand/Peanuts`、`DroidHand/Banana`），启动器自动创建；在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
 - **资料库**：我的游戏 / 安卓软件两栏、搜索与拼音首字母定位、排序、批量选择、游戏选项菜单。
 - **封面**：按优先级 用户自设封面 → 手填封面源 → 本地 NUP 图标 → Steam 公开接口（PC 游戏）→ 默认占位。**不内置任何更新源或封面源地址**，均在 设置 → 联网与隐私 / 系统与高级 里手动填写；留空则只用本地图标 / 不检查更新。
@@ -28,14 +28,14 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 - **存档与数据**：软件信息里查看存档大小、备份到 `DroidHandSaves`、从最近备份还原；存储清理；配置导出/导入 zip。
 - **手柄按键测试**：显示手柄正面示意图并点亮当前按下的键。
 - **启动遮罩**：启动游戏时在宿主之上显示系统级悬浮遮罩（Root 时自动授予权限）。
-- **自更新**：Dock「启动器更新」读取你在设置里手填的 `update.json` 地址，下载后校验 sha256；未填写时会提示未配置，可自行到项目发布页下载新版。
+- **自更新**：Dock「启动器更新」读取你在设置里手填的 `update.json` 地址，下载后校验 sha256；未填写时会提示未配置，可自行下载新版。
 - **游戏简介**：联网从 Steam 商店与百度/必应搜索抓取简介（可关闭）。
 
 ## 系统要求
 
 - Android 12 及以上（minSdk 31 / targetSdk 35）
 - arm64-v8a
-- Root（Magisk / KernelSU）——本分支用于 root 设备
+- Root（Magisk / KernelSU / APatch）
 - 已安装任一支持的宿主 App
 
 ## 从源码构建
@@ -48,8 +48,8 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 ```
 
 - 包名 `app.droidhand.launcher`，显示名 `DroidHand`。
-- 正式版用 `assembleRelease`；`assembleDebug`（输出在 `apk/debug/`）只用于开发调试。
-- **签名**：工作区存在 `../signing/ns2-debug.keystore` 时，release 构建也会用这个固定的本地签名，方便覆盖升级；别人 clone 后没有该文件，需自行配置 release keystore（否则产出未签名的 release 包），debug 构建则自动回退 Gradle 默认 debug 签名可直接安装。不要把 keystore 提交到仓库。
+- 正式版用 `assembleRelease`；`assembleDebug`（输出在 `app/build/outputs/apk/debug/`）只用于开发调试。
+- **签名**：工作区存在 `../signing/droidhand-debug.keystore` 时，release 构建也会用这个本地测试签名，方便覆盖升级；别人 clone 后没有该文件，需自行配置 release keystore（否则产出未签名的 release 包），debug 构建则自动回退 Gradle 默认 debug 签名可直接安装。不要把 keystore 提交到仓库；公开分发请使用自己的 release keystore。
 - 工程路径含中文时 Linux 下需 `export LC_ALL=C.UTF-8`，否则 JVM 可能加载原生库失败。
 
 ## 目录结构
@@ -72,12 +72,12 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 ## 许可与署名
 
 - 本项目按 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见 `LICENSE`。
-- 本项目源自原作者**小满**的早期项目（© 2026 小满），由 **zck** 修改与继续开发（© 2026 zck）。
+- 版权：© 2026 zck。
 - 第三方字体/开源项目致谢见 `NOTICE.md` 与 `THIRD-PARTY-LICENSES.md`。
 - 源码地址：<https://github.com/zcks/DroidHand-Launcher>
 
 ## 免责声明
 
-- 本项目是**非官方第三方启动器**，与任天堂（Nintendo）没有任何关联。
+- 本项目是**非官方第三方启动器**，与各游戏平台厂商及其关联公司没有任何关联。
 - 本仓库与安装包**不包含**任何游戏本体、ROM、密钥、系统固件或官方美术素材；请自行准备合法获得的游戏文件与宿主应用。
-- `app/src/main/assets/title-names.json`（公开游戏名 → 标题 ID 索引数据）与 `pinyin_initials.txt` 为通用数据，说明见 `NOTICE.md`。
+- `app/src/main/assets/title-names.json`（公开游戏名 → 标题 ID 索引数据）与 `pinyin_initials.txt` 为通用数据，说明见 `NOTICE.md`；其中的游戏名称仅用于识别与检索，商标归各自权利人所有。

@@ -54,7 +54,7 @@ private fun OverlayCard(
     onScroll: (Int) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val currentScroll = rememberUpdatedState(onScroll)
     Box(
         Modifier.fillMaxSize().background(Color(0xCC000000)).blockTouches().padding(70.dp),
@@ -101,11 +101,11 @@ fun StatsOverlay(
     onScroll: (Int) -> Unit = {},
     onClose: (() -> Unit)? = null,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val totalMs = entries.sumOf { it.playedMs }
     OverlayCard(width = 1440, onScroll = onScroll) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("游玩统计", color = c.text, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+            Text("游玩统计", color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
             Spacer(Modifier.width(18.dp))
             Text(
                 if (entries.isEmpty()) "还没有记录" else "共 ${entries.size} 款 · 累计 ${playTime(totalMs)}",
@@ -185,11 +185,11 @@ fun LogOverlay(
     empty: String = "还没有记录。触发一次 HOME 键/快速设置切换，或重启一次前端后再回来查看。",
     rows: Int = LOG_ROWS,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val lines = if (text.isBlank()) emptyList() else text.lines()
     OverlayCard(width = 1500, onScroll = onScroll) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(title, color = c.text, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+            Text(title, color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
             Spacer(Modifier.width(18.dp))
             Text("最近 ${lines.size} 行", color = c.sub, fontSize = 20.sp)
         }
@@ -240,14 +240,14 @@ fun CapabilityOverlay(
     onScroll: (Int) -> Unit = {},
     onClose: (() -> Unit)? = null,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val formats = DumpFormat.values()
     val installedCount = hosts.count { it.id in installedIds }
     val ok = Color(0xFF3FA96B)
     val bad = Color(0xFFD9534F)
     OverlayCard(width = 1560, onScroll = onScroll) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("宿主能力矩阵", color = c.text, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+            Text("宿主能力矩阵", color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
             Spacer(Modifier.width(18.dp))
             Text("已安装 $installedCount / ${hosts.size} 个宿主", color = c.sub, fontSize = 20.sp)
         }

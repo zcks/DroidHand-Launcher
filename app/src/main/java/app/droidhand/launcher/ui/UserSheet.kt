@@ -62,7 +62,7 @@ import java.io.File
  * 把头像块拉回中线，＋ 自然落在右侧 —— 见 ref 量图：单用户 ＋ 中心 1151.5，双用户 1257.5。
  * 用户超过 6 个时只显示以选中项为中心的 6 个槽，避免一行溢出屏幕。
  *
- * 深色主题一律取 LocalNs2，不写死浅色。
+ * 深色主题一律取 LocalDroidHand，不写死浅色。
  */
 @Composable
 fun UserSheet(
@@ -75,7 +75,7 @@ fun UserSheet(
     onEdit: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val angle = sweepAngle()
     val noRipple = remember { MutableInteractionSource() }
     val plusSlot = users.size
@@ -109,7 +109,7 @@ fun UserSheet(
                 "切换用户",
                 color = c.text,
                 fontSize = 24.sp,
-                fontWeight = nsW(FontWeight.Bold),
+                fontWeight = dhW(FontWeight.Bold),
                 modifier = Modifier.padding(start = 123.dp, top = 60.dp)
             )
 
@@ -172,7 +172,7 @@ private fun UserSlot(
     angle: Float,
     onClick: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val noRipple = remember { MutableInteractionSource() }
     // 选中放大到 200（含环），普通 176；过渡跟主页卡片同一条时间轴（轻量版 160ms）。
     val size by animateDpAsState(if (selected) 200.dp else 176.dp, tween(160), label = "userAvatar")
@@ -231,7 +231,7 @@ private fun UserSlot(
             // 当前用户用主题蓝标出来。
             color = if (isCurrent) c.name else c.text,
             fontSize = 24.sp,
-            fontWeight = nsW(FontWeight.Medium),
+            fontWeight = dhW(FontWeight.Medium),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -247,7 +247,7 @@ private fun PlusSlot(
     angle: Float,
     onClick: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val noRipple = remember { MutableInteractionSource() }
     val gray = if (c.dark) c.sub else Color(0xFF969696)
 

@@ -128,17 +128,17 @@ fun infoRows(
         )
     }
 
-// The console's sheet is always light, whatever the launcher's dark-mode setting is.
+// 软件信息弹层跟随主题明暗。
 // 跟随主题：深色主题下弹层变深、浅色主题下保持浅色（getter 形式，引用点零改动）。
-private val Ink: Color @Composable get() = LocalNs2.current.text
-private val SubInk: Color @Composable get() = LocalNs2.current.sub
-private val Line: Color @Composable get() = LocalNs2.current.divider
-private val Sheet: Color @Composable get() = LocalNs2.current.surface
-private val Card: Color @Composable get() = LocalNs2.current.surface
-private val Blue: Color @Composable get() = LocalNs2.current.name
+private val Ink: Color @Composable get() = LocalDroidHand.current.text
+private val SubInk: Color @Composable get() = LocalDroidHand.current.sub
+private val Line: Color @Composable get() = LocalDroidHand.current.divider
+private val Sheet: Color @Composable get() = LocalDroidHand.current.surface
+private val Card: Color @Composable get() = LocalDroidHand.current.surface
+private val Blue: Color @Composable get() = LocalDroidHand.current.name
 
 /**
- * HOME → + on a selected game. This reproduces the console's 软件信息 sheet: a light plate over
+ * HOME → + on a selected game. 软件信息弹层：
  * a dimmed home screen, the game's icon/name/version on top, five categories on the left, and
  * the focused column's rows on the right, with the same travelling sweep as a selected cover.
  */
@@ -210,7 +210,7 @@ fun SoftwareInfoSheet(
                         game.name,
                         color = Ink,
                         fontSize = 30.sp,
-                        fontWeight = nsW(FontWeight.Medium),
+                        fontWeight = dhW(FontWeight.Medium),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -287,7 +287,7 @@ fun SoftwareInfoSheet(
 
                 Box(Modifier.width(1.dp).fillMaxHeight().background(Line))
 
-                // Right: the two info cards stay put (as on the console); only the rows scroll.
+                // Right: the two info cards stay put; only the rows scroll.
                 Column(
                     Modifier.weight(1f).fillMaxHeight().padding(horizontal = 56.dp, vertical = 4.dp)
                 ) {
@@ -452,7 +452,7 @@ private fun SheetKeyHint(
             Modifier.size(38.dp).clip(CircleShape).border(2.dp, Ink, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(button, color = Ink, fontSize = 20.sp, fontWeight = nsW(FontWeight.Medium))
+            Text(button, color = Ink, fontSize = 20.sp, fontWeight = dhW(FontWeight.Medium))
         }
         Spacer(Modifier.width(12.dp))
         Text(text, color = Ink, fontSize = 21.sp)
@@ -489,7 +489,7 @@ fun RenameDialog(
         Column(Modifier.fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 48.dp)) {
                 Spacer(Modifier.height(52.dp))
-                Text(title, color = Color.White, fontSize = 52.sp, fontWeight = nsW(FontWeight.Medium))
+                Text(title, color = Color.White, fontSize = 52.sp, fontWeight = dhW(FontWeight.Medium))
                 if (subtitle.isNotBlank()) {
                     Spacer(Modifier.height(14.dp))
                     Text(
@@ -584,7 +584,7 @@ fun RenameDialog(
                                 "保存",
                                 color = if (valid) Color.White else Color.White.copy(alpha = 0.5f),
                                 fontSize = 28.sp,
-                                fontWeight = nsW(FontWeight.Medium),
+                                fontWeight = dhW(FontWeight.Medium),
                             )
                         }
                     }
@@ -612,7 +612,7 @@ val APP_INFO_MENUS = listOf("软件信息", "数据管理", "封面")
 
 /** The right-hand rows of the app sheet, indexed like [infoRows]. [size] is the du-read footprint. */
 fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: String? = null): List<InfoRow> {
-    // Steam 游戏（DroidDeck）用和 NS 游戏一样的六栏布局，只是内容换成 DroidDeck 那边的信息。
+    // Steam 游戏（DroidDeck）用和普通游戏一样的六栏布局，只是内容换成 DroidDeck 那边的信息。
     if (a.isSteam) {
         return when (menu) {
             0 -> listOf(
@@ -658,7 +658,7 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
             InfoRow("name", "软件名称", a.label),
             InfoRow("version", "版本", ver),
             InfoRow("pkg", "包名", a.pkg),
-            InfoRow("pin", "加入主机", if (onHome) "已添加" else "未添加"),
+            InfoRow("pin", "加入主页", if (onHome) "已添加" else "未添加"),
             InfoRow("installed", "安装时间", installed),
         )
         2 -> listOf(
@@ -674,7 +674,7 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
 }
 
 /**
- * The same 软件信息 plate, for an Android app added with 加入主机. Reuses the game sheet's light
+ * The same 软件信息 plate, for an Android app added with 加入主页. Reuses the game sheet's light
  * panel, focus ring and row layout; the header shows the app icon instead of a cover.
  */
 @Composable
@@ -747,7 +747,7 @@ fun AppSoftwareSheet(
                         app.label,
                         color = Ink,
                         fontSize = 30.sp,
-                        fontWeight = nsW(FontWeight.Medium),
+                        fontWeight = dhW(FontWeight.Medium),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -858,7 +858,7 @@ fun AppSoftwareSheet(
                                     "游戏本体和存档仍在 DroidDeck / Steam 那边。"
                             else
                                 "安装在本机上的安卓" + if (app.isGame) "游戏" else "软件" +
-                                    "。可以直接打开；「加入主机」决定它是否出现在主页游戏行里。",
+                                    "。可以直接打开；「加入主页」决定它是否出现在主页游戏行里。",
                             color = Ink,
                             fontSize = 21.sp,
                             lineHeight = 30.sp,

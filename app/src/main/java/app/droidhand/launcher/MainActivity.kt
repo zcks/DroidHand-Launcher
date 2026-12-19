@@ -33,7 +33,7 @@ import app.droidhand.launcher.data.ScanLog
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.ui.LaunchCover
-import app.droidhand.launcher.ui.Ns2App
+import app.droidhand.launcher.ui.DroidHandApp
 import app.droidhand.launcher.ui.screenWakeTick
 
 /** 长按判定：按住 BACK 超过这个时长就算长按（约 0.5s）。 */
@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        setContent { Ns2App(this, skipInitialLock) }
+        setContent { DroidHandApp(this, skipInitialLock) }
 
         // 屏幕点亮时通知前端弹解锁屏。
         // 整个 Activity 生命周期都注册：熄屏时系统会先把 Activity 走到 onStop，

@@ -4,7 +4,7 @@ package app.droidhand.launcher.data
  * 统一动作/命令表：按键（手柄）与触屏点击最终都调用同一组命令函数，
  * 这里集中登记跨界面共享的动作名，避免同一个动作在不同地方写不同字符串。
  */
-object Ns2Actions {
+object DroidHandActions {
     // 设置行 action（App.kt activateSetting 消费）
     const val FONT = "font"
     const val USER_AVATAR = "user_avatar"

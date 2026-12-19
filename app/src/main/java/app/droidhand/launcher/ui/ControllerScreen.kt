@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 手柄按键测试页：画一张 Pro 手柄正面图。
+ * 手柄按键测试页：画一张通用手柄正面示意图。
  * 按下哪个键，图上对应的键就点亮（填色 + 白字），顶部同时显示键名和原始键码。
  *
  * 退出：同时按住 − 与 ＋（SELECT + START）。单按 B 不退出，免得测试时误触跳走。
@@ -76,7 +76,7 @@ private val K_HOME = listOf(3, 82)
 private val K_BACK = listOf(4, 111)
 
 /**
- * 手柄测试页入口：style = 0 经典（SFC 配色，预设 1）、1 线稿（预设 2）。
+ * 手柄测试页入口（经典示意图）。
  * 两种界面共用同一份按键状态，只是画法不同。
  */
 @Composable

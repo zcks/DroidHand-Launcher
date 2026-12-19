@@ -6,9 +6,8 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * Bundled name -> Title-ID index from the cover library manifest.
- * Used only when a manually imported file/folder does not expose a Title ID, so the
- * automatic NAS cover lookup can still find the same cover by its display name.
+ * 内置的游戏名 → 标题 ID 索引。
+ * 仅当手动导入的文件 / 文件夹自身没有标题 ID 时，按显示名补全标题 ID，便于匹配封面与元数据。
  */
 object TitleIds {
     @Volatile

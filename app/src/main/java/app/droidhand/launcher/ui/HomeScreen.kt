@@ -73,7 +73,7 @@ enum class Zone { TILES, BAR }
 
 /**
  * One tile of the home row. Usually a scanned game; an Android app the user added with
- * 加入主机 joins the same row after the games.
+ * 加入主页的应用接在游戏卡片之后。
  */
 sealed class HomeTile {
     abstract val label: String
@@ -136,7 +136,7 @@ fun HomeScreen(
     onCloseSoftware: () -> Unit = {},
     onStart: () -> Unit = {},
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     // 顶栏蓝牙状态：系统开关变化即刷新（BLUETOOTH_CONNECT 的运行时申请在 MainActivity 启动时做）
     val ctx = LocalContext.current
     var btOn by remember { mutableStateOf(QuickSys.isBluetoothOn(ctx)) }
@@ -312,7 +312,7 @@ fun HomeScreen(
                     .background(Color(0xFF2FA3D8)),
                 contentAlignment = Alignment.Center
             ) {
-                // a downward chevron, as on the console's own "software" plate
+                // 软件卡片上的向下箭头
                 Box(
                     Modifier
                         .size(17.dp)
@@ -366,7 +366,7 @@ fun HomeScreen(
                     if (loading) "扫描中…" else "还没有找到游戏",
                     color = c.text,
                     fontSize = 32.sp,
-                    fontWeight = nsW(FontWeight.Medium)
+                    fontWeight = dhW(FontWeight.Medium)
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -514,7 +514,7 @@ private fun HomeAppTile(
     onClick: () -> Unit,
     fx: Boolean = true,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val slot = D.tile
     val box = (slot + D.tileRingGrow * 2) * D.tileFocusMax
     // 和 GameTile 同一套：占位不变、放大上限刚好装进预留盒，邻居不移动也不被覆盖。

@@ -278,8 +278,8 @@ object Library {
             return null
         }
         var name = cleanName(raw, f.name)
-        // `Roms/NS2/咚奇刚 焦力全开/x.nup`: the folder the user made names the game; the file inside
-        // is usually a catalogue tag. One level under the root (Roms/NS1) is a category, not a title.
+        // 例：`Roms/二代/咚奇刚 焦力全开/x.nup`——用户建的文件夹名就是游戏名，里面的文件
+        // 通常只是目录标记；根目录下一级（如 `Roms/一代`）是分类而不是游戏标题。
         if (!folder && depth >= 2) {
             val parent = f.parentFile?.name
             if (parent != null && TITLE_ID.find(parent) == null && !isStructural(parent)) {
@@ -294,8 +294,8 @@ object Library {
         val metaName = alt?.trim()?.takeIf { it.length >= 2 }
         if (metaName != null) name = metaName
         else if (alt != null && (name.length < 2 || isLanguageTag(name))) name = alt
-        // Some manually imported games (renamed NSP/XCI or dump folders) carry no Title ID in
-        // the filename. Resolve it from the bundled cover manifest so NAS covers still load.
+        // 手动导入的游戏（改过名的 NSP/XCI 或转储文件夹）文件名里没有标题 ID 时，
+        // 从内置的名称索引补全，方便后续按标题 ID 匹配封面。
         if (tid == null) tid = TitleIds.resolve(assets, name)
         return GameEntry(
             path = f.absolutePath,

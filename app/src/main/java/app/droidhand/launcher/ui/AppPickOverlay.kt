@@ -42,7 +42,7 @@ fun AppPickOverlay(
     onClose: () -> Unit,
 ) {
     val angle = sweepAngle()
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val listState = rememberLazyListState()
 
     // 手柄移动选中项时把列表滚到可见位置。
@@ -61,7 +61,7 @@ fun AppPickOverlay(
                 .background(c.surface)
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 56.dp, vertical = 36.dp)) {
-                Text("添加自定义宿主", color = c.text, fontSize = 32.sp, fontWeight = nsW(FontWeight.Medium))
+                Text("添加自定义宿主", color = c.text, fontSize = 32.sp, fontWeight = dhW(FontWeight.Medium))
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "选择要接入的应用（名字（包名）），确定后自动分析宿主类型。",

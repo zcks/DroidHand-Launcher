@@ -46,7 +46,7 @@ fun SetupWizardOverlay(
     onPick: (Int) -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Box(
         Modifier
             .fillMaxSize()
@@ -75,14 +75,14 @@ fun SetupWizardOverlay(
 
 @Composable
 private fun WizardHeader(step: Int) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val title = when (step) {
         0 -> "欢迎使用 DroidHand"
         1 -> "联网与隐私"
         else -> "准备就绪"
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = c.text, fontSize = 34.sp, fontWeight = nsW(FontWeight.Medium))
+        Text(title, color = c.text, fontSize = 34.sp, fontWeight = dhW(FontWeight.Medium))
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             repeat(3) { i ->
@@ -104,7 +104,7 @@ private fun WizardHeader(step: Int) {
 
 @Composable
 private fun WelcomeStep(sel: Int, onPick: (Int) -> Unit) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val lines = listOf(
         KeyLabels.fix("把装在模拟器宿主里的游戏，集中成一张磁贴桌面，按 A 直接启动。"),
         "启动器本身不运行游戏，也不改动游戏文件；游戏由你装好的宿主（Peanuts Native、Banana Native 等）实际运行。",
@@ -163,7 +163,7 @@ private fun NetworkStep(
     onPick: (Int) -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Column(Modifier.fillMaxWidth()) {
         Text(
             "下面两项联网默认开启，只发送游戏名称 / 标题 ID，用于匹配封面和简介；不会上传游戏文件或个人信息。关闭后对应功能不再联网，已缓存的封面和简介照常显示。",
@@ -207,7 +207,7 @@ private fun NetworkStep(
 
 @Composable
 private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val items = listOf(
         "先安装并打开一次宿主（如 Peanuts Native、Banana Native）——启动器只负责把游戏交给它启动。",
         "在模拟器宿主里把游戏目录设到 DroidHand 下对应宿主的子目录（如 DroidHand/Peanuts），启动器会自动识别。",
@@ -227,7 +227,7 @@ private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
                         .border(1.dp, c.name, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("${i + 1}", color = c.name, fontSize = 17.sp, fontWeight = nsW(FontWeight.Medium))
+                    Text("${i + 1}", color = c.name, fontSize = 17.sp, fontWeight = dhW(FontWeight.Medium))
                 }
                 Spacer(Modifier.width(16.dp))
                 Text(
@@ -265,7 +265,7 @@ private fun ToggleRow(
     focused: Boolean,
     onClick: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier
@@ -281,14 +281,14 @@ private fun ToggleRow(
                 label,
                 color = c.text,
                 fontSize = 24.sp,
-                fontWeight = nsW(FontWeight.Medium),
+                fontWeight = dhW(FontWeight.Medium),
                 modifier = Modifier.weight(1f),
             )
             Text(
                 if (on) "开" else "关",
                 color = if (on) c.name else c.sub,
                 fontSize = 20.sp,
-                fontWeight = nsW(FontWeight.Medium),
+                fontWeight = dhW(FontWeight.Medium),
             )
             Spacer(Modifier.width(12.dp))
             WizardSwitch(on)
@@ -301,7 +301,7 @@ private fun ToggleRow(
 /** 胶囊开关：开 = c.name 填充 + 圆点在右；关 = c.divider 填充 + 圆点在左。 */
 @Composable
 private fun WizardSwitch(on: Boolean) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Box(
         Modifier
             .width(58.dp)
@@ -350,7 +350,7 @@ private fun WizardButton(
     primary: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val shape = RoundedCornerShape(31.dp)
     val bg = when {
         focused -> if (c.dark) Color.White else Color(0xFF101010)
@@ -376,6 +376,6 @@ private fun WizardButton(
             .padding(horizontal = 34.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = fg, fontSize = 25.sp, fontWeight = nsW(FontWeight.Medium))
+        Text(text, color = fg, fontSize = 25.sp, fontWeight = dhW(FontWeight.Medium))
     }
 }

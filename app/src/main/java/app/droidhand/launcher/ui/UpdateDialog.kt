@@ -47,7 +47,7 @@ fun UpdateDialog(
     onPick: (Int) -> Unit,
 ) {
     val angle = sweepAngle()
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val ink = c.text
     val sub = c.sub
     val line = c.divider
@@ -65,7 +65,7 @@ fun UpdateDialog(
                 .background(c.surface)
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 56.dp, vertical = 36.dp)) {
-                Text(title, color = ink, fontSize = 32.sp, fontWeight = nsW(FontWeight.Medium))
+                Text(title, color = ink, fontSize = 32.sp, fontWeight = dhW(FontWeight.Medium))
                 if (body.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     // 版本说明/错误引导放全，不截断：超长时在限定高度内滚动，配 ▲▼ 提示。

@@ -4,6 +4,7 @@
 
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- 手柄按键测试页每按一个键震一下（顺便测震动）；缺这条会 SecurityException 闪退。 -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- No-root fallback for reaping an emulator left running in the background. -->
@@ -74,7 +75,7 @@
         android:largeHeap="true"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
-        android:theme="@style/Ns2Theme">
+        android:theme="@style/DroidHandTheme">
 
         <activity
             android:name=".MainActivity"

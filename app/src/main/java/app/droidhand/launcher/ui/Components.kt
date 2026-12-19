@@ -90,12 +90,12 @@ import app.droidhand.launcher.data.FrontendExport
 import app.droidhand.launcher.data.GameEntry
 import java.io.File
 
-/** The ring around whatever has focus: the console draws it as a cyan → violet → pink sweep. */
+/** The ring around whatever has focus: a cyan → violet → pink sweep. */
 // 焦点环：蓝 → 紫（#0266D8 → #AA8CFE）
 val FOCUS_SWEEP = listOf(Color(0xFF0266D8), Color(0xFF6A7BF0), Color(0xFFAA8CFE))
 
 /**
- * The sweep travels: a full turn every 3.4 s, the way the console's selection ring slowly drifts.
+ * The sweep travels: a full turn every 3.4 s.
  * One transition is shared by the tile and the bar button, so both turn in step.
  */
 
@@ -142,7 +142,7 @@ fun sweepBrush(w: Float, h: Float, angle: Float): Brush {
 
 enum class Glyph {
     ALBUM, LIST, TV, GEAR, POWER, WIFI, BATTERY, BLUETOOTH, PLUS, CONTROLLER, GLOBE, BAG, CLOUD, PHONE,
-    /** Bottom-bar art that only exists on the newer console: C-frame, chat, stacked cards, sun. */
+    /** Bottom-bar art: C-frame, chat, stacked cards, sun. */
     CFRAME, CHAT, STACK, SUN, APP_GRID,
     /** 十字键四向：十字框 + 该方向臂上的小三角。 */
     PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT,
@@ -448,7 +448,7 @@ fun GameTile(
     /** 1.0.289：只显示 build 好的游戏，卡片不再画准备状态角标。 */
     readyState: FrontendExport.State = FrontendExport.State.UNKNOWN,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     // 选中放大不推挤别人、也不压住别人：item 占位始终是 size，内部再按 size * D.tileFocusMax
     // 预留一个盒子（requiredSize 让它超出父约束但保持居中）。卡片在盒子里居中，放大到上限时
     // 正好填满盒子，多出来的面积全部落在盒子留白里——既不重排，也不会盖到隔壁卡片。
@@ -530,7 +530,7 @@ fun GameTile(
                                 labelFor(entry.name),
                                 color = Color.White.copy(alpha = 0.96f),
                                 fontSize = fontFor(labelFor(entry.name)),
-                                fontWeight = nsW(FontWeight.Medium),
+                                fontWeight = dhW(FontWeight.Medium),
                                 textAlign = TextAlign.Center,
                                 lineHeight = fontFor(labelFor(entry.name)) * 1.18f,
                                 maxLines = 3,
@@ -605,7 +605,7 @@ fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
                     "正在游玩",
                     color = Color.White,
                     fontSize = 32.sp,
-                    fontWeight = nsW(FontWeight.Medium),
+                    fontWeight = dhW(FontWeight.Medium),
                     maxLines = 1
                 )
             }
@@ -682,7 +682,7 @@ data class BarItem(
     val tint: Color? = null,
     val filled: Boolean = false,
     val wired: Boolean = true,
-    /** Artwork lifted from the console's own bar, one image per theme. */
+    /** Bar artwork. */
     val art: Int? = null,
     val artLight: Int? = null,
 )
@@ -807,7 +807,7 @@ fun Modifier.liquidGlassPill(fallback: Color): Modifier =
 
 @Composable
 fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     // The pill is stretched by its slots, not the other way round: add a slot and the pill grows.
     // 固定端距，药丸跟着按钮数量收紧（Dock 现为 7 键，不再按旧版 10 键撑满）。
     // dockScale：整体放大倍数，药丸高度、按钮、间距、底部名字一起缩放，保持比例。
@@ -1036,7 +1036,7 @@ private class VideoHolder {
 @Composable
 fun WallpaperLayer(path: String?, mode: String = "cover") {
     if (path.isNullOrBlank()) return
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
         initialValue = null,
         path
@@ -1117,7 +1117,7 @@ fun PadChip(tint: Color, compact: Boolean = false) {
     }
 }
 
-/** The console's own button glyphs, private-use code points of its symbol font. */
+/** 符号字体的私用区按键字形（U+E0E0 Ⓐ, U+E0E1 Ⓑ, U+E0EF ⊕ …）。 */
 private val SYMBOLS = mapOf(
     "A" to "\uE0E0", "B" to "\uE0E1", "X" to "\uE0E2", "Y" to "\uE0E3",
     "L" to "\uE0E4", "R" to "\uE0E5",
@@ -1139,7 +1139,7 @@ fun KeyHint(
     // 可点击与不可点击的提示才会落在同一条线上（可点击的盒子会撑到 48dp 触摸高度）。
     anchorTop: Boolean = false,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val fg = tint ?: c.text
     val symbols = LocalSymFont.current
     // A/B 交换开启时，提示上的 A/B 要跟着物理键一起换字（设置里只拨一个开关，所有提示同步变）。
@@ -1197,7 +1197,7 @@ fun KeyHint(
                     fontFamily = symbols
                 )
             } else if (label.length > 2) {
-                // "LB/RB" and friends are labels, not single console buttons: drawing them inside
+                // "LB/RB" 等是文本标签，不是单个按键，再按文字宽度画在框里。
                 // the 40 dp chip would squash them into an unreadable smudge.
                 Text(label, color = fg, fontSize = if (compact) 20.sp else 21.sp, fontWeight = FontWeight.SemiBold)
             } else {
@@ -1212,7 +1212,7 @@ fun KeyHint(
                 }
             }
             Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
-            Text(text, color = fg, fontSize = if (compact) 22.sp else 32.sp, fontWeight = nsW(FontWeight.Medium))
+            Text(text, color = fg, fontSize = if (compact) 22.sp else 32.sp, fontWeight = dhW(FontWeight.Medium))
             }
         }
         Spacer(Modifier.width(gap))
@@ -1239,7 +1239,7 @@ fun HintRow(
     trailingSize: TextUnit = 20.sp,
     gap: Dp = 34.dp,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (trailing != null) {
             Text(trailing, color = c.sub, fontSize = trailingSize)
@@ -1250,14 +1250,14 @@ fun HintRow(
     }
 }
 
-/** The key hints sit at the bottom right, as on the console. */
+/** 按键提示位于右下角。 */
 @Composable
 fun HintBar(
     hints: List<HintAction>,
     trailing: String? = null,
     compact: Boolean = true,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Row(
         Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 80.dp),
         verticalAlignment = Alignment.Top
@@ -1295,7 +1295,7 @@ fun BarArt(item: BarItem, size: Dp) {
 
 @Composable
 fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val neutral = c.icon
     val green = Color(0xFF3FA96B)
     val red = Color(0xFFE0504A)
@@ -1583,7 +1583,7 @@ fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
 
 @Composable
 fun MenuRow(label: String, value: String?, selected: Boolean, onClick: () -> Unit) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -1648,7 +1648,7 @@ val MANUAL_LINES = listOf(
     "■ 音效、备份与配置",
     "设置 → 用户与音效 可开关音效、替换三个槽位的音效（选音频文件或整个音效包文件夹）或恢复内置音效；内置音效为自绘合成音，导入的音频优先播放。系统与高级 → 导出配置/导入配置 可备份全部设置与文件（用户、封面、音效、字体），导入后重启生效。",
     "■ 首次启动",
-    "首次冷启动直接进入向导：确认联网获取封面/简介（可关）、浏览使用要点、设置当前用户，最后开始使用；之后可随时在 设置 → 使用说明 重看或打开使用说明书。",
+    "首次冷启动直接进入向导：确认联网获取封面/简介（可关）、浏览使用要点，最后开始使用；多用户时可在解锁后选择用户。之后可随时在 设置 → 使用说明 重看或打开使用说明书。",
     "■ 触屏操作",
     "所有按钮和列表都可直接点按；封面候选点一下选中、再点一下确定。",
 )
@@ -1660,7 +1660,7 @@ fun ManualOverlay(
     onScroll: (Int) -> Unit = {},
     onClose: (() -> Unit)? = null,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val currentScroll = rememberUpdatedState(onScroll)
     Box(
         Modifier
@@ -1696,7 +1696,7 @@ fun ManualOverlay(
                 }
                 .padding(30.dp)
         ) {
-            Text("使用说明书", color = c.text, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+            Text("使用说明书", color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
             Spacer(Modifier.height(4.dp))
 
             Spacer(Modifier.height(16.dp))
@@ -1730,15 +1730,15 @@ private val ABOUT_PARAS = listOf(
     "Peanuts Native：dev.nxnative.android.peanuts/dev.nxnative.android.peanuts.Launch",
     "Banana Native：dev.bananative.android/dev.bananative.android.Launch",
     "DroidDeck：com.droiddeck.launcher/com.droiddeck.launcher.FrontEndActivity（Steam / PC 游戏，测试较少）",
-    "其它宿主可在设置里填包名手动添加。",
-    "参数：-e game <文件路径>。宿主自己判断有没有准备好；没准备好它会打开自己的主页让你处理。",
-    "不写宿主的任何内部文件。仅启动游戏不需要 root；休眠、重启、关机及部分快速开关在已 Root 时通过 su 完成（未 Root 会提示并退回系统方式）。",
+    "内置模拟器宿主：Eden / Suyu / Lemon / Sudachi / yuzu / Kenji-NX / Skyline / Strato。",
+    "启动方式：前端宿主用 -e game <文件路径>；模拟器宿主按各自接口以 content URI / bootPath 启动。宿主自己判断有没有准备好；没准备好它会打开自己的主页让你处理。",
+    "本版本需要 Root 权限（未授权时停在 Root 门禁页）；休眠、重启、关机及部分快速开关通过 su 完成。仅在用户主动备份/还原存档或清除数据时读写宿主的存档/数据目录。",
     "界面字体：本软件使用了 MiSans 字体（© 2020-2025 Beijing Xiaomi Mobile Software Co., Ltd.，依 MiSans 字体知识产权许可协议使用，协议全文见 assets/licenses/MiSans-License.txt）。",
     "许可证与来源：",
-    "DroidHand Launcher 源自原作者小满的早期项目（© 2026 小满），由 zck 修改与继续开发，按 GNU GPL-3.0 发布，不提供任何担保。",
+    "DroidHand Launcher（© 2026 zck）按 GNU GPL-3.0 发布，不提供任何担保。",
     "源码、许可证（LICENSE / NOTICE.md）与第三方许可清单：https://github.com/zcks/DroidHand-Launcher",
-    "致谢：NSW-Home、Banana Native / Peanuts Native、DroidDeck，以及 AndroidX / Jetpack Compose / Coil（Apache-2.0）。",
-    "本项目是非官方第三方启动器，与任天堂无关，不包含任何游戏本体、密钥或固件资源。",
+    "致谢：Banana Native / Peanuts Native、DroidDeck，以及 AndroidX / Jetpack Compose / Coil / OkHttp（Apache-2.0）。",
+    "本项目是非官方第三方启动器，与各游戏平台厂商及其关联公司没有任何关联，不包含任何游戏本体、密钥或固件资源。",
 )
 
 /**
@@ -1751,7 +1751,7 @@ fun AboutOverlay(
     scroll: ScrollState,
     onClose: (() -> Unit)? = null,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Box(
         Modifier
             .fillMaxSize()
@@ -1769,7 +1769,7 @@ fun AboutOverlay(
                 .padding(horizontal = 42.dp, vertical = 30.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("关于 / 启动器接口", color = c.text, fontSize = 32.sp, fontWeight = nsW(FontWeight.Medium))
+                Text("关于 / 启动器接口", color = c.text, fontSize = 32.sp, fontWeight = dhW(FontWeight.Medium))
                 Spacer(Modifier.weight(1f))
                 Text("DroidHand Launcher $versionLabel", color = c.sub, fontSize = 20.sp)
             }

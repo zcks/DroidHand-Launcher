@@ -6,9 +6,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The three power actions behind the console's power menu.
+ * The three power actions behind the power menu.
  *
- * The console's "休眠" is a single press of the real power key: the screen goes to sleep and the
+ * "休眠" is a single press of the real power key: the screen goes to sleep and the
  * system carries on in the background. On Android the equivalent is KEYCODE_POWER (26); since a
  * third-party launcher cannot inject keys or suspend the device itself, these run through `su`
  * (the launcher is in KernelSU's allowlist). Each helper also has a no-root attempt so the menu

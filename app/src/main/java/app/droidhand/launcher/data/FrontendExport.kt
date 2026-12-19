@@ -31,7 +31,7 @@ object FrontendExport {
 
     private const val TAG = "FrontendExport"
     private val TITLE_ID = Regex("[0-9a-fA-F]{16}")
-    private val JSON_NAMES = listOf("droidhand-frontend.json", "droidhand_library.json", "ns2-frontend.json", "ns2_library.json")
+    private val JSON_NAMES = listOf("droidhand-frontend.json", "droidhand_library.json")
     private const val NUTSHELL_MAX = 4096L
     private const val JSON_MAX = 256L * 1024
     private const val MAX_DEPTH = 3

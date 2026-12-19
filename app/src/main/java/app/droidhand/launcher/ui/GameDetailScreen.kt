@@ -35,7 +35,7 @@ import java.io.File
 
 /**
  * What the dump actually holds: the base, the updates it carries, and the add-ons — the things the
- * console's own "options → software information" page lists. 容器里的包和文件夹里的零散
+ * 软件信息页所展示的结构一致。容器里的包和文件夹里的零散
  * 更新/DLC 都归一成 [DetailPart]；零散文件多一行路径。
  */
 @Composable
@@ -48,7 +48,7 @@ fun GameDetailScreen(
     onSelect: (Int) -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val state = rememberLazyListState()
 
     Column(Modifier.fillMaxSize()) {
@@ -56,7 +56,7 @@ fun GameDetailScreen(
             Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("游戏详情", color = c.text, fontSize = 38.sp, fontWeight = nsW(FontWeight.Medium))
+            Text("游戏详情", color = c.text, fontSize = 38.sp, fontWeight = dhW(FontWeight.Medium))
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 64.dp).height(2.dp).background(c.divider))
 
@@ -83,7 +83,7 @@ fun GameDetailScreen(
                     entry.name,
                     color = c.text,
                     fontSize = 40.sp,
-                    fontWeight = nsW(FontWeight.Medium),
+                    fontWeight = dhW(FontWeight.Medium),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

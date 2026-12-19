@@ -169,7 +169,7 @@ private fun nowClock(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).
 val screenWakeTick = mutableStateOf(0)
 
 @Composable
-fun Ns2App(activity: Activity, skipInitialLock: Boolean = false) {
+fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false) {
     val settings by Store.state.collectAsState()
     val ctx = LocalContext.current
     // 页面状态放在外层：主页保持原比例、其余页面收档的密度要跟着它变
@@ -207,7 +207,7 @@ fun Ns2App(activity: Activity, skipInitialLock: Boolean = false) {
     // 主页与其余页面 / 弹层使用同一套 1:1 参照（不再按页面分档），
     // 只受设置里的「界面缩放 / 字体缩放」二次调节。
     CompositionLocalProvider(
-        LocalDensity provides Ns2Density(
+        LocalDensity provides DroidHandDensity(
             scale * settings.uiScale,
             settings.fontScale
         )
@@ -216,12 +216,12 @@ fun Ns2App(activity: Activity, skipInitialLock: Boolean = false) {
             val f = File(ctx.filesDir, "fonts/symbols.ttf")
             if (f.isFile) f.absolutePath else null
         }
-        Ns2Theme(settings.dark, settings.fontPath, symbols, bold = settings.bold) {
+        DroidHandTheme(settings.dark, settings.fontPath, symbols, bold = settings.bold) {
             // 页面可用的设计宽（dp）：屏宽 px ÷ 实际 density。16:9 下是 1920，
             // 超宽屏（2400×1080）下是 2400——页面据此把左右边距按比例放大，内容铺满。
             val pageW = (widthPx / (scale * settings.uiScale)).dp
             // Root 硬门禁：非 root / 未授权设备停在门禁页，不组合 AppRoot（不扫描、不进主页）。
-            Box(Modifier.fillMaxSize().background(LocalNs2.current.bg)) {
+            Box(Modifier.fillMaxSize().background(LocalDroidHand.current.bg)) {
                 CompositionLocalProvider(
                     LocalPageWidth provides pageW,
                     LocalWallpaperPath provides null,
@@ -239,7 +239,7 @@ fun Ns2App(activity: Activity, skipInitialLock: Boolean = false) {
 private enum class RootPhase { CHECKING, REQUESTING, PASSED, BLOCKED }
 
 /**
- * Root 硬门禁（root 分支专用）：启动先探测 `su -c id -u`，返回 0 才放行。
+ * Root 硬门禁：启动先探测 `su -c id -u`，返回 0 才放行。
  * 检测中/未通过时整页接管（不组合 AppRoot），提供「请求 Root 权限」「重新检测」「退出」。
  */
 @Composable
@@ -329,7 +329,7 @@ private fun RootGate(activity: Activity, content: @Composable () -> Unit) {
         return
     }
 
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val busy = phase == RootPhase.CHECKING || phase == RootPhase.REQUESTING
     Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.Center) {
         Column(
@@ -394,7 +394,7 @@ private fun RootGate(activity: Activity, content: @Composable () -> Unit) {
 
 @Composable
 private fun RootGateButton(text: String, primary: Boolean, onClick: () -> Unit) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val shape = RoundedCornerShape(18.dp)
     Box(
         Modifier
@@ -506,12 +506,12 @@ private fun AppRoot(
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     var menuIndex by remember { mutableStateOf(0) }
 
-    // LIBRARY → + : the console's "set to this console" page. Row 0 adds/removes the software
+    // 资料库 → +：主页管理页。第 0 行添加 / 移除主页软件
     // on the home row; the other rows are placeholders for now.
     var pinItem by remember { mutableStateOf<LibItem?>(null) }
     var pinIndex by remember { mutableStateOf(0) }
 
-    // The console's power sheet: level 0 is the short menu, level 1 the expanded one.
+    // 电源菜单：level 0 是简短菜单，level 1 是展开项。
     var powerOpen by remember { mutableStateOf(false) }
     var powerLevel by remember { mutableStateOf(0) }
     var powerIndex by remember { mutableStateOf(0) }
@@ -726,7 +726,7 @@ private fun AppRoot(
         if (lockCount >= 3) lockFade = true
     }
 
-    // HOME → + : the console's 软件信息 sheet. Level 0 focuses the left categories, level 1
+    // 主页 → +：软件信息弹层。Level 0 聚焦左侧分类，level 1
     // the rows on the right, exactly like 系统设置.
     var infoGame by remember { mutableStateOf<GameEntry?>(null) }
     /** An Android app added to home gets its own 软件信息 sheet; the two are mutually exclusive. */
@@ -741,7 +741,7 @@ private fun AppRoot(
     var renameDraft by remember { mutableStateOf("") }
     /** 启动参数编辑的目标游戏 key（storeEditField == "args" 时弹的就是参数编辑器）。 */
     var argsTargetKey by remember { mutableStateOf<String?>(null) }
-    // HOME → X : the console's "close the software you are playing" confirmation.
+    // 主页 → X：关闭正在运行软件的确认框。
     var closeOpen by remember { mutableStateOf(false) }
     var closeIndex by remember { mutableStateOf(1) }
 
@@ -851,7 +851,7 @@ private fun AppRoot(
     }
 
     // The home row: every scanned game the user hasn't removed, then the Android apps they
-    // added with 加入主机, in the order they were added. Games are on home by default — removing
+    // added with 加入主页, in the order they were added. Games are on home by default — removing
     // one only hides it, so the row never collapses when the first pin arrives.
     // 1.0.286：按「最近游玩」排序（玩过的按 lastPlayed 新→旧在前，没玩过的保持扫描顺序在后）。
     val homeTiles = remember(games, apps, settings.homePins, settings.homeHidden, settings.libHidden, settings.homeOrder, settings.lastPlayed, settings.playtime) {
@@ -1254,7 +1254,7 @@ private fun AppRoot(
         }
     }
 
-    // Removing games on the 主机管理 page can shrink the home row under the cursor.
+    // Removing games on the 主页管理 page can shrink the home row under the cursor.
     // 1.0.289：重排（最近游玩变化 / 手动排序）后光标跟同一款游戏走，不跳到别的卡上。
     LaunchedEffect(homeTiles) {
         val want = selectedHomeKey
@@ -1553,7 +1553,7 @@ private fun AppRoot(
             e.name, settings.covers[e.key] ?: e.iconPath, host.label, "按 B 关闭遮罩",
         )
         // Peanuts / Banana 会在自己的 GameActivity 里再铺一层启动封面（StartCover）。
-        // root 分支用系统级悬浮遮罩把整个宿主启动期盖住，直到第一帧或宿主回到需要用户操作的页面。
+        // 通过系统级悬浮遮罩把整个宿主启动期盖住，直到第一帧或宿主回到需要用户操作的页面。
         if ((host.id == "peanuts" || host.id == "banana") && LaunchCover.show(
                 ctx,
                 LaunchCoverSpec(
@@ -1657,7 +1657,7 @@ private fun AppRoot(
             ScanLog.write(ctx, "launch", "launch SKIP ${e.name.replace('\n', ' ')} | reason=没有安装任何宿主（${e.format.label}）")
             return null
         }
-        // 能力表把关（同 NSW-Home 的规则）：只有能打开这个文件形态的宿主才负责启动。
+        // 能力表把关：只有能打开这个文件形态的宿主才负责启动。
         // 自动选的宿主若是确定不支持，就换成装了的、能开的；用户手动指定的宿主尊重选择，
         // 但确定不兼容时先说一声再试。谁也读不了就直接拦下，不浪费一次必然失败的启动。
         val manual = settings.hostOverride[e.key] != null
@@ -1704,7 +1704,7 @@ private fun AppRoot(
             }
             return
         }
-        // 换游戏：这一局还没退出就要被顶掉，先问一句（主机上也一样会提示）。
+        // 换游戏：这一局还没退出就要被顶掉，先问一句。
         // 判死交给存活检测，这里只要「有记录」就提示——宁可多问一次，也别默默把没存档的进度删了。
         if (running != null) {
             switchAsk = (games.firstOrNull { it.key == running.key }?.name ?: "另一个游戏") to e
@@ -2382,7 +2382,7 @@ private fun AppRoot(
         if (item.key == "icons" && freed > 0) rescan()
     }
 
-    /** Activate the highlighted row of the console's power sheet. */
+    /** 激活电源菜单当前高亮行。 */
     fun activatePower(level: Int, index: Int) {
         sfx.play(Slot.CONFIRM)
         // Rows: level 0 = [休眠, 电源选项, 取消]; level 1 = [休眠, 重新启动, 关闭电源, 取消]
@@ -2460,7 +2460,7 @@ private fun AppRoot(
         menuIndex = 0
         when (item) {
             is LibItem.Game -> { menuGame = item.e; menuApp = null }
-            // Steam 游戏：和 NS 游戏同一套「软件信息」六栏面板（就地开，避免前向引用）
+            // Steam 游戏：和普通游戏同一套「软件信息」六栏面板（就地开，避免前向引用）
             is LibItem.App -> if (item.a.isSteam) {
                 infoApp = item.a
                 infoGame = null
@@ -2473,7 +2473,7 @@ private fun AppRoot(
         }
     }
 
-    /** LIBRARY → + : the console's 主机管理 page for the selected software. */
+    /** 资料库 → +：所选软件的主页管理页。 */
     fun openPinScreen(item: LibItem) {
         sfx.play(Slot.CONFIRM)
         pinItem = item
@@ -2513,7 +2513,7 @@ private fun AppRoot(
         sfx.play(Slot.CONFIRM)
         when (index) {
             0 -> toggleHome(item)
-            1 -> toast(ctx, "设置到其他主机还没接上功能，敬请期待")
+            1 -> toast(ctx, "设置到其他设备还没接上功能，敬请期待")
             2 -> toast(ctx, "借出给家庭成员还没接上功能，敬请期待")
             3 -> openItemMenu(item) // the same 选项 menu the library's Y key opens
         }
@@ -2677,7 +2677,7 @@ private fun AppRoot(
         }
     }
 
-    /** + on a selected game: open the console's 软件信息 sheet and start scraping its intro. */
+    /** 选中游戏按 +：打开软件信息弹层并开始抓取简介。 */
 
     /** 1.0.289：异步算存档大小 + 是否有备份（给「保管保存数据」行显示）。 */
     fun refreshSaveInfo(g: GameEntry) {
@@ -3056,7 +3056,7 @@ private fun AppRoot(
                 // pm clear 后再放回去（模拟器存档通常在 sdcard/Android/data/<pkg> 或 files/*save*）
                 val base = "/data/data/${a.pkg}"
                 val ext = "/sdcard/Android/data/${a.pkg}"
-                val bak = "/data/local/tmp/ns2save_" + a.pkg.replace('.', '_')
+                val bak = "/data/local/tmp/droidhand_save_" + a.pkg.replace('.', '_')
                 SessionGuard.su(
                     "rm -rf $bak; mkdir -p $bak; " +
                         "cp -r $ext $bak/ext 2>/dev/null; " +
@@ -3102,7 +3102,7 @@ private fun AppRoot(
         val url = Updater.resolveUrl(settings)
         if (url.isBlank()) {
             updKind = "fail"
-            updErr = "未配置更新源\n\n请在 设置 → 系统与高级 → 更新源地址 填写 update.json 的完整 https 地址（例如作者发布页给出的地址）。"
+            updErr = "未配置更新源\n\n请在 设置 → 系统与高级 → 更新源地址 填写 update.json 的完整 https 地址（例如项目主页给出的地址）。"
             updSel = 0
             return
         }
@@ -3622,7 +3622,7 @@ private fun AppRoot(
             }
             return true
         }
-        // KEYCODE_BUTTON_START (108) is the "+"/Start key on a console-style pad. The home hint
+        // KEYCODE_BUTTON_START (108) 对应手柄的 "+"/Start 键。主页提示
         // bar already advertises "+" as 选项, so it belongs with Y/X, never with the A/confirm
         // group -- only the confirm key is allowed to launch anything.
         val startKey = ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_START
@@ -3787,7 +3787,7 @@ private fun AppRoot(
             return true
         }
 
-        // The power sheet grabs every key while it is up, just like the console's own dialog.
+        // 电源弹层打开时独占全部按键，避免按键穿透到下层页面。
         if (powerOpen) {
             val count = if (powerLevel == 0) 3 else 4
             when {
@@ -4357,7 +4357,7 @@ private fun AppRoot(
                     rtKey -> nextLetter(1)
                     ltKey -> nextLetter(-1)
                     okKey -> list.getOrNull(libIndex)?.let { launchItem(it) }
-                    // + is the console's 主机管理 page; Y keeps the old 选项 menu, X searches; MENU 多选。
+                    // + 打开主页管理页；Y 打开选项菜单；X 搜索；MENU 多选。
                     startKey -> list.getOrNull(libIndex)?.let { openPinScreen(it) }
                     xKey -> openLibSearch()
                     yKey -> list.getOrNull(libIndex)?.let { openItemMenu(it) }
@@ -4551,7 +4551,7 @@ private fun AppRoot(
 
             Page.SETTINGS -> {
                 // Level 0: the left-hand category list is focused. Level 1: the rows on the right.
-                // D-pad left/right now jumps between the two columns (as on the console);
+                // 十字键左右在两栏之间切换；
                 // up/down moves inside whichever column has focus. A/B keep their old roles.
                 when {
                     left -> {
@@ -5230,7 +5230,7 @@ private fun AppRoot(
                     storeEditField == "lib_search" ->
                         "输入名称或包名关键词，列表实时过滤；留空显示全部。"
                     storeEditField == "update_url" ->
-                        "填写 update.json 的完整 https 地址；留空 = 未配置更新源（Dock「启动器更新」会提示未配置，可自行到项目发布页下载新版）。"
+                        "填写 update.json 的完整 https 地址；留空 = 未配置更新源（Dock「启动器更新」会提示未配置，可自行下载新版）。"
                     storeEditField == "cover_base" ->
                         "填写封面源基址（以 / 结尾，按 <基址><标题ID>.jpg 取图）；留空 = 不联网下载标题封面，优先用本地 NUP 图标。"
                     else ->
@@ -5667,7 +5667,7 @@ private fun GameMenu(
     sortLabel: String,
     onPick: (Int) -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val manual = settings.hostOverride[g.key]
     val autoHost = Host.guess(g.titleId) ?: Host.BANANA
     val gameStats = settings.statsFor(g)
@@ -5701,7 +5701,7 @@ private fun GameMenu(
                 .border(1.dp, c.divider, RoundedCornerShape(22.dp))
                 .padding(32.dp)
         ) {
-            Text(g.name, color = c.text, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+            Text(g.name, color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
             Text(if (g.exportOnly) "宿主库（本机没有游戏文件）" else g.path, color = c.sub, fontSize = 19.sp)
             val facts = listOfNotNull(
                 LibItem.Game(g).platform.label,
@@ -5730,7 +5730,7 @@ private fun AppOptionsMenu(
     hasCover: Boolean,
     onPick: (Int) -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val borderline = listOf("打开这个软件", "更换封面") +
         (if (hasCover) listOf("恢复应用图标") else emptyList()) +
         listOf("排序方式：$sortLabel", kindText, "关闭")
@@ -5746,7 +5746,7 @@ private fun AppOptionsMenu(
                 .border(1.dp, c.divider, RoundedCornerShape(22.dp))
                 .padding(32.dp)
         ) {
-            Text(app.label, color = c.text, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+            Text(app.label, color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
             Text(if (app.isSteam) "由 DroidDeck 提供 · id ${app.steamId}" else app.pkg, color = c.sub, fontSize = 19.sp)
             Text(
                 when {

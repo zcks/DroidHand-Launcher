@@ -43,7 +43,7 @@ fun ClearDataDialog(
     onPick: (Int) -> Unit,
 ) {
     val angle = sweepAngle()
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val shell = c.surface
     val ink = c.text
     val sub = c.sub
@@ -82,7 +82,7 @@ fun ClearDataDialog(
                 }
                 Spacer(Modifier.width(48.dp))
                 Column {
-                    Text("注意：将清除本软件的全部数据。", color = warn, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+                    Text("注意：将清除本软件的全部数据。", color = warn, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
                     Spacer(Modifier.height(16.dp))
                     Text(
                         "「${app?.label ?: "此软件"}」的存档、设置和登录状态都会被删除，此操作无法恢复。",

@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 /**
  * P4-1：判断「正在游玩」的那个宿主 App 是不是还在后台跑着。
  *
- * 主机的系统 API 拿不到别的进程的死活（`getRunningAppProcesses()` 自 5.1 起只返回自己，
+ * Android 系统 API 拿不到别的进程的死活（`getRunningAppProcesses()` 自 5.1 起只返回自己，
  * `killBackgroundProcesses` 只杀不查），所以按下面的顺序试，**任何一步不确定都返回 null**，
  * 调用方按「不显示徽标」处理——宁可不显示，也绝不假显示。
  *

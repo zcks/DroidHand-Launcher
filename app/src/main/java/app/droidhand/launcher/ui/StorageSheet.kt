@@ -44,7 +44,7 @@ fun StorageSheet(
     onPick: (Int) -> Unit,
     onClose: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val items = report.items
     // sel 来自调用方，越界时兜底到第 0 行，避免空列表/越界把选中态画丢。
     val selected = sel.coerceIn(0, items.lastIndex.coerceAtLeast(0))
@@ -60,7 +60,7 @@ fun StorageSheet(
     SheetShell {
         // 标题 + 右侧内部存储摘要。
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text("存储与数据", color = c.text, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+            Text("存储与数据", color = c.text, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
             Spacer(Modifier.weight(1f))
             Text("内部存储", color = c.sub, fontSize = 20.sp)
             Spacer(Modifier.width(12.dp))
@@ -127,7 +127,7 @@ fun StorageSheet(
 /** 本文件的弹层外壳：与 InfoOverlays.OverlayCard 同款（那个是 private，不能跨文件调用）。 */
 @Composable
 private fun SheetShell(content: @Composable () -> Unit) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Box(
         Modifier.fillMaxSize().background(Color(0xCC000000)).blockTouches().padding(70.dp),
         contentAlignment = Alignment.Center,
@@ -152,7 +152,7 @@ private fun StorageRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -171,7 +171,7 @@ private fun StorageRow(
                 item.title,
                 color = c.text,
                 fontSize = 25.sp,
-                fontWeight = nsW(FontWeight.Medium),
+                fontWeight = dhW(FontWeight.Medium),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -188,7 +188,7 @@ private fun StorageRow(
             StorageUsage.fmtBytes(item.bytes),
             color = c.text,
             fontSize = 26.sp,
-            fontWeight = nsW(FontWeight.Medium),
+            fontWeight = dhW(FontWeight.Medium),
             textAlign = TextAlign.End,
             maxLines = 1,
             modifier = Modifier.width(150.dp),
@@ -201,7 +201,7 @@ private fun StorageRow(
 /** 行尾标签：可清理 = 蓝色胶囊「可清理」；不可清理 = 灰色「仅统计」，宽度一致让大小列对齐。 */
 @Composable
 private fun StorageTag(clearable: Boolean) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     if (clearable) {
         Box(
             Modifier.height(30.dp)
@@ -215,7 +215,7 @@ private fun StorageTag(clearable: Boolean) {
                 "可清理",
                 color = c.name,
                 fontSize = 17.sp,
-                fontWeight = nsW(FontWeight.Medium),
+                fontWeight = dhW(FontWeight.Medium),
                 maxLines = 1,
             )
         }

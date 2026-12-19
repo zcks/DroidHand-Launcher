@@ -43,24 +43,20 @@ import app.droidhand.launcher.data.Settings
 import java.io.File
 
 /**
- * The console's "manage software / set to this console" page, reached with + in the software
- * library. Everything stays light, like the original, whatever the launcher theme is.
- *
- * Layout follows the reference: title top-left with the user top-right above a divider, the
- * cover on the left with a "not set to any console" note above it, and four option rows on the
- * right separated by hairlines, the first of which adds/removes the software on the home row.
+ * 资料库按 + 进入的软件主页管理页。
+ * 标题在左上，封面在左，右侧四行选项，第一行负责添加 / 移除主页软件。
  */
 
-// The console keeps this page light even in dark mode, same as 软件信息.
+// 该页跟随主题明暗，与软件信息保持一致。
 // 跟随主题：深色主题下弹层变深（高亮块也换深蓝），浅色保持原样。
-private val Ink: Color @Composable get() = LocalNs2.current.text
-private val SubInk: Color @Composable get() = LocalNs2.current.sub
-private val Line: Color @Composable get() = LocalNs2.current.divider
-private val PageBg: Color @Composable get() = LocalNs2.current.surface
-private val Card: Color @Composable get() = LocalNs2.current.surface
+private val Ink: Color @Composable get() = LocalDroidHand.current.text
+private val SubInk: Color @Composable get() = LocalDroidHand.current.sub
+private val Line: Color @Composable get() = LocalDroidHand.current.divider
+private val PageBg: Color @Composable get() = LocalDroidHand.current.surface
+private val Card: Color @Composable get() = LocalDroidHand.current.surface
 private val Highlight: Color @Composable get() =
-    if (LocalNs2.current.dark) Color(0xFF2A3B52) else Color(0xFFDCEBFB)
-private val Chevron: Color @Composable get() = LocalNs2.current.sub
+    if (LocalDroidHand.current.dark) Color(0xFF2A3B52) else Color(0xFFDCEBFB)
+private val Chevron: Color @Composable get() = LocalDroidHand.current.sub
 
 /** The four rows, top to bottom. Row 0 is the one that actually does something. */
 const val PIN_ROW_COUNT = 4
@@ -78,7 +74,7 @@ fun PinToHomeScreen(
 ) {
     val rows = listOf(
         if (onHome) "从主屏幕移除" else "添加到主屏幕",
-        "设置到其他主机（敬请期待）",
+        "设置到其他设备（敬请期待）",
         "借出给家庭成员（敬请期待）",
         "软件选项",
     )
@@ -105,7 +101,7 @@ fun PinToHomeScreen(
         }
 
         Row(Modifier.fillMaxSize().padding(top = 140.dp)) {
-            // Left: the status note and the cover card, as on the console.
+            // 左侧：状态说明与封面卡片。
             Column(
                 Modifier.width(960.dp).fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -160,7 +156,7 @@ fun PinToHomeScreen(
     }
 }
 
-/** The small dashed square the console draws before "未设置到任何主机". */
+/** 尚未加入主页时显示的虚线方块占位图标。 */
 @Composable
 private fun DashedTileIcon() {
     Box(
@@ -256,7 +252,7 @@ private fun SoftwareCard(item: LibItem, cover: String? = null) {
                     }
                 }
             }
-            // The console puts a plain strip with a down chevron under every cover here.
+            // 封面下方一条带向下箭头的提示条。
             Box(Modifier.height(56.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val chevron = Chevron
                 Box(
@@ -279,7 +275,7 @@ private fun SoftwareCard(item: LibItem, cover: String? = null) {
     }
 }
 
-/** A dark round button with a letter in it, then its label — the console's own hint style. */
+/** 带字母的深色圆形按键 + 文字说明。 */
 @Composable
 private fun PadKey(letter: String, label: String, onClick: (() -> Unit)? = null) {
     Row(

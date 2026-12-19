@@ -8,7 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
 
-/** One installed app that can be launched from the console by its package name. */
+/** One installed app that can be launched by its package name. */
 data class AppInfo(
     val pkg: String,
     val label: String,

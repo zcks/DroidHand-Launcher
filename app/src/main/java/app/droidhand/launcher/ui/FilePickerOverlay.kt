@@ -48,7 +48,7 @@ fun FilePickerOverlay(
     onChooseDir: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val listState = rememberLazyListState()
 
     LaunchedEffect(sel) {
@@ -66,7 +66,7 @@ fun FilePickerOverlay(
                 .background(c.surface)
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 52.dp, vertical = 30.dp)) {
-                Text(title, color = c.text, fontSize = 32.sp, fontWeight = nsW(FontWeight.Medium))
+                Text(title, color = c.text, fontSize = 32.sp, fontWeight = dhW(FontWeight.Medium))
                 Spacer(Modifier.height(10.dp))
                 Text(
                     dir.absolutePath,

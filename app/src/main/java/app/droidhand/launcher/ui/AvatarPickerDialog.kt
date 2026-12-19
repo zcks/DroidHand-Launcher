@@ -56,7 +56,7 @@ fun AvatarPickerDialog(
     onPick: (Int) -> Unit,
 ) {
     val angle = sweepAngle()
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val ink = c.text
     val sub = c.sub
     val line = c.divider
@@ -92,7 +92,7 @@ fun AvatarPickerDialog(
                     "选择头像",
                     color = ink,
                     fontSize = 36.sp,
-                    fontWeight = nsW(FontWeight.Bold)
+                    fontWeight = dhW(FontWeight.Bold)
                 )
                 Spacer(Modifier.weight(1f))
                 Text(

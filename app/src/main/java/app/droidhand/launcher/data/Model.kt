@@ -49,13 +49,13 @@ data class Host(
 
     companion object {
         /**
-         * A frontend, not an emulator: it takes `--es game <路径>` and does its own preparing.
-         * Banana runs NS2 dumps, Peanuts NS1 ones.
+         * 前端宿主而非模拟器：接收 `--es game <路径>`，由宿主自己准备游戏。
+         * Banana 处理二代转储，Peanuts 处理一代转储。
          */
         val BANANA = Host(
             id = "banana",
             label = "Banana Native",
-            short = "NS2",
+            short = "BAN",
             packages = listOf("dev.bananative.android"),
             activity = "dev.bananative.android.Launch",
             action = "android.intent.action.MAIN",
@@ -69,7 +69,7 @@ data class Host(
         val PEANUTS = Host(
             id = "peanuts",
             label = "Peanuts Native",
-            short = "NS1",
+            short = "PEA",
             packages = listOf("dev.nxnative.android.peanuts"),
             activity = "dev.nxnative.android.peanuts.Launch",
             action = "android.intent.action.MAIN",
@@ -177,8 +177,8 @@ data class Host(
         val ALL = listOf(BANANA, PEANUTS, EDEN, SUYU, LEMON, SUDACHI, YUZU, KENJI, SKYLINE, STRATO)
 
         /**
-         * The host a game belongs to before anyone says otherwise. NS2 title IDs start with 04
-         * and NS1 with 01; the two native frontends are the ones meant for those dumps.
+         * 未指定宿主时的默认归属：二代标题 ID 以 04 开头，一代以 01 开头；
+         * 两款原生前端分别对应这两类转储。
          */
         fun guess(titleId: String?): Host? = when {
             titleId == null -> null

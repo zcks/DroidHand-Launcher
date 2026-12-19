@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本机（Linux）构建入口，替代作者的 Windows build.cmd。
+# 本机（Linux）构建入口；Windows 可使用 build.cmd。
 #   ./build.sh assembleRelease    -> app/build/outputs/apk/release/app-release.apk（正式版）
 #   ./build.sh assembleDebug      -> app/build/outputs/apk/debug/app-debug.apk（仅开发调试）
 set -e

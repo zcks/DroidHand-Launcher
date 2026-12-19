@@ -276,7 +276,7 @@ object Nup {
     }
 
     /**
-     * The console's own metadata (types 1 and 2) is a flat table: the title in UTF-8 at offset 0,
+     * 容器元数据（types 1 and 2）是扁平表：标题以 UTF-8 存放在偏移 0，
      * then a per-language table. Only the first slot is read, as a fallback for blocks that carry
      * no title record of their own.
      */

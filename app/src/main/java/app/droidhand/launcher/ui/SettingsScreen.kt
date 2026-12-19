@@ -46,14 +46,14 @@ import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.statsFor
 
 
-private val NsBlue = Color(0xFF0266D8)  // 界面主题蓝色
+private val DhBlue = Color(0xFF0266D8)  // 界面主题蓝色
 /** 深色主题下这个蓝压在 #1A1A1A 上太暗，换亮一档，保持同样的"蓝色强调"观感。 */
-private val NsBlueDark = Color(0xFF59B4FF)
+private val DhBlueDark = Color(0xFF59B4FF)
 
-private fun blue(c: Ns2Colors) = if (c.dark) NsBlueDark else NsBlue
+private fun blue(c: DroidHandColors) = if (c.dark) DhBlueDark else DhBlue
 
 /** 危险项：深色下 c.accent 是近白色，红字要单独给。 */
-private fun danger(c: Ns2Colors) = if (c.dark) Color(0xFFFF5A52) else Color(0xFFE60012)
+private fun danger(c: DroidHandColors) = if (c.dark) Color(0xFFFF5A52) else Color(0xFFD9534F)
 
 /** 缩放比例显示：1.05f * 100 是 104.99999，直接 toInt 会显示 104%。 */
 private fun pct(v: Float) = "${Math.round(v * 100)}%"
@@ -72,9 +72,9 @@ private val TOGGLE_OFF = Color(0xFFC0C0C0)       // 开关 OFF ≈(192,192,192)
 private val CARD_EDGE = listOf(Color(0xFFBC90E7), Color(0xFFE3A5CE), Color(0xFF609BFF))
 
 /** 深色主题下 #A2A2A2 压在黑底上太亮，沿用主题自己的分隔线色。 */
-private fun nsRule(c: Ns2Colors) = if (c.dark) c.divider else RULE
-private fun nsPageBg(c: Ns2Colors) = if (c.dark) c.bg else PAGE_BG
-private fun nsToggleOff(c: Ns2Colors) = if (c.dark) c.divider else TOGGLE_OFF
+private fun dhRule(c: DroidHandColors) = if (c.dark) c.divider else RULE
+private fun dhPageBg(c: DroidHandColors) = if (c.dark) c.bg else PAGE_BG
+private fun dhToggleOff(c: DroidHandColors) = if (c.dark) c.divider else TOGGLE_OFF
 
 /** Header 高 127 + 横线 1；底部提示条 线 1 + 111 = 112。 */
 private val HEADER_H = 127.dp
@@ -109,7 +109,7 @@ data class SettingRow(
     val section: String? = null,
 )
 
-/** One column of the settings page. The console keeps a list down the left and a panel on the right. */
+/** One column of the settings page: a list on the left and a panel on the right. */
 data class SettingsGroup(val id: String, val title: String, val rows: List<SettingRow>)
 
 fun settingsGroups(
@@ -317,10 +317,10 @@ fun SettingsScreen(
     val group = groups.getOrNull(groupIndex)
     val rows = group?.rows.orEmpty()
     val selected = rowIndex
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val state = rememberLazyListState()
-    val rule = nsRule(c)
-    val pageBg = nsPageBg(c)
+    val rule = dhRule(c)
+    val pageBg = dhPageBg(c)
     // 选中卡片的描边是静态渐变（左粉紫 / 上偏粉 / 右下偏蓝），不是主页那种转圈扫光。
     val cardEdge = remember(c.dark) {
         Brush.linearGradient(
@@ -520,7 +520,7 @@ fun SettingsScreen(
                                             .width(TOGGLE_W)
                                             .height(TOGGLE_H)
                                             .clip(RoundedCornerShape(TOGGLE_H / 2))
-                                            .background(if (on) if (c.dark) NsBlueDark else TOGGLE_ON else nsToggleOff(c)),
+                                            .background(if (on) if (c.dark) DhBlueDark else TOGGLE_ON else dhToggleOff(c)),
                                         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
                                     ) {
                                         Box(

@@ -13,9 +13,9 @@ val appVersionCode: Int = run {
     p[0] * 100 + p[1] * 10 + p[2]
 }
 
-// 本地固定签名：仅当工作区里存在 ../signing/ns2-debug.keystore 时启用（保证本地设备可覆盖升级）；
+// 本地固定签名：仅当工作区里存在 ../signing/droidhand-debug.keystore 时启用（保证本地设备可覆盖升级）；
 // 别人 clone 后没有这个文件，debug 构建自动回退 Gradle 默认 debug 签名，一样能编能装。
-val localDebugKeystore = rootProject.file("../signing/ns2-debug.keystore")
+val localDebugKeystore = rootProject.file("../signing/droidhand-debug.keystore")
 
 android {
     namespace = "app.droidhand.launcher"
@@ -23,7 +23,7 @@ android {
     buildToolsVersion = "35.0.0"
 
     // 本地固定签名，避免 Gradle 自动 debug keystore 随构建环境变化。
-    // 仓库外没有 ../signing/ns2-debug.keystore 时不建这个配置，debug 回退默认 debug 签名。
+    // 仓库外没有 ../signing/droidhand-debug.keystore 时不建这个配置，debug 回退默认 debug 签名。
     signingConfigs {
         if (localDebugKeystore.isFile) {
             create("localDebug") {

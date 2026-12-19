@@ -32,7 +32,7 @@ import app.droidhand.launcher.data.GameEntry
 import java.io.File
 
 /**
- * HOME → ⓧ "关闭软件". The console asks before it reaps the running software; the right-hand
+ * HOME → ⓧ "关闭软件"。结束正在运行的软件前先确认；右
  * 关闭 button starts focused and wears the same travelling sweep as a selected cover.
  */
 @Composable
@@ -43,7 +43,7 @@ fun CloseSoftwareDialog(
     onPick: (Int) -> Unit,
 ) {
     val angle = sweepAngle()
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val shell = c.surface
     val ink = c.text
     val sub = c.sub
@@ -98,7 +98,7 @@ fun CloseSoftwareDialog(
         }
 
         // No extra key hints here: the home screen's own hint bar is already behind the dim,
-        // exactly as on the console, and a second strip would overlap it.
+        // 与下层提示条保持同样位置，避免第二条重叠。
     }
 }
 

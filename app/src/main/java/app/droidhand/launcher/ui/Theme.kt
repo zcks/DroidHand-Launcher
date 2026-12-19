@@ -21,11 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The console's look. Every length in this app is written in the 1920x1080 space the design was
- * measured in; `Ns2App` swaps the local Density so 1.dp means one design pixel and the whole home
+ * DroidHand 的视觉主题。所有尺寸按 1920x1080 设计空间书写，
+ * measured in; `DroidHandApp` swaps the local Density so 1.dp means one design pixel and the whole home
  * screen scales with the panel instead of falling apart on a different one.
  */
-data class Ns2Colors(
+data class DroidHandColors(
     val bg: Color,
     val surface: Color,
     val text: Color,
@@ -45,7 +45,7 @@ data class Ns2Colors(
     val dark: Boolean,
 )
 
-private val Light = Ns2Colors(
+private val Light = DroidHandColors(
     bg = Color(0xFFECECEC),
     surface = Color(0xFFFFFFFF),
     text = Color(0xFF1B1B1B),
@@ -60,7 +60,7 @@ private val Light = Ns2Colors(
     dark = false,
 )
 
-private val Dark = Ns2Colors(
+private val Dark = DroidHandColors(
     bg = Color(0xFF1A1A1A),
     surface = Color(0xFF2C2C2C),
     text = Color(0xFFEDEDED),
@@ -75,20 +75,20 @@ private val Dark = Ns2Colors(
     dark = true,
 )
 
-val LocalNs2 = staticCompositionLocalOf { Light }
+val LocalDroidHand = staticCompositionLocalOf { Light }
 
 /**
  * 全界面粗体开关（设置 → 显示与主题 → 粗体）。
- * 根层把默认文字样式设成 Bold，显式写了 Medium 的地方用 nsW() 跟着变粗。
+ * 根层把默认文字样式设成 Bold，显式写了 Medium 的地方用 dhW() 跟着变粗。
  */
 val LocalBold = staticCompositionLocalOf { false }
 
 /** 字体粗细：开了粗体就是 Bold，否则用传进来的原值。只能在 @Composable 里用。 */
 @androidx.compose.runtime.Composable
-fun nsW(base: FontWeight): FontWeight = if (LocalBold.current) FontWeight.Bold else base
+fun dhW(base: FontWeight): FontWeight = if (LocalBold.current) FontWeight.Bold else base
 
 /**
- * The console's symbol font (U+E0E0 Ⓐ, U+E0E1 Ⓑ, U+E0EF ⊕ …) when the user has put one in
+ * 可选的符号字体（U+E0E0 Ⓐ, U+E0E1 Ⓑ, U+E0EF ⊕ …），用户把字体文件放到
  * `files/fonts/symbols.ttf`; null means the key hints draw their own circles.
  */
 val LocalSymFont = staticCompositionLocalOf<FontFamily?> { null }
@@ -152,7 +152,7 @@ fun tileColorFor(name: String): Color {
 }
 
 private val schemeLight = lightColorScheme(
-    primary = Color(0xFFE60012),
+    primary = Color(0xFF1E6FD9),
     background = Color(0xFFFFFFFF),
     surface = Color(0xFFF4F4F4),
     onBackground = Color(0xFF101010),
@@ -160,7 +160,7 @@ private val schemeLight = lightColorScheme(
 )
 
 private val schemeDark = darkColorScheme(
-    primary = Color(0xFFFF3B30),
+    primary = Color(0xFF59B4FF),
     background = Color(0xFF161616),
     surface = Color(0xFF232323),
     onBackground = Color(0xFFF7F7F7),
@@ -168,9 +168,7 @@ private val schemeDark = darkColorScheme(
 )
 
 /**
- * 内置 MiSans 静态字体（res/font/misans_{regular,medium,bold}.ttf，原件未修改）。
- * 之前用 MiSans 可变字体（MiSansVF）在 1080p 小字号下发虚：可变字体没有 TrueType hinting
- * （缺 prep/gasp 指令），改用小米提供的静态 TTF（带 hinting），小字更清晰。
+ * 内置 MiSans 静态字体（res/font/misans_{medium,demibold,bold}.ttf，原件未修改）。
  */
 private fun bundledMiSans(bold: Boolean): FontFamily {
     // MiSans 的 Regular 在 1080p 小字号下偏细、发虚；界面正文改用 Medium，强调用 Demibold。
@@ -181,7 +179,7 @@ private fun bundledMiSans(bold: Boolean): FontFamily {
 }
 
 @Composable
-fun Ns2Theme(
+fun DroidHandTheme(
     dark: Boolean,
     fontPath: String? = null,
     symbolPath: String? = null,
@@ -193,9 +191,8 @@ fun Ns2Theme(
     // A font the user handed us (any .ttf/.otf) replaces the system one for every string on
     // screen; without one the theme uses the bundled MiSans.
     val family = remember(fontPath, bold) {
-        // 默认内置 MiSans（小米字体，免费商用，可变字重）：
-        // 普通文字 400、显式 Medium 500、粗体开关 / 标题 700 都走同一份可变字体的 wght 轴，
-        // 不再依赖设备自带字体；用户在设置里自选了字体文件时以用户字体为准。
+        // 默认使用内置 MiSans 静态字体（Medium / Demibold / Bold）；
+        // 用户在设置里自选了字体文件时以用户字体为准。
         val path = fontPath?.takeIf { java.io.File(it).isFile }
         if (path != null) {
             try {
@@ -218,7 +215,7 @@ fun Ns2Theme(
         }
     }
     CompositionLocalProvider(
-        LocalNs2 provides colors,
+        LocalDroidHand provides colors,
         LocalSymFont provides symbols,
         LocalBold provides bold
     ) {
@@ -231,7 +228,7 @@ fun Ns2Theme(
             ),
             content = {
                 // 开了粗体：默认文字样式直接给 Bold（没显式写 fontSynthesis 的地方靠合成加粗，
-                // 自带粗体字的字体直接用真字形），显式写了 Medium 的由 nsW() 处理。
+                // 自带粗体字的字体直接用真字形），显式写了 Medium 的由 dhW() 处理。
                 ProvideTextStyle(
                     TextStyle(
                         fontFamily = family ?: FontFamily.Default,

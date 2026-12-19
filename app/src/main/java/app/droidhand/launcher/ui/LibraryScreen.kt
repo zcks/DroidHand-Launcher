@@ -94,7 +94,7 @@ fun LibraryScreen(
     onBatchUninstall: () -> Unit = {},
     onBatchRescan: () -> Unit = {},
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val list = if (tab == LibTab.GAMES) games else apps
     val q = query.trim()
     val shown = if (q.isNotEmpty()) {
@@ -334,7 +334,7 @@ fun LibraryScreen(
                 HintAction("LB/RB", "切栏"),
                 HintAction("LT/RT", "首字母"),
                 HintAction("X", "搜索", onClick = onSearch),
-                HintAction("+", "加入主机", onClick = { shown.getOrNull(selected)?.let(onPinSelected) }, enabled = shown.isNotEmpty()),
+                HintAction("+", "加入主页", onClick = { shown.getOrNull(selected)?.let(onPinSelected) }, enabled = shown.isNotEmpty()),
                 HintAction("Y", "选项/排序", onClick = { shown.getOrNull(selected)?.let(onMenu) }, enabled = shown.isNotEmpty()),
                 HintAction(
                     "A", if (tab == LibTab.GAMES) "开始游戏" else "打开软件",
@@ -350,7 +350,7 @@ fun LibraryScreen(
 
 @Composable
 private fun LibTabLabel(text: String, active: Boolean, onClick: () -> Unit) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -362,7 +362,7 @@ private fun LibTabLabel(text: String, active: Boolean, onClick: () -> Unit) {
             text,
             color = if (active) c.text else c.sub,
             fontSize = 34.sp,
-            fontWeight = nsW(FontWeight.Medium)
+            fontWeight = dhW(FontWeight.Medium)
         )
         Spacer(Modifier.height(8.dp))
         Box(
@@ -383,7 +383,7 @@ private fun AppTile(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val icon = try {
         app.icon?.toBitmap(160, 160)?.asImageBitmap()
     } catch (e: Exception) {
@@ -399,7 +399,7 @@ private fun AppTile(
     ) {
         // 用户自己换的封面优先；没有才画应用图标/首字母
         val file = cover?.let { java.io.File(it) }
-        // Steam 游戏：封面按方形裁切铺满，和 NS 封面观感一致（不缩放成小方块）
+        // Steam 游戏：封面按方形裁切铺满，与游戏封面观感一致（不缩放成小方块）
         val steamArt = app.artPath?.let { java.io.File(it) }?.takeIf { it.isFile }
         if (steamArt != null && cover == null) {
             coil.compose.AsyncImage(
@@ -430,7 +430,7 @@ private fun AppTile(
 }
 
 @Composable
-private fun HeaderPill(text: String, c: Ns2Colors, onClick: () -> Unit) {
+private fun HeaderPill(text: String, c: DroidHandColors, onClick: () -> Unit) {
     Text(
         text,
         color = c.text,

@@ -8,8 +8,8 @@ enum class LibKind { GAME, APP }
 
 /** What a tile actually is, guessed from the dump or from the app's own category. */
 enum class Platform(val label: String) {
-    NS1("NS1"),
-    NS2("NS2"),
+    GEN1("一代"),
+    GEN2("二代"),
     ANDROID_GAME("安卓游戏"),
     ANDROID_APP("安卓软件"),
 }
@@ -53,16 +53,15 @@ sealed class LibItem {
 }
 
 /**
- * NS2 title IDs start with 04, NS1 ones with 01 (see Host.guess). A file without an ID
- * follows the host it was handed to: only the native NS2 frontend takes 04 dumps; the yuzu
- * family and everything else are NS1.
+ * 二代标题 ID 以 04 开头，一代以 01 开头（见 Host.guess）。没有标题 ID 的文件跟随所交给的宿主：
+ * 只有原生二代前端接收 04 转储，yuzu 系和其它宿主都按一代处理。
  */
 val GameEntry.platform: Platform
     get() = when {
-        titleId?.startsWith("04", ignoreCase = true) == true -> Platform.NS2
-        titleId?.startsWith("01", ignoreCase = true) == true -> Platform.NS1
-        host.id == "banana" -> Platform.NS2
-        else -> Platform.NS1
+        titleId?.startsWith("04", ignoreCase = true) == true -> Platform.GEN2
+        titleId?.startsWith("01", ignoreCase = true) == true -> Platform.GEN1
+        host.id == "banana" -> Platform.GEN2
+        else -> Platform.GEN1
     }
 
 fun Settings.kindOf(item: LibItem): LibKind = when (kindOverride[item.key]?.uppercase()) {

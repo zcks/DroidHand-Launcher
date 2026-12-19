@@ -51,7 +51,6 @@ import app.droidhand.launcher.data.QuickSys
 
 /**
  * 快速设置面板（root 版）。
- * （原生 1920×1080 版在 /tmp/ns2ref/hk/img/usage-inflight_capture_quick_tw.png）。
  *
  * 行顺序：自動調節亮度 / 亮度 / 音量 / 飛航模式 / 提示 / 使用Bluetooth / 提示 /
  * 使用Wi-Fi / 使用NFC / 全部設定。本机两根传感器都没有（无光线传感器、无 NFC 硬件），
@@ -123,7 +122,7 @@ fun QuickSettings(
     /** 点面板外侧空白处关闭（B / HOME / 点外侧三种关闭方式之一）。 */
     onClose: () -> Unit,
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val slide by animateDpAsState(
@@ -244,7 +243,7 @@ private fun DrawScope.drawRules(index: Int) {
 
 /** 顶部：时钟 +（飞行模式图标 / Wi-Fi）+ 电池，和主页右上角同一套排版。 */
 @Composable
-private fun HeaderRow(st: QuickState, c: Ns2Colors) {
+private fun HeaderRow(st: QuickState, c: DroidHandColors) {
     Box(Modifier.fillMaxWidth().height(HEADER_H)) {
         Row(
             Modifier.align(Alignment.TopEnd).padding(top = 88.dp, end = 64.dp),
@@ -254,7 +253,7 @@ private fun HeaderRow(st: QuickState, c: Ns2Colors) {
                 st.clock,
                 color = c.text,
                 fontSize = 36.sp,
-                fontWeight = nsW(FontWeight.SemiBold),
+                fontWeight = dhW(FontWeight.SemiBold),
                 letterSpacing = 1.5.sp
             )
             Spacer(Modifier.width(30.dp))
@@ -284,7 +283,7 @@ private fun RowItem(item: Int, onPick: (Int) -> Unit, content: @Composable BoxSc
 @Composable
 private fun QuickLabel(text: String, insetX: Dp) {
     Box(Modifier.fillMaxSize().padding(start = insetX), contentAlignment = Alignment.CenterStart) {
-        Text(text, color = Color.White, fontSize = 34.sp, fontWeight = nsW(FontWeight.Normal))
+        Text(text, color = Color.White, fontSize = 34.sp, fontWeight = dhW(FontWeight.Normal))
     }
 }
 

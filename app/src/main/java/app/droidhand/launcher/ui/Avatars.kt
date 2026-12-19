@@ -38,12 +38,12 @@ const val PRESET_AVATAR_PREFIX = "preset:"
 
 // ---- 自绘头像（12 张） ----
 
-/** 12 个自绘头像的资源 id，顺序与 ns_avatar_01..12.png 一致。 */
+/** 12 个自绘头像的资源 id，顺序与 dh_avatar_01..12.png 一致。 */
 private val PRESET_AVATAR_RES = intArrayOf(
-    R.drawable.ns_avatar_01, R.drawable.ns_avatar_02, R.drawable.ns_avatar_03,
-    R.drawable.ns_avatar_04, R.drawable.ns_avatar_05, R.drawable.ns_avatar_06,
-    R.drawable.ns_avatar_07, R.drawable.ns_avatar_08, R.drawable.ns_avatar_09,
-    R.drawable.ns_avatar_10, R.drawable.ns_avatar_11, R.drawable.ns_avatar_12,
+    R.drawable.dh_avatar_01, R.drawable.dh_avatar_02, R.drawable.dh_avatar_03,
+    R.drawable.dh_avatar_04, R.drawable.dh_avatar_05, R.drawable.dh_avatar_06,
+    R.drawable.dh_avatar_07, R.drawable.dh_avatar_08, R.drawable.dh_avatar_09,
+    R.drawable.dh_avatar_10, R.drawable.dh_avatar_11, R.drawable.dh_avatar_12,
 )
 
 /** 自绘头像数量。 */
@@ -133,7 +133,7 @@ fun AvatarImage(
  */
 @Composable
 private fun UnsetAvatarSilhouette(color: Color) {
-    val ink = if (color == Color.Unspecified) LocalNs2.current.text else color
+    val ink = if (color == Color.Unspecified) LocalDroidHand.current.text else color
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val headR = w * 0.155f

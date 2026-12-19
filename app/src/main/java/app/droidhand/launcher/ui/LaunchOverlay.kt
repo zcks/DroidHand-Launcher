@@ -80,7 +80,7 @@ fun LaunchOverlayHost(state: LaunchOverlayState?, onCancel: () -> Unit) {
 
 @Composable
 private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val sweep by rememberInfiniteTransition(label = "launchSweep").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -114,7 +114,7 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
                         coverLabel(state.name),
                         color = c.text,
                         fontSize = 92.sp,
-                        fontWeight = nsW(FontWeight.Medium),
+                        fontWeight = dhW(FontWeight.Medium),
                     )
                 }
             }
@@ -123,7 +123,7 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
                 state.name,
                 color = c.text,
                 fontSize = 40.sp,
-                fontWeight = nsW(FontWeight.Medium),
+                fontWeight = dhW(FontWeight.Medium),
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(14.dp))
@@ -144,7 +144,7 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
 /** 一条来回扫的高光条：没有真进度可报，只表示「在动了」。 */
 @Composable
 private fun SweepBar(t: Float) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     Canvas(Modifier.width(720.dp).height(12.dp)) {
         val r = size.height / 2f
         drawRoundRect(color = c.title.copy(alpha = 0.18f), cornerRadius = CornerRadius(r, r))

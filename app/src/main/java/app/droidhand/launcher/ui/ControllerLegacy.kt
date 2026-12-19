@@ -1,4 +1,4 @@
-/* 经典版（预设 1）：SFC 配色手柄图 —— 掌机上一直在用的那一版，原样保留。 */
+/* 经典版（预设 1）：通用手柄正面示意图。 */
 package app.droidhand.launcher.ui
 
 import androidx.compose.foundation.Canvas
@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 手柄按键测试页：画一张 Pro 手柄正面图。
+ * 手柄按键测试页：画一张通用手柄正面示意图。
  * 按下哪个键，图上对应的键就点亮（填色 + 白字），顶部同时显示键名和原始键码。
  *
  * 退出：同时按住 − 与 ＋（SELECT + START）。单按 B 不退出，免得测试时误触跳走。
@@ -73,11 +73,11 @@ private val K_BACK = listOf(4, 111)
 
 @Composable
 fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {}) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val tm = rememberTextMeasurer()
 
     val held = listOf(
-        "L" to K_L1, "ZL" to K_L2, "R" to K_R1, "ZR" to K_R2,
+        "L" to K_L1, "L2" to K_L2, "R" to K_R1, "R2" to K_R2,
         "▲" to K_UP, "▼" to K_DOWN, "←" to K_LEFT, "→" to K_RIGHT,
         "Y" to K_Y, "X" to K_X, "B" to K_B, "A" to K_A,
         "L3" to K_L3, "R3" to K_R3, "−" to K_SELECT, "＋" to K_START,
@@ -88,7 +88,7 @@ fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {})
             Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("手柄按键测试", color = c.text, fontSize = 38.sp, fontWeight = nsW(FontWeight.Medium))
+            Text("手柄按键测试", color = c.text, fontSize = 38.sp, fontWeight = dhW(FontWeight.Medium))
             Spacer(Modifier.width(24.dp))
             Text(
                 when {
@@ -149,7 +149,7 @@ fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {})
 
                 translate(left = ox, top = oy) {
                     scale(k, k, Offset.Zero) {
-                        // ---- 机身：白色一体壳 + 一道细线（参考实机：握把略高于中段）----
+                        // ---- 机身：白色一体壳 + 一道细线（握把略高于中段）----
                         drawRoundRect(paper, Offset(0f, 120f), Size(1600f, 600f), CornerRadius(150f))
                         drawRoundRect(ink, Offset(0f, 120f), Size(1600f, 600f), CornerRadius(150f), style = Stroke(sw))
 
@@ -172,7 +172,7 @@ fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {})
                         drawText(word, topLeft = Offset(800f - word.size.width / 2f, 396f))
 
                         // ---- 肩键：贴着机身上下两角的圆角弧线 ----
-                        // ZL/ZR 走圆角"外侧"（比机身圆角更大的半径），L/R 走"内侧"（更小的半径）。
+                        // L2/R2 走圆角"外侧"（比机身圆角更大的半径），L/R 走"内侧"（更小的半径）。
                         /**
                          * 肩键：圆头的弧形按键，**一侧边缘正好压在机身轮廓上**。
                          * 用"圆头描边"画，两端就是半圆，摸起来是圆润的；压住轮廓那侧之后
@@ -223,8 +223,8 @@ fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {})
                         val bodyR = 150f
                         // 左上角圆心 (150,270)、右上角圆心 (1450,270)；只贴上半段圆弧
                         // 半径按"贴着机身轮廓"算：外侧带的内沿离轮廓 4、内侧带的外沿离轮廓 4
-                        // ZL/ZR 压在外沿、L/R 压在内沿；两端圆头
-                        // ZL/ZR：机顶上的圆顶扳机（照着示意图：底座坐在机身边缘，顶上是圆角）
+                        // L2/R2 压在外沿、L/R 压在内沿；两端圆头
+                        // L2/R2：机顶上的圆顶扳机（底座坐在机身边缘，顶上是圆角）
                         fun trigger(cx: Float, w: Float, h: Float, codes: List<Int>, label: String) {
                             val on = lit(codes)
                             val top = 120f - h
@@ -239,8 +239,8 @@ fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {})
                             drawCircle(ink, 4.5f, Offset(cx, top + h * 0.28f))
                             glyph(label, cx, top + h * 0.66f, if (on) paper else ink, 19f)
                         }
-                        trigger(240f, 206f, 62f, K_L2, "ZL")
-                        trigger(1360f, 206f, 62f, K_R2, "ZR")
+                        trigger(240f, 206f, 62f, K_L2, "L2")
+                        trigger(1360f, 206f, 62f, K_R2, "R2")
 
                         // L/R：圆顶扳机底下那条底板（窄条，坐在机身边缘上）
                         fun bumperBar(cx: Float, w: Float, codes: List<Int>, label: String) {
@@ -277,7 +277,7 @@ fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {})
                         stick(150f, 330f, K_L3, PadAxes.leftX, PadAxes.leftY)
                         stick(1450f, 508f, K_R3, PadAxes.rightX, PadAxes.rightY)
 
-                        // ---- 十字键：一个"十"字（四臂各自点亮），跟实机一致 ----
+                        // ---- 十字键：一个"十"字（四臂各自点亮）----
                         fun dpad(cx: Float, cy: Float) {
                             val armHalf = 26f     // 臂宽的一半
                             val armLen = 78f      // 从中心到臂端

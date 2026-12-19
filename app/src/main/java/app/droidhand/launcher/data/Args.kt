@@ -3,8 +3,8 @@ package app.droidhand.launcher.data
 import android.content.Intent
 
 /**
- * 启动参数的合成引擎——把用户敲的参数串变成往宿主 Intent 里塞的 extras，规则移植自
- * NSW-Home 的命令行合成器（行为一致，实现为本项目自己的 Kotlin 代码）。
+ * 启动参数的合成引擎——把用户敲的参数串变成往宿主 Intent 里塞的 extras，
+ * 规则参照通用的 `am start` 写法（本项目独立 Kotlin 实现）。
  *
  * Android 上没有命令行，对应物是 Intent extras。用户按 `am start` 的写法敲：
  * ```

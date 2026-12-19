@@ -44,7 +44,7 @@ fun UninstallDialog(
     onPick: (Int) -> Unit,
 ) {
     val angle = sweepAngle()
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val shell = c.surface
     val ink = c.text
     val sub = c.sub
@@ -83,7 +83,7 @@ fun UninstallDialog(
                 }
                 Spacer(Modifier.width(48.dp))
                 Column {
-                    Text("注意：将卸载本软件。", color = warn, fontSize = 30.sp, fontWeight = nsW(FontWeight.Medium))
+                    Text("注意：将卸载本软件。", color = warn, fontSize = 30.sp, fontWeight = dhW(FontWeight.Medium))
                     Spacer(Modifier.height(16.dp))
                     Text(
                         "「${app?.label ?: "此软件"}」会从这台设备上删除，软件本身连同它的全部数据、存档和设置一起消失，此操作无法恢复。",

@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.TextUnitType
  * 量出来还是 41dp，用户看到的就是「字体缩放只有调小有效」。这里自己实现 Density，sp→dp 一律
  * 线性乘 fontScale，和「字体缩放」这个开关的字面意思一致。
  */
-class Ns2Density(
+class DroidHandDensity(
     private val d: Float,
     private val fs: Float,
 ) : Density {
@@ -28,7 +28,7 @@ class Ns2Density(
     override fun TextUnit.toPx(): Float = toDp().value * d
 
     override fun equals(other: Any?): Boolean =
-        other is Ns2Density && other.d == d && other.fs == fs
+        other is DroidHandDensity && other.d == d && other.fs == fs
 
     override fun hashCode(): Int = d.hashCode() * 31 + fs.hashCode()
 }

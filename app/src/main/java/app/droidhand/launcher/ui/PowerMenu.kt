@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** One row of the console's power sheet. */
+/** One row of the power menu. */
 data class PowerRow(val id: String, val label: String, val hint: String? = null)
 
 /** 1920×1080 设计空间（dp=px）：菜单宽 582、行高 113、选中行 211、选中卡外沿 582×124、分隔线 1px #909090。 */
@@ -41,7 +41,7 @@ private val HINT_H = 49.dp
 private val RULE = Color(0xFF909090)
 
 /**
- * The console's power dialog. Level 0 offers 休眠 / 电源选项 / 取消; choosing 电源选项 expands
+ * 电源菜单。Level 0 提供 休眠 / 电源选项 / 取消；选择 电源选项 后展开
  * to 休眠 / 重新启动 / 关闭电源 / 取消 — exactly the two screens in the reference capture. The
  * focused row wears the same travelling sweep as a selected cover, with a white power glyph.
  */
@@ -141,7 +141,7 @@ fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Uni
                             .padding(horizontal = 31.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        Text(r.hint, color = LocalNs2.current.sub, fontSize = 24.sp)
+                        Text(r.hint, color = LocalDroidHand.current.sub, fontSize = 24.sp)
                     }
                     // 该带的底部分隔线
                     Box(Modifier.fillMaxWidth().height(1.dp).background(RULE))

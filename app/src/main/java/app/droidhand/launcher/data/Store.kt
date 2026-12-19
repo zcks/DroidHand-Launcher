@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
-/** One person on this launcher: a name and a picture, the way the console's user page has them. */
+/** One person on this launcher: a name and a picture. */
 data class User(
     val id: String,
     val name: String,
@@ -76,7 +76,7 @@ data class Settings(
     val gameNames: Map<String, String> = emptyMap(),
     /** Introductions scraped from the web, keyed by ROM path so they survive a restart. */
     val descriptions: Map<String, String> = emptyMap(),
-    /** Android apps the user added to the home row (加入主机), in the order they were added. */
+    /** Android apps the user added to the home row (加入主页), in the order they were added. */
     val homePins: List<String> = emptyList(),
     /** Games the user removed from the home row; every scanned game shows unless it is here. */
     val homeHidden: List<String> = emptyList(),
@@ -111,7 +111,7 @@ data class Settings(
     val wallpaperMode: String = "cover",
     /** 界面玻璃效果（dock 药丸、设置里的选中行）：开 = 液态玻璃，关 = 原来的实色。 */
     val glassOn: Boolean = true,
-    /** 手柄测试页样式：false = 经典（SFC 配色），true = 线稿。 */
+    /** 手柄测试页样式：false = 经典，true = 线稿。 */
     val padLineArt: Boolean = false,
     /** 首次启动的开机动画是否已经放过（只在第一次启动时播一遍）。 */
     val firstRunSeen: Boolean = false,

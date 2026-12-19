@@ -55,7 +55,7 @@ data class LaunchCoverSpec(
  * 系统级启动遮罩：用 TYPE_APPLICATION_OVERLAY 盖在宿主（Peanuts / Banana）之上，
  * 把宿主自己的启动封面（StartCover）、着色器准备页、黑窗统统盖住，直到游戏首帧或宿主回到需要用户操作的页面。
  *
- * 主机是 root 分支：首次启动后用 root 给自己授 SYSTEM_ALERT_WINDOW（appops），拿不到权限时
+ * 本应用为 Root 版：首次启动后用 root 给自己授 SYSTEM_ALERT_WINDOW（appops），拿不到权限时
  * [show] 返回 false，调用方回退到原来画在启动器窗口里的 [LaunchOverlay]。
  */
 object LaunchCover {

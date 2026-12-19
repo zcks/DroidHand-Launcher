@@ -137,7 +137,7 @@ fun AlbumScreen(
     onStep: (Int) -> Unit = {},
     onMenuClose: () -> Unit = {},
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val gridState = rememberLazyGridState()
 
     // 按 1920 宽给出：横向坐标/尺寸乘 s（超宽屏如 2400×1080 时 s>1，与首页一致），纵向不缩放。
@@ -273,7 +273,7 @@ fun AlbumScreen(
             ) {
                 Glyph(Glyph.ALBUM, c.text, 58.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("相册", color = c.text, fontSize = 40.sp, fontWeight = nsW(FontWeight.Medium))
+                Text("相册", color = c.text, fontSize = 40.sp, fontWeight = dhW(FontWeight.Medium))
             }
             Row(
                 Modifier
@@ -472,7 +472,7 @@ private fun AlbumCell(
     shot: Gallery.Shot,
     selected: Boolean,
     s: Float,
-    c: Ns2Colors,
+    c: DroidHandColors,
     onClick: () -> Unit
 ) {
     val radius = (ALBUM_RADIUS.value * s).dp
@@ -619,7 +619,7 @@ private fun ControllerIcon(tint: Color, width: Dp, height: Dp) {
 /** 底部提示条：顶线 y=968、左控制器图标、右侧 B/A/Y/+ 提示（末条文字右缘 1821）。 */
 @Composable
 private fun AlbumBottomBar(
-    c: Ns2Colors,
+    c: DroidHandColors,
     lineCol: Color,
     s: Float,
     enabled: Boolean,
@@ -653,7 +653,7 @@ private fun BoxScope.VideoBadge(durationMs: Long) {
         "视频 " + clock(durationMs),
         color = Color.White,
         fontSize = 17.sp,
-        fontWeight = nsW(FontWeight.Medium),
+        fontWeight = dhW(FontWeight.Medium),
         modifier = Modifier
             .align(Alignment.BottomEnd)
             .padding(8.dp)
@@ -754,7 +754,7 @@ fun AlbumActionSheet(
     onPick: (Int) -> Unit,
     onClose: () -> Unit = {},
 ) {
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val items = albumMenuItems(shot)
     Box(
         Modifier
@@ -794,7 +794,7 @@ fun AlbumActionSheet(
                         pair.first,
                         color = if (pair.second == "delete") c.accent else c.text,
                         fontSize = 28.sp,
-                        fontWeight = if (on) nsW(FontWeight.Medium) else FontWeight.Normal
+                        fontWeight = if (on) dhW(FontWeight.Medium) else FontWeight.Normal
                     )
                 }
             }

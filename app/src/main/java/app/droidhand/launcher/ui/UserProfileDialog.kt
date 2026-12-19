@@ -48,7 +48,7 @@ fun UserProfileDialog(
     onPick: (Int) -> Unit,
 ) {
     val angle = sweepAngle()
-    val c = LocalNs2.current
+    val c = LocalDroidHand.current
     val shell = c.surface
     val ink = c.text
     val sub = c.sub
@@ -84,7 +84,7 @@ fun UserProfileDialog(
                         name,
                         color = ink,
                         fontSize = 36.sp,
-                        fontWeight = nsW(FontWeight.Bold),
+                        fontWeight = dhW(FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
