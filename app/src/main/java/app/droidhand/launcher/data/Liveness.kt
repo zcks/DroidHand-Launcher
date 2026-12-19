@@ -174,52 +174,6 @@ object Liveness {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    /**
-     * 设置页「游玩徽标检测」用：把每条通道的实测结果拼成一段人话，方便用户在真机上
-     * 自己判断为什么徽标不显示（这类问题靠 logcat 看不到，得在界面里说清楚）。
-     */
-    suspend fun diagnose(ctx: Context): String = withContext(Dispatchers.IO) {
-        val sb = StringBuilder()
-        val run = Store.runningOrNull()
-        if (run == null) {
-            sb.appendLine("运行记录：没有（还没从这里启动过游戏，或已判定结束）")
-        } else {
-            val min = ((System.currentTimeMillis() - run.at) / 60_000L).coerceAtLeast(0L)
-            sb.appendLine("运行记录：${run.key}")
-            sb.appendLine("宿主包：${run.pkgs.joinToString(", ")}（${min} 分钟前启动）")
-        }
-        if (run != null) {
-            sb.appendLine("root pidof：${if (rootAlive(run.pkgs) != null) "可用（主通道）" else "不可用"}")
-            sb.appendLine("进程表：${if (psVisible()) "普通应用可见（可用来判死）" else "被 hidepid 隐藏"}")
-            sb.appendLine("使用情况访问：${if (usageGranted(ctx)) "已授权（只能证明前台过，不能证明还活着）" else "未授权"}")
-            val verdict = alive(ctx, run.pkgs)
-            sb.appendLine(
-                "本次判定：" + when (verdict) {
-                    true -> "活着 → 显示徽标"
-                    false -> "已退出 → 不显示"
-                    null -> "问不到 → 不显示（宁可不显示，也不假显示）"
-                }
-            )
-        }
-        sb.toString().trim()
-    }
-
-    /** `ps -A` 是否看得到全表（能看见 system_server 才说明没被 hidepid 过滤）。 */
-    private fun psVisible(): Boolean {
-        return try {
-            val p = Runtime.getRuntime().exec(arrayOf("ps", "-A"))
-            if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
-                try { p.destroy() } catch (e: Exception) {}
-                return false
-            }
-            val text = p.inputStream.bufferedReader().use { it.readText() }
-            try { p.destroy() } catch (e: Exception) {}
-            text.contains("system_server")
-        } catch (e: Exception) {
-            false
-        }
-    }
-
     /** 桌面包名：这台机器上响应 HOME 的应用（可能是系统桌面，也可能是别的启动器）。 */
     private fun homePackages(ctx: Context): Set<String> = try {
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)

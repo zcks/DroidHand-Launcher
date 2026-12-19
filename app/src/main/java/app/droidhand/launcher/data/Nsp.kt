@@ -59,11 +59,8 @@ object Nsp {
     private class Entry(val name: String, val offset: Long, val size: Long)
 
     private class Sec(
-        val index: Int,
         val start: Long,
         val end: Long,
-        val fsType: Int,
-        val hashType: Int,
         val hashData: ByteArray,
     ) {
         val size: Long get() = end - start
@@ -145,11 +142,8 @@ object Nsp {
                 val fh = h.copyOfRange(fo, fo + 0x200)
                 sections.add(
                     Sec(
-                        index = i,
                         start = start,
                         end = end,
-                        fsType = fh[2].toInt() and 0xFF,
-                        hashType = fh[3].toInt() and 0xFF,
                         hashData = fh.copyOfRange(0x08, 0x100),
                     )
                 )

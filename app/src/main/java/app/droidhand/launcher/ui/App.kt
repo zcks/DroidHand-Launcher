@@ -94,7 +94,6 @@ import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameLauncher
 import app.droidhand.launcher.data.SaveBackup
-import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.Caps
 import app.droidhand.launcher.data.Args
@@ -473,9 +472,7 @@ private fun AppRoot(
     /** When the detail page was opened from 软件信息, B comes back to the sheet, not the library. */
     var detailBackToInfo by remember { mutableStateOf<GameEntry?>(null) }
 
-    // 首次启动：先放开机动画，再进 3 步首启向导（SetupWizardOverlay），走完/跳过才记下已看过。
-    // 首启直接进入向导（无开机动画）。
-    var showIntro by remember { mutableStateOf(false) }
+    // 首次启动直接进 3 步首启向导（SetupWizardOverlay），走完/跳过才记下已看过。
     /** 首启向导：step 0 欢迎 / 1 联网与隐私 / 2 准备就绪；sel 为当步焦点。 */
     var setupOpen by remember { mutableStateOf(!settings.firstRunSeen) }
     var setupStep by remember { mutableStateOf(0) }
@@ -582,11 +579,9 @@ private fun AppRoot(
     var showAbout by remember { mutableStateOf(false) }
     // 换游戏确认：正在玩的游戏名 → 要启动的那一个；非空就说明弹窗在等用户
     var switchAsk by remember { mutableStateOf<Pair<String, GameEntry>?>(null) }
-    /** 「游玩徽标检测」的诊断结果（null = 没弹）。 */
+    /** 诊断结果弹层（Root 能力自检；null = 没弹）。 */
     var diagText by remember { mutableStateOf<String?>(null) }
-    var diagTitle by remember { mutableStateOf("游玩徽标检测") }
-    /** 「按键监听诊断」的结果（null = 没弹）。 */
-    var homeDiagText by remember { mutableStateOf<String?>(null) }
+    var diagTitle by remember { mutableStateOf("") }
     /** 1.0.289：启动失败弹窗（标题 + 原因）；非空就显示。 */
     var launchFailInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
     /** 1.0.289：存档还原确认（游戏 + 宿主）。 */
@@ -607,17 +602,6 @@ private fun AppRoot(
     var storageOpen by remember { mutableStateOf(false) }
     var storageSel by remember { mutableStateOf(0) }
     var storageReport by remember { mutableStateOf<StorageReport?>(null) }
-    /** 按键日志弹层：打开时读一次 keys.log；keylogScroll 是窗口顶行。 */
-    var keylogOpen by remember { mutableStateOf(false) }
-    var keylogScroll by remember { mutableStateOf(0) }
-    var keylogText by remember { mutableStateOf("") }
-    /** 启动与扫描日志弹层：打开时读一次 scan.log；scanlogScroll 是窗口顶行。 */
-    var scanlogOpen by remember { mutableStateOf(false) }
-    var scanlogScroll by remember { mutableStateOf(0) }
-    var scanlogText by remember { mutableStateOf("") }
-    /** 宿主能力矩阵弹层；capScroll 是窗口顶行。 */
-    var capOpen by remember { mutableStateOf(false) }
-    var capScroll by remember { mutableStateOf(0) }
 
     /** 启动遮罩：从按 A 到宿主把画面接过去之前那段黑窗，由前端自己画「正在启动」。 */
     var launchOverlay by remember { mutableStateOf<LaunchOverlayState?>(null) }
@@ -794,13 +778,6 @@ private fun AppRoot(
     val iconDir = remember { File(ctx.filesDir, "icons") }
 
     var hosts by remember { mutableStateOf(Host.installed(ctx)) }
-    // 能力矩阵的行：内置宿主；已安装的排前面，未安装的排后面。
-    val capHostItems = remember(hosts) {
-        val have = hosts.map { it.id }.toSet()
-        (Host.ALL + hosts.filter { h -> Host.ALL.none { it.id == h.id } })
-            .sortedByDescending { it.id in have }
-    }
-    val capInstalledIds = remember(hosts) { hosts.map { it.id }.toSet() }
     // 使用说明分组第二行显示的版本串：版本名 + 版本类型（正式版 / 非 .test 包统一显示正式版）。
     val versionLabel = remember {
         val v = try {
@@ -1132,7 +1109,7 @@ private fun AppRoot(
 
     /**
      * 封面优先级：用户自设封面（settings.covers，UI 层优先取）> 手填封面源缓存（AutoCovers）>
-     * 本地 NUP 图标（e.iconPath，扫描时从包内读出的图标）> 默认占位。Steam 公开接口只用于 DroidDeck 游戏（SteamList）。
+     * 本地容器图标（e.iconPath，扫描时从 NUP/NX/明文 NSP·XCI 读出的图标）> 默认占位。Steam 公开接口只用于 DroidDeck 游戏（SteamList）。
      */
     fun withCovers(list: List<GameEntry>): List<GameEntry> = withNames(list).map { e ->
         AutoCovers.cached(ctx, e.titleId)?.let { e.copy(iconPath = it.absolutePath) } ?: e
@@ -2050,11 +2027,11 @@ private fun AppRoot(
 
     // 顶层弹层是否打开。与 handleKey 同一处判定，避免各处各写一遍漏掉新弹层。
     val modalUpNow = lockOpen || closeOpen || clearDataOpen || uninstallOpen || batchUninstallAsk || updOpen ||
-        storageOpen || manualOpen || statsOpen || keylogOpen || scanlogOpen || capOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || quickOpen || renameOpen || pickOpen ||
+        storageOpen || manualOpen || statsOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || quickOpen || renameOpen || pickOpen ||
         showAbout || setupOpen || launchOverlay != null ||
         infoGame != null || infoApp != null || menuGame != null || menuApp != null ||
         pinItem != null || switchAsk != null || launchFailInfo != null || saveRestoreAsk != null ||
-        diagText != null || homeDiagText != null
+        diagText != null
 
     // 短按 HOME / 系统 HOME 键：面板开着先收起；其余任何页面/弹层一律回到前端主页。
     // （锁屏和首启向导不在这里跳过，避免按 HOME 绕过。）
@@ -2069,9 +2046,6 @@ private fun AppRoot(
         storageOpen = false
         manualOpen = false
         statsOpen = false
-        keylogOpen = false
-        scanlogOpen = false
-        capOpen = false
         userPickOpen = false
         userDelAsk = -1
         userProfileOpen = false
@@ -2089,7 +2063,6 @@ private fun AppRoot(
         launchFailInfo = null
         saveRestoreAsk = null
         diagText = null
-        homeDiagText = null
         idleSaverOpen = false
         albumMenu = false
         albumSelOpen = false
@@ -2166,26 +2139,12 @@ private fun AppRoot(
                 diagTitle = "Root 能力自检"
                 diagText = RootCapability.diagnose()
             }
-            "write_settings" -> {
-                try {
-                    ctx.startActivity(
-                        Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS)
-                            .setData(android.net.Uri.parse("package:${ctx.packageName}"))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                } catch (e: Exception) {
-                    toast(ctx, "打不开系统设置页，请手动到系统设置里授权")
-                }
-            }
             "font" -> openPick("font")
             "font_clear" -> {
                 Store.update { it.copy(fontPath = null) }
                 toast(ctx, "已回到内置 MiSans")
             }
             "home_fx" -> Store.update { it.copy(homeFx = !it.homeFx) }
-            "bold" -> {
-                Store.update { it.copy(bold = !it.bold) }
-            }
             "glass_on" -> {
                 Store.update { it.copy(glassOn = !it.glassOn) }
             }
@@ -2193,12 +2152,6 @@ private fun AppRoot(
                 Store.update { it.copy(lockGear = !it.lockGear) }
             }
             "dark" -> Store.update { it.copy(dark = !it.dark) }
-            "ab_swap" -> {
-                val on = !settings.abSwap
-                Store.update { it.copy(abSwap = on) }
-                // 系统 Toast 单行宽度有限，太长的文案会折行，这里压到一行内。
-                toast(ctx, if (on) "A/B 互换已开启：按键提示同步换字" else "A/B 互换已关闭：恢复默认键位")
-            }
             "net_cover" -> {
                 val on = !settings.netCover
                 Store.update { it.copy(netCover = on) }
@@ -2224,34 +2177,6 @@ private fun AppRoot(
                 statsScroll = 0
                 statsOpen = true
             }
-            "keylog_open" -> {
-                KeyLog.init(ctx)
-                keylogText = KeyLog.readText()
-                // 打开就停在最新的记录上：日志按时间追加，旧行在上面。
-                val lines = if (keylogText.isBlank()) 0 else keylogText.lines().size
-                keylogScroll = (lines - LOG_ROWS).coerceAtLeast(0)
-                keylogOpen = true
-            }
-            "scanlog_open" -> {
-                scanlogText = ScanLog.readText(ctx)
-                val lines = if (scanlogText.isBlank()) 0 else scanlogText.lines().size
-                scanlogScroll = (lines - SCAN_ROWS).coerceAtLeast(0)
-                scanlogOpen = true
-            }
-            "capabilities" -> {
-                capScroll = 0
-                capOpen = true
-            }
-            // 调试包才有这一行：不动真宿主也能看清启动遮罩长什么样（正式包隐藏）。
-            "preview_launch" -> {
-                val g = (homeTiles.getOrNull(tileIndex) as? HomeTile.Game)?.e
-                launchOverlay = LaunchOverlayState(
-                    name = g?.name ?: "启动遮罩预览",
-                    cover = g?.let { settings.covers[it.key] ?: it.iconPath },
-                    // 这里不能走 hostFor()：它会弹「没有宿主」的提示并写扫描日志，预览不该有副作用。
-                    hostLabel = g?.let { settings.hostOf(it).label } ?: "预览",
-                )
-            }
             "add_root" -> openPick("tree")
             "allfiles" -> openAllFilesPage(ctx)
             "rescan" -> rescan()
@@ -2260,25 +2185,6 @@ private fun AppRoot(
                 val on = !settings.autoKillHost
                 Store.update { it.copy(autoKillHost = on) }
                 toast(ctx, if (on) "已开启：回到前端时结束模拟器" else "已关闭：模拟器会留在后台")
-            }
-            "run_diag" -> {
-                diagTitle = "游玩徽标检测"
-                scope.launch { diagText = Liveness.diagnose(ctx) }
-            }
-            "home_diag" -> homeDiagText = HomeKeyMonitor.diagnose()
-            "wifi_diag" -> {
-                diagTitle = "Wi-Fi 诊断"
-                scope.launch { diagText = QuickSys.wifiDiag(ctx) }
-            }
-            "autokill_all" -> {
-                val on = !settings.autoKillAllHosts
-                Store.update { it.copy(autoKillAllHosts = on) }
-                toast(ctx, if (on) "已开启：返回时清理所有模拟器进程" else "只结束本次启动的模拟器")
-            }
-            "autokill_apps" -> {
-                val on = !settings.autoKillApps
-                Store.update { it.copy(autoKillApps = on) }
-                toast(ctx, if (on) "已开启：安卓软件返回时也结束" else "安卓软件会留在后台")
             }
             "version" -> toast(ctx, versionLabel)
             "pad_test" -> {
@@ -3218,48 +3124,6 @@ private fun AppRoot(
         }
     }
 
-    /** 分享按键日志：把 keys.log 通过 FileProvider 交给系统分享面板。 */
-    fun shareKeyLog() {
-        val f = KeyLog.file(ctx)
-        if (f == null || !f.isFile) {
-            toast(ctx, "还没有按键日志")
-            return
-        }
-        try {
-            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.gamefiles", f)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "DroidHand 按键日志")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            ctx.startActivity(Intent.createChooser(send, "分享按键日志").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) {
-            toast(ctx, "这台机器没有可用的分享应用")
-        }
-    }
-
-    /** 分享启动与扫描日志：把 scan.log 通过 FileProvider 交给系统分享面板。 */
-    fun shareScanLog() {
-        val f = ScanLog.file(ctx)
-        if (f == null || !f.isFile) {
-            toast(ctx, "还没有启动与扫描日志")
-            return
-        }
-        try {
-            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.gamefiles", f)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "DroidHand 启动与扫描日志")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            ctx.startActivity(Intent.createChooser(send, "分享启动与扫描日志").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) {
-            toast(ctx, "这台机器没有可用的分享应用")
-        }
-    }
-
     /** 把 QuickSys 读到的真实状态回填到面板。 */
     fun applyQuickState(s: QuickSys.State) {
         quickBright = s.bright
@@ -3312,15 +3176,6 @@ private fun AppRoot(
             activity.startActivity(target)
             true
         }.getOrDefault(false)
-    }
-
-    /** 引导用户授予「修改系统设置」：非 root 机器靠它让亮度全局生效。 */
-    fun requestWriteSettings() {
-        val i = Intent(
-            SysSettings.ACTION_MANAGE_WRITE_SETTINGS,
-            Uri.parse("package:${ctx.packageName}"),
-        )
-        runCatching { activity.startActivity(i) }
     }
 
     fun toggleQuick(item: Int, want: Boolean) {
@@ -3408,7 +3263,6 @@ private fun AppRoot(
         if (UiIdle.foreground && !quickOpen) {
             // Compose AlertDialog 是独立窗口，会盖在页面内快速设置之上；呼出前先收起它们。
             diagText = null
-            homeDiagText = null
             switchAsk = null
             idleSaverOpen = false
             // 改名输入框的输入法也是独立窗口，会挡住面板；一并收起。
@@ -3585,14 +3439,13 @@ private fun AppRoot(
             }
             return true
         }
-        // 诊断结果弹窗（Root 能力自检 / 按键监听诊断）：A/B/BACK/X 关闭，其余键吞掉。
-        if (diagText != null || homeDiagText != null) {
+        // 诊断结果弹窗（Root 能力自检）：A/B/BACK/X 关闭，其余键吞掉。
+        if (diagText != null) {
             if (k == Key.ButtonA || k == Key.DirectionCenter || k == Key.Enter || k == Key.NumPadEnter ||
                 k == Key.Spacebar || k == Key.ButtonB || k == Key.Escape || k == Key.ButtonX ||
                 ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK
             ) {
                 diagText = null
-                homeDiagText = null
             }
             return true
         }
@@ -4101,76 +3954,6 @@ private fun AppRoot(
             return true
         }
 
-        // 按键日志弹层：上下滚动，X 清空，A 分享，B/BACK 关闭，其余键吞掉。
-        if (keylogOpen) {
-            val lineCount = if (keylogText.isBlank()) 0 else keylogText.lines().size
-            val maxTop = (lineCount - LOG_ROWS).coerceAtLeast(0)
-            when {
-                up -> {
-                    keylogScroll = (keylogScroll - 1).coerceAtLeast(0)
-                }
-                down -> {
-                    keylogScroll = (keylogScroll + 1).coerceAtMost(maxTop)
-                }
-                backKey -> {
-                    keylogOpen = false
-                }
-                xKey -> {
-                    KeyLog.clear()
-                    keylogText = KeyLog.readText()
-                    keylogScroll = 0
-                    toast(ctx, "已清空按键日志")
-                }
-                okKey -> shareKeyLog()
-                else -> Unit
-            }
-            return true
-        }
-
-        // 启动与扫描日志弹层：上下滚动，X 清空，A 分享，B/BACK 关闭，其余键吞掉。
-        if (scanlogOpen) {
-            val lineCount = if (scanlogText.isBlank()) 0 else scanlogText.lines().size
-            val maxTop = (lineCount - SCAN_ROWS).coerceAtLeast(0)
-            when {
-                up -> {
-                    scanlogScroll = (scanlogScroll - 1).coerceAtLeast(0)
-                }
-                down -> {
-                    scanlogScroll = (scanlogScroll + 1).coerceAtMost(maxTop)
-                }
-                backKey -> {
-                    scanlogOpen = false
-                }
-                xKey -> {
-                    ScanLog.clear(ctx)
-                    scanlogText = ScanLog.readText(ctx)
-                    scanlogScroll = 0
-                    toast(ctx, "已清空启动与扫描日志")
-                }
-                okKey -> shareScanLog()
-                else -> Unit
-            }
-            return true
-        }
-
-        // 宿主能力矩阵：上下滚动，B/BACK/X 关闭，其余键吞掉。
-        if (capOpen) {
-            val maxTop = (capHostItems.size - CAP_ROWS).coerceAtLeast(0)
-            when {
-                up -> {
-                    capScroll = (capScroll - 1).coerceAtLeast(0)
-                }
-                down -> {
-                    capScroll = (capScroll + 1).coerceAtMost(maxTop)
-                }
-                backKey || xKey -> {
-                    capOpen = false
-                }
-                else -> Unit
-            }
-            return true
-        }
-
         val openGame = menuGame
         val openApp = menuApp
         if (openGame != null || openApp != null) {
@@ -4623,12 +4406,12 @@ private fun AppRoot(
     // Dialogs that grab Compose focus (the rename field above all) leave the root unfocused when
     // they close, and then every hardware key dies with the UI still animating. Whenever the last
     // overlay is gone, hand focus back to the root box.
-    val overlaysGone = page != Page.DETAIL && !showIntro && !setupOpen && !lockOpen &&
+    val overlaysGone = page != Page.DETAIL && !setupOpen && !lockOpen &&
         !idleSaverOpen &&
         !renameOpen && !closeOpen && !clearDataOpen && !uninstallOpen && !batchUninstallAsk && !updOpen && !storageOpen &&
-        !userPickOpen && userDelAsk < 0 && !userProfileOpen && !avatarPickOpen && !manualOpen && !statsOpen && !keylogOpen && !scanlogOpen && !capOpen && !pickOpen &&
+        !userPickOpen && userDelAsk < 0 && !userProfileOpen && !avatarPickOpen && !manualOpen && !statsOpen && !pickOpen &&
         !albumSelOpen && !albumMenu && !powerOpen && !quickOpen && !showAbout &&
-        switchAsk == null && diagText == null && homeDiagText == null &&
+        switchAsk == null && diagText == null &&
         launchFailInfo == null && saveRestoreAsk == null &&
         infoGame == null && infoApp == null && menuGame == null && menuApp == null &&
         pinItem == null
@@ -4648,9 +4431,9 @@ private fun AppRoot(
     }
 
     // 冷启动时若配置了多个用户，解锁后自动弹一次选人（v1.0.267 恢复多用户）。
-    // 只弹一次：回游戏/回桌面不重弹；锁屏/开机动画/首启向导期间不弹，避免按键被弹层吃掉。
-    LaunchedEffect(showIntro, setupOpen, lockOpen) {
-        if (!bootUserAsked && !showIntro && !setupOpen && !lockOpen) {
+    // 只弹一次：回游戏/回桌面不重弹；锁屏/首启向导期间不弹，避免按键被弹层吃掉。
+    LaunchedEffect(setupOpen, lockOpen) {
+        if (!bootUserAsked && !setupOpen && !lockOpen) {
             bootUserAsked = true
             // 只在冷启动就绪的那一刻判断一次；会话中途新增用户不自动弹层。
             if (settings.users.size > 1) {
@@ -4662,7 +4445,7 @@ private fun AppRoot(
 
     // 空闲屏保与自动熄屏：每 1 秒看一次自上次输入过了多久。
     // 任务只在启动器前台时运行（MainActivity 的 onResume/onPause 维护 UiIdle.foreground）。
-    LaunchedEffect(settings.idleSaverMin, settings.sleepTimerMin, page, modalUpNow, lockOpen, showIntro, setupOpen) {
+    LaunchedEffect(settings.idleSaverMin, settings.sleepTimerMin, page, modalUpNow, lockOpen, setupOpen) {
         var sleeping = false
         while (true) {
             delay(1_000L)
@@ -4681,7 +4464,7 @@ private fun AppRoot(
             }
             if (!idleSaverOpen && settings.idleSaverMin > 0 &&
                 idle >= settings.idleSaverMin * 60_000L &&
-                page == Page.HOME && !modalUpNow && !lockOpen && !showIntro && !setupOpen
+                page == Page.HOME && !modalUpNow && !lockOpen && !setupOpen
             ) {
                 idleSaverOpen = true
             }
@@ -4717,21 +4500,14 @@ private fun AppRoot(
             manualOpen = false
         } else if (statsOpen) {
             statsOpen = false
-        } else if (keylogOpen) {
-            keylogOpen = false
-        } else if (scanlogOpen) {
-            scanlogOpen = false
-        } else if (capOpen) {
-            capOpen = false
         } else if (quickOpen) {
             quickOpen = false
         } else if (launchFailInfo != null) {
             launchFailInfo = null
         } else if (saveRestoreAsk != null) {
             saveRestoreAsk = null
-        } else if (diagText != null || homeDiagText != null) {
+        } else if (diagText != null) {
             diagText = null
-            homeDiagText = null
         } else if (closeOpen) {
             closeOpen = false
         } else if (updOpen) {
@@ -5065,63 +4841,6 @@ private fun AppRoot(
             }
         }
 
-        if (keylogOpen) {
-            LogOverlay(
-                text = keylogText,
-                scroll = keylogScroll,
-                onScroll = { d ->
-                    val lineCount = if (keylogText.isBlank()) 0 else keylogText.lines().size
-                    val maxTop = (lineCount - LOG_ROWS).coerceAtLeast(0)
-                    keylogScroll = (keylogScroll + d).coerceIn(0, maxTop)
-                },
-                onShare = { shareKeyLog() },
-                onClear = {
-                    KeyLog.clear()
-                    keylogText = KeyLog.readText()
-                    keylogScroll = 0
-                    toast(ctx, "已清空按键日志")
-                },
-                onClose = { keylogOpen = false },
-            )
-        }
-
-        if (scanlogOpen) {
-            LogOverlay(
-                text = scanlogText,
-                scroll = scanlogScroll,
-                onScroll = { d ->
-                    val lineCount = if (scanlogText.isBlank()) 0 else scanlogText.lines().size
-                    val maxTop = (lineCount - SCAN_ROWS).coerceAtLeast(0)
-                    scanlogScroll = (scanlogScroll + d).coerceIn(0, maxTop)
-                },
-                onShare = { shareScanLog() },
-                onClear = {
-                    ScanLog.clear(ctx)
-                    scanlogText = ScanLog.readText(ctx)
-                    scanlogScroll = 0
-                    toast(ctx, "已清空启动与扫描日志")
-                },
-                onClose = { scanlogOpen = false },
-                title = "启动与扫描日志",
-                desc = "记录每次扫描的根目录、候选/命中数、跳过原因与耗时，以及每次启动的结果和失败原因；写盘位置 Android/data/<包名>/files/logs/scan.log，超过 256KB 自动滚动到 scan.1.log。",
-                empty = "还没有启动与扫描日志。触发一次「重新扫描游戏」或启动一次游戏后再回来查看。",
-                rows = SCAN_ROWS,
-            )
-        }
-
-        if (capOpen) {
-            CapabilityOverlay(
-                hosts = capHostItems,
-                installedIds = capInstalledIds,
-                scroll = capScroll,
-                onScroll = { d ->
-                    val maxTop = (capHostItems.size - CAP_ROWS).coerceAtLeast(0)
-                    capScroll = (capScroll + d).coerceIn(0, maxTop)
-                },
-                onClose = { capOpen = false },
-            )
-        }
-
         if (pickOpen) {
             FilePickerOverlay(
                 title = pickTitle(pickMode),
@@ -5247,7 +4966,7 @@ private fun AppRoot(
                     storeEditField == "update_url" ->
                         "填写 update.json 的完整 https 地址；留空 = 未配置更新源（Dock「启动器更新」会提示未配置，可自行下载新版）。"
                     storeEditField == "cover_base" ->
-                        "填写封面源基址（以 / 结尾，按 <基址><标题ID>.jpg 取图）；留空 = 不联网下载标题封面，优先用本地 NUP 图标。"
+                        "填写封面源基址（以 / 结尾，按 <基址><标题ID>.jpg 取图）；留空 = 不联网下载标题封面，优先用本地容器图标（NUP/NX/明文 NSP·XCI）。"
                     else ->
                         "主页游戏框和「我的游戏」都会同步使用新名字。"
                 },
@@ -5520,17 +5239,7 @@ private fun AppRoot(
         LaunchOverlayHost(state = launchOverlay, onCancel = { launchOverlay = null })
     }
 
-    if (showIntro) {
-        BootIntroOverlay(
-            onFinished = {
-                showIntro = false
-                setupStep = 0
-                setupSel = 0
-                setupOpen = true
-            }
-        )
-    }
-    // 首启 3 步向导（开机动画之后）：状态与按键都在 App.kt，组件只负责画；锁屏期间不弹。
+    // 首启 3 步向导：状态与按键都在 App.kt，组件只负责画；锁屏期间不弹。
     if (setupOpen && !lockOpen) {
         SetupWizardOverlay(
             step = setupStep,
@@ -5565,10 +5274,6 @@ private fun AppRoot(
 
     diagText?.let { text ->
         NoticeOverlay(title = diagTitle, message = text, onClose = { diagText = null })
-    }
-
-    homeDiagText?.let { text ->
-        NoticeOverlay(title = "按键监听诊断", message = text, onClose = { homeDiagText = null })
     }
 
     switchAsk?.let { (fromName, target) ->
@@ -5609,7 +5314,7 @@ private fun AppRoot(
             onCancel = { saveRestoreAsk = null },
         )
     }
-    // 快速设置面板画在最后：盖在锁屏 / 首启向导 / 开机动画 / 启动遮罩 / 任意弹层之上（1.0.284）。
+    // 快速设置面板画在最后：盖在锁屏 / 首启向导 / 启动遮罩 / 任意弹层之上（1.0.284）。
     if (quickOpen) {
         QuickSettings(
             index = quickIndex,

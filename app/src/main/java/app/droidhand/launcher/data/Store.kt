@@ -105,7 +105,7 @@ data class Settings(
     val bold: Boolean = false,
     /** 界面玻璃效果（dock 药丸、设置里的选中行）：开 = 液态玻璃，关 = 原来的实色。 */
     val glassOn: Boolean = true,
-    /** 首次启动的开机动画是否已经放过（只在第一次启动时播一遍）。 */
+    /** 首次启动向导是否已经看过（只在第一次启动时弹一遍）。 */
     val firstRunSeen: Boolean = false,
     /** 锁屏中间那颗齿轮：显示 / 隐藏。 */
     val lockGear: Boolean = true,

@@ -281,7 +281,7 @@ fun settingsGroups(
                     "cover_base", "封面源地址",
                     s.coverBase.ifBlank { "未配置" },
                     "cover_base",
-                    hint = "按 <基址><标题ID>.jpg 下载封面（自动补 /）；留空只用本地 NUP 图标",
+                    hint = "按 <基址><标题ID>.jpg 下载封面（自动补 /）；留空只用本地容器图标",
                 ))
             }
         )

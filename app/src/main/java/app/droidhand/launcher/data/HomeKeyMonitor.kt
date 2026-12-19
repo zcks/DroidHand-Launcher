@@ -18,8 +18,6 @@ import java.io.InputStreamReader
  * 1.0.233 修复：`getevent -t` 的输出每行带时间戳前缀（`[  1234.567890] /dev/input/...`），
  * 1.0.231 的正则锚定了行首 `/dev/input`，所以一条都匹配不上（诊断页「已解析按键事件 0 次」）。
  * 现在改成不锚行首的搜索式匹配。
- *
- * 诊断页「按键监听诊断」会显示读到的原始行数、按键事件数、最近几个按键码。
  */
 object HomeKeyMonitor {
     private const val HOLD_MS = 500L
@@ -63,21 +61,6 @@ object HomeKeyMonitor {
     @Volatile var started = false
         private set
 
-    /** 读到的原始行数（诊断用：>0 说明监听进程活着且有输出）。 */
-    @Volatile var rawLines = 0
-        private set
-
-    /** 解析成功的 EV_KEY 事件数。 */
-    @Volatile var keyCount = 0
-        private set
-
-    /** 最近一次原始输出（截断，诊断页展示用）。 */
-    @Volatile var lastRaw = "—"
-        private set
-
-    /** 最近看到的按键码 → 次数（按出现顺序保留最近 8 个，诊断用）。 */
-    private val recent = LinkedHashMap<Int, Int>()
-
     /**
      * 幂等：已在运行只更新回调；线程意外死掉或已 stop 时重新拉起。
      * 1.0.283：MainActivity 在 onResume 也会调它，任何回到前台都能把失联的监听救回来。
@@ -104,24 +87,6 @@ object HomeKeyMonitor {
             runCatching { proc?.destroy() }
             proc = null
         }
-    }
-
-    fun diagnose(): String = buildString {
-        appendLine("HOME 长按/短按的旁路监听（getevent）")
-        appendLine()
-        appendLine("状态：${if (running) "运行中" else if (started) "已停止/重启中" else "未启动"}")
-        appendLine("原始输出行：$rawLines")
-        appendLine("按键事件：$keyCount")
-        appendLine("最近按键码：" + synchronized(recent) {
-            if (recent.isEmpty()) "—"
-            else recent.entries.toList().takeLast(8).joinToString("  ") { "0x%04x×%d".format(it.key, it.value) }
-        })
-        appendLine("最近原始行：$lastRaw")
-        appendLine()
-        appendLine()
-        append("短按 HOME/HOMEPAGE/MODE（<${HOLD_MS}ms）= 回前端主页/关闭快速设置；按住满 ${HOLD_MS}ms 立即呼出快速设置（不等松手）。")
-        append("如果「原始输出行」一直 0：系统没有提供输入事件，这条路不行；")
-        append("如果有行但没有 0x0066/0x00ac/0x013c：说明你的「回前端」键码是别的（看上表），告诉我数字我改。")
     }
 
     private fun loop(gen: Int) {
@@ -167,17 +132,10 @@ object HomeKeyMonitor {
     }
 
     private fun parse(line: String) {
-        rawLines++
-        if (line.length < 160) lastRaw = line.trim() else lastRaw = line.trim().take(160) + "…"
         val m = eventRe.find(line) ?: return
         if (m.groupValues[1] != "0001") return            // 只看 EV_KEY
         val code = m.groupValues[2].toInt(16)
         val value = m.groupValues[3].toInt(16)
-        keyCount++
-        synchronized(recent) {
-            recent[code] = (recent[code] ?: 0) + 1
-            while (recent.size > 8) recent.remove(recent.keys.first())
-        }
         if (code !in HOME_CODES) return
 
         val now = SystemClock.elapsedRealtime()

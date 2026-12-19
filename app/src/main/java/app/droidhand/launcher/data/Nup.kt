@@ -335,7 +335,7 @@ object Nup {
     }
 
     /** 展示版本记录（如 "16.0.2"）只接受数字和点，避免把别的文本字段当版本。 */
-    internal fun versionString(d: ByteArray): String? {
+    private fun versionString(d: ByteArray): String? {
         val s = String(d, Charsets.UTF_8).trim().trim('\u0000')
         if (s.isEmpty() || s.length > 24) return null
         if (!Regex("""^\d{1,3}(\.\d{1,3}){0,3}$""").matches(s)) return null
