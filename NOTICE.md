@@ -2,7 +2,7 @@
 
 ## 项目与许可
 
-- 本项目 **DroidHand Launcher**（© 2026 zck）按 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见根目录 `LICENSE`。
+- 本项目 **DroidHand Launcher** 源自原作者**小满**的早期项目 root 分支（© 2026 小满），由 **zck** 修改与继续开发（© 2026 zck），按 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见根目录 `LICENSE`。
 - 本项目是非官方第三方启动器，与各游戏平台厂商及其关联公司没有任何关联；不包含任何游戏本体、ROM、密钥或系统固件资源。
 
 ## 第三方项目致谢

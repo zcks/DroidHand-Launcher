@@ -72,7 +72,7 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 ## 许可与署名
 
 - 本项目按 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见 `LICENSE`。
-- 版权：© 2026 zck。
+- 本项目源自原作者**小满**的早期项目（© 2026 小满，root 分支），由 **zck** 修改与继续开发（© 2026 zck）。
 - 第三方字体/开源项目致谢见 `NOTICE.md` 与 `THIRD-PARTY-LICENSES.md`。
 - 源码地址：<https://github.com/zcks/DroidHand-Launcher>
 

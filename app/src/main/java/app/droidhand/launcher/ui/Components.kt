@@ -1735,7 +1735,7 @@ private val ABOUT_PARAS = listOf(
     "本版本需要 Root 权限（未授权时停在 Root 门禁页）；休眠、重启、关机及部分快速开关通过 su 完成。仅在用户主动备份/还原存档或清除数据时读写宿主的存档/数据目录。",
     "界面字体：本软件使用了 MiSans 字体（© 2020-2025 Beijing Xiaomi Mobile Software Co., Ltd.，依 MiSans 字体知识产权许可协议使用，协议全文见 assets/licenses/MiSans-License.txt）。",
     "许可证与来源：",
-    "DroidHand Launcher（© 2026 zck）按 GNU GPL-3.0 发布，不提供任何担保。",
+    "DroidHand Launcher 源自原作者小满的早期项目 root 分支（© 2026 小满），由 zck 修改与继续开发（© 2026 zck），按 GNU GPL-3.0 发布，不提供任何担保。",
     "源码、许可证（LICENSE / NOTICE.md）与第三方许可清单：https://github.com/zcks/DroidHand-Launcher",
     "致谢：Banana Native / Peanuts Native、DroidDeck，以及 AndroidX / Jetpack Compose / Coil / OkHttp（Apache-2.0）。",
     "本项目是非官方第三方启动器，与各游戏平台厂商及其关联公司没有任何关联，不包含任何游戏本体、密钥或固件资源。",
