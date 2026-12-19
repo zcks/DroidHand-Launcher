@@ -546,14 +546,18 @@ fun GameTile(
                             )
                         }
                     }
-                    // P4-1：「正在游玩」只画在聚焦卡上，
-                    // 贴在卡片右下角，随卡片一起缩放。
-                    if (running && selected) {
-                        RunningBadge(
-                            avatar = runningAvatar,
-                            name = runningUserName,
-                            modifier = Modifier.align(Alignment.BottomEnd)
-                        )
+                    // P4-1：「正在游玩」贴在卡片右下角，随卡片一起缩放。
+                    // 聚焦卡 = 大头像+胶囊；非聚焦卡 = 右下角小胶囊（纯文字），不随焦点消失。
+                    if (running) {
+                        if (selected) {
+                            RunningBadge(
+                                avatar = runningAvatar,
+                                name = runningUserName,
+                                modifier = Modifier.align(Alignment.BottomEnd)
+                            )
+                        } else {
+                            RunningMiniBadge(modifier = Modifier.align(Alignment.BottomEnd))
+                        }
                     }
                 }
                 // 焦点环画在卡片外侧（收细贴边），随卡片一起缩放。
@@ -617,6 +621,34 @@ fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
                 )
             }
         }
+    }
+}
+
+/**
+ * 非聚焦卡上的「正在游玩」小胶囊：右下角黑底白边纯文字，比聚焦卡的大徽标小一号，不带头像。
+ */
+@Composable
+fun RunningMiniBadge(modifier: Modifier = Modifier) {
+    val w = LocalPageWidth.current / 1920.dp
+    val pillH = 44.dp * w
+    val stroke = 2.dp * w
+    Box(
+        modifier
+            .padding(end = 16.dp * w, bottom = 16.dp * w)
+            .height(pillH)
+            .clip(RoundedCornerShape(pillH / 2))
+            .background(Color.Black)
+            .border(stroke, Color.White, RoundedCornerShape(pillH / 2))
+            .padding(horizontal = 16.dp * w),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "正在游玩",
+            color = Color.White,
+            fontSize = 22.sp,
+            fontWeight = dhW(FontWeight.Medium),
+            maxLines = 1
+        )
     }
 }
 

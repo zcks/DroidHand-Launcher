@@ -435,9 +435,19 @@ private fun AppRoot(
         LaunchCover.ensurePermission(ctx)
         withContext(Dispatchers.IO) { GameIntro.init(ctx) }
     }
+    // 性能监控悬浮横条：设置开着就显示（进程重启后自动恢复），关着就收起。
+    LaunchedEffect(settings.perfHud) {
+        if (settings.perfHud) PerfHud.show(ctx) else PerfHud.dismiss()
+    }
 
     var games by remember { mutableStateOf<List<GameEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    // 性能监控横条里的游戏名：跟着「正在游玩」记录和游戏表走。
+    LaunchedEffect(running?.key, runAlive, games) {
+        PerfHud.gameName = if (runAlive == true && running != null) {
+            games.firstOrNull { it.key == running?.key }?.name ?: ""
+        } else ""
+    }
     var allFiles by remember { mutableStateOf(Environment.isExternalStorageManager()) }
 
     var zone by remember { mutableStateOf(Zone.TILES) }
@@ -3325,6 +3335,18 @@ private fun AppRoot(
                 QuickItems.FLIGHT -> QuickSys.setFlight(ctx, want)
                 QuickItems.BLUETOOTH -> QuickSys.setBluetooth(ctx, want)
                 QuickItems.WIFI -> QuickSys.setWifi(ctx, want)
+                QuickItems.PERF -> {
+                    if (want) {
+                        val shown = PerfHud.show(ctx)
+                        if (shown) Store.update { it.copy(perfHud = true) }
+                        else toast(ctx, "无法显示性能监控：没有悬浮窗权限")
+                        shown
+                    } else {
+                        PerfHud.dismiss()
+                        Store.update { it.copy(perfHud = false) }
+                        true
+                    }
+                }
                 else -> true
             }
             syncQuick()
@@ -3377,6 +3399,7 @@ private fun AppRoot(
             QuickItems.FLIGHT -> { toggleQuick(i, !quickFlight) }
             QuickItems.BLUETOOTH -> { toggleQuick(i, !quickBluetooth) }
             QuickItems.WIFI -> { toggleQuick(i, !quickWifi) }
+            QuickItems.PERF -> { toggleQuick(i, !Store.state.value.perfHud) }
             QuickItems.ALL -> {
                 quickOpen = false
                 page = Page.SETTINGS
@@ -5619,6 +5642,7 @@ private fun AppRoot(
                 flight = quickFlight,
                 bluetooth = quickBluetooth,
                 wifi = quickWifi,
+                perfHud = settings.perfHud,
             ),
             onPick = { activateQuick(it) },
             onClose = { quickOpen = false },

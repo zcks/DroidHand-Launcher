@@ -73,8 +73,28 @@ object Liveness {
     suspend fun alive(ctx: Context, pkgs: List<String>): Boolean? = withContext(Dispatchers.IO) {
         val list = pkgs.distinct().filter { it.isNotBlank() && it != ctx.packageName }
         if (list.isEmpty()) return@withContext false
+        rootAlive(list)?.let { return@withContext it }
         psAlive(list)?.let { return@withContext it }
         usageAlive(ctx, list)
+    }
+
+    /**
+     * root 通道（本机是 root 分支，KernelSU 已授权）：`pidof pkg` 有输出 = 进程在跑，无输出 = 已退出。
+     * 优先于 ps -A（RP6 的 /proc 是 hidepid=invisible，普通 App 看不到别的进程）和 UsageStats
+     * （需要「使用情况访问」权限，RP6 默认未授权）。root 不可用/被拒时返回 null，继续走后面的通道。
+     */
+    private fun rootAlive(pkgs: List<String>): Boolean? {
+        if (QuickSys.hasRootCached() == false) return null
+        val safe = pkgs.filter { it.matches(Regex("[A-Za-z0-9_.]+")) }
+        if (safe.isEmpty()) return false
+        // 末尾 echo 保证退出码为 0（pidof 未命中会返回 1，被 suOut 当成失败返回 null）。
+        val cmd = safe.joinToString("; ") { "pidof $it" } + "; echo __END__"
+        val out = SessionGuard.suOut(cmd, 3_000L) ?: return null
+        if (!out.contains("__END__")) return null
+        return out.lineSequence().any { line ->
+            val t = line.trim()
+            t.isNotEmpty() && t != "__END__" && t.all { it.isDigit() || it == ' ' }
+        }
     }
 
     /**
@@ -169,6 +189,7 @@ object Liveness {
             sb.appendLine("宿主包：${run.pkgs.joinToString(", ")}（${min} 分钟前启动）")
         }
         if (run != null) {
+            sb.appendLine("root pidof：${if (rootAlive(run.pkgs) != null) "可用（主通道）" else "不可用"}")
             sb.appendLine("进程表：${if (psVisible()) "普通应用可见（可用来判死）" else "被 hidepid 隐藏"}")
             sb.appendLine("使用情况访问：${if (usageGranted(ctx)) "已授权（只能证明前台过，不能证明还活着）" else "未授权"}")
             val verdict = alive(ctx, run.pkgs)

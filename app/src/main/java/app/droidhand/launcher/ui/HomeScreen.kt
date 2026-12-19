@@ -507,7 +507,13 @@ fun HomeScreen(
                     else -> listOf(
                         HintAction("+", "软件信息", onClick = onSoftwareInfo, enabled = tiles.isNotEmpty()),
                         HintAction("X", "关闭软件", onClick = onCloseSoftware),
-                        HintAction("A", "开始游戏", onClick = onStart, enabled = tiles.isNotEmpty()),
+                        HintAction(
+                            "A",
+                            if (runningAlive && runningKey != null &&
+                                (focused as? HomeTile.Game)?.e?.key == runningKey) "继续游戏" else "开始游戏",
+                            onClick = onStart,
+                            enabled = tiles.isNotEmpty(),
+                        ),
                     )
                 }
             )
