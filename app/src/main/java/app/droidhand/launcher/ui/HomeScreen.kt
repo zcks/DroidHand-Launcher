@@ -228,19 +228,17 @@ fun HomeScreen(
             if (btOn) Glyph(Glyph.BLUETOOTH, c.text, 29.dp, strokeWidth = 3.dp)
             if (btOn && wifiOn) Spacer(Modifier.width(14.dp))
             if (wifiOn) Glyph(Glyph.WIFI, c.text, 54.dp, strokeWidth = 3.2.dp)
-            // 无电池设备（EXTRA_PRESENT=false）整组隐藏，避免显示假的 0%；有电池时百分比数字受「显示电量百分比」控制。
+            // 无电池设备（EXTRA_PRESENT=false）整组隐藏，避免显示假的 0%。
             if (batteryPresent) {
                 Spacer(Modifier.width(14.dp))
                 // 电池 58dp（线宽 3.6px）；电量数字单列在图标右侧
                 BatteryGlyph(battery, c.text, 58.dp, strokeWidth = 3.6.dp)
-                if (settings.showBatteryPercent) {
-                    Spacer(Modifier.width(4.dp))
-                    // 电池外框内高只有 ~12dp，数字塞不进去；放在图标右侧，24sp 与时钟同色
-                    Text(
-                        "$battery%", color = c.text, fontSize = 24.sp,
-                        fontWeight = dhW(FontWeight.Medium), letterSpacing = 0.3.sp
-                    )
-                }
+                Spacer(Modifier.width(4.dp))
+                // 电池外框内高只有 ~12dp，数字塞不进去；放在图标右侧，24sp 与时钟同色
+                Text(
+                    "$battery%", color = c.text, fontSize = 24.sp,
+                    fontWeight = dhW(FontWeight.Medium), letterSpacing = 0.3.sp
+                )
                 // 充电标识：数字右侧的绿色闪电，电池本体保持普通填充不变绿（无电池设备整组隐藏）
                 if (charging) {
                     Spacer(Modifier.width(6.dp))

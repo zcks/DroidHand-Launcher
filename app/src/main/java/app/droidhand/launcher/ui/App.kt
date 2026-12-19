@@ -2179,7 +2179,6 @@ private fun AppRoot(
                 toast(ctx, "已回到内置 MiSans")
             }
             "home_fx" -> Store.update { it.copy(homeFx = !it.homeFx) }
-            "battery_pct" -> Store.update { it.copy(showBatteryPercent = !it.showBatteryPercent) }
             "bold" -> {
                 Store.update { it.copy(bold = !it.bold) }
             }

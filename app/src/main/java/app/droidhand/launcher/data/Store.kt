@@ -121,8 +121,6 @@ data class Settings(
     val recentDir: String? = null,
     /** 主界面动效：true = 滑动/放大/环淡入/按下回弹，false = 改动前的瞬跳无放大。 */
     val homeFx: Boolean = true,
-    /** 主页右上角电池图标旁是否显示「100%」数字；无电池设备整组电池信息会隐藏。 */
-    val showBatteryPercent: Boolean = true,
     /** A .ttf/.otf the user picked: the whole UI is drawn with it instead of the system font. */
     val fontPath: String? = null,
     /** 音效：move/confirm/back 可换成用户自己的音频，其余两个槽位固定内置。 */
@@ -384,7 +382,6 @@ object Store {
             sleepTimerMin = sp.getInt("sleepTimerMin", 0),
             recentDir = sp.getString("recentDir", null),
             homeFx = sp.getBoolean("homeFx", true),
-            showBatteryPercent = sp.getBoolean("showBatteryPercent", true),
             fontPath = sp.getString("fontPath", null),
             sfxMove = sp.getString("sfxMove", null),
             sfxConfirm = sp.getString("sfxConfirm", null),
@@ -431,7 +428,6 @@ object Store {
             .putInt("sleepTimerMin", next.sleepTimerMin)
             .putString("recentDir", next.recentDir)
             .putBoolean("homeFx", next.homeFx)
-            .putBoolean("showBatteryPercent", next.showBatteryPercent)
             .putString("fontPath", next.fontPath)
             .putString("sfxMove", next.sfxMove)
             .putString("sfxConfirm", next.sfxConfirm)
