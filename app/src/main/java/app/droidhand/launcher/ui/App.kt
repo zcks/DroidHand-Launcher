@@ -32,12 +32,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -813,7 +811,7 @@ private fun AppRoot(
     // 否则切换设置的那一帧文案会慢一拍。Steam 封面后台下载同理受「联网获取封面」控制。
     KeyLabels.abSwapped = settings.abSwap
     SteamList.netEnabled = settings.netCover
-    val groups = remember(settings, hosts, versionLabel, games) {
+    val groups = remember(settings, hosts, versionLabel, games, allFiles) {
         settingsGroups(settings, hosts, versionLabel, games)
     }
     val rows = groups.getOrNull(setGroup)?.rows.orEmpty()
@@ -955,6 +953,14 @@ private fun AppRoot(
         val ids = libSel.mapNotNull { (all[it] as? LibItem.Game)?.e?.titleId }
         if (ids.isEmpty()) {
             toast(ctx, "选中项里没有带标题 ID 的游戏封面")
+            return
+        }
+        if (!settings.netCover) {
+            toast(ctx, "「联网获取封面」已关闭：请先在 设置 → 联网与隐私 开启")
+            return
+        }
+        if (settings.coverBase.isBlank()) {
+            toast(ctx, "还没配置封面源地址（设置 → 联网与隐私）")
             return
         }
         AutoCovers.invalidate(ctx, ids)
@@ -1100,7 +1106,7 @@ private fun AppRoot(
     fun effectiveRoots(): List<String> {
         SharedGames.ensure()
         val roots = mutableListOf(SharedGames.DIR)
-        for (r in settings.roots) if (r !in roots) roots.add(r)
+        for (r in Store.state.value.roots) if (r !in roots) roots.add(r)
         return roots
     }
 
@@ -1180,15 +1186,18 @@ private fun AppRoot(
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
-                if (!settings.netCover) return
+                // 回调只注册一次，不能捕获首次组合时的 settings；每次读最新的 Store 状态。
+                val cur = Store.state.value
+                if (!cur.netCover) return
                 scope.launch {
                     val ids = games.mapNotNull { it.titleId }
                     if (ids.isEmpty()) return@launch
-                    val changed = withContext(Dispatchers.IO) { AutoCovers.fetchMissing(ctx, ids, settings.coverBase) }
+                    val changed = withContext(Dispatchers.IO) { AutoCovers.fetchMissing(ctx, ids, cur.coverBase) }
                     if (changed) {
                         val scanned = withContext(Dispatchers.IO) {
-                            Library.scan(effectiveRoots(), settings.hostOverride, iconDir, ctx.assets,
-                                FrontendExport.dirsFor(ctx, settings.exportDirs), hosts)
+                            val s = Store.state.value
+                            Library.scan(effectiveRoots(), s.hostOverride, iconDir, ctx.assets,
+                                FrontendExport.dirsFor(ctx, s.exportDirs), Host.installed(ctx))
                         }
                         games = withCovers(scanned)
                     }
@@ -1269,7 +1278,7 @@ private fun AppRoot(
     LaunchedEffect(tileIndex, homeTiles) {
         homeTiles.getOrNull(tileIndex)?.let { selectedHomeKey = it.key }
     }
-    LaunchedEffect(settings, hosts, setGroup, shownLib, apps, games) {
+    LaunchedEffect(settings, hosts, setGroup, shownLib, apps, games, allFiles) {
         settingsLive.value = settings
         val g = settingsGroups(settings, hosts, versionLabel, games)
         groupsLive.value = g
@@ -1830,7 +1839,7 @@ private fun AppRoot(
         "font" -> "选择字体文件"
         "cover" -> "选择封面图片"
         "avatar" -> "选择头像图片"
-        "tree" -> "选择宿主目录"
+        "tree" -> "选择扫描目录"
         "export_cfg" -> "导出配置到目录"
         "import_cfg" -> "选择配置备份"
         "soundpack" -> "选择音效包文件夹"
@@ -1970,7 +1979,7 @@ private fun AppRoot(
                 pickOpen = false
                 val path = pickDir.absolutePath
                 Store.update { s -> if (s.roots.contains(path)) s else s.copy(roots = s.roots + path) }
-                toast(ctx, "已添加宿主目录：$path")
+                toast(ctx, "已添加扫描目录：$path")
             }
             "export_cfg" -> {
                 pickOpen = false
@@ -2012,7 +2021,8 @@ private fun AppRoot(
         storageOpen || manualOpen || statsOpen || keylogOpen || scanlogOpen || capOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || quickOpen || renameOpen || pickOpen ||
         showAbout || setupOpen || launchOverlay != null ||
         infoGame != null || infoApp != null || menuGame != null || menuApp != null ||
-        pinItem != null || switchAsk != null || launchFailInfo != null || saveRestoreAsk != null
+        pinItem != null || switchAsk != null || launchFailInfo != null || saveRestoreAsk != null ||
+        diagText != null || homeDiagText != null
 
     // 短按 HOME / 系统 HOME 键：面板开着先收起；其余任何页面/弹层一律回到前端主页。
     // （锁屏和首启向导不在这里跳过，避免按 HOME 绕过。）
@@ -2046,6 +2056,14 @@ private fun AppRoot(
         switchAsk = null
         launchFailInfo = null
         saveRestoreAsk = null
+        diagText = null
+        homeDiagText = null
+        idleSaverOpen = false
+        albumMenu = false
+        albumSelOpen = false
+        albumViewing = -1
+        detailGame = null
+        detailBackToInfo = null
         libSelect = false
         libSel = emptySet()
         page = Page.HOME
@@ -2259,13 +2277,13 @@ private fun AppRoot(
                 // P4-1：用户亲手清了后台，徽标必须立刻消失（SessionGuard.stop 里也会清一次）。
                 Store.clearRunning()
                 Liveness.observed.value = false
-                toast(ctx, if (n == 0) "没有检测到模拟器" else "正在结束 $n 个模拟器进程")
+                toast(ctx, if (n == 0) "没有检测到宿主/模拟器" else "正在结束 $n 个宿主/模拟器进程")
             }
             "emus" -> {
                 hosts = Host.installed(ctx, fresh = true)
                 toast(
                     ctx,
-                    if (hosts.isEmpty()) "没有检测到宿 App"
+                    if (hosts.isEmpty()) "没有检测到宿主 App"
                     else hosts.joinToString("、") { "${it.label}（${it.pkg}）" }
                 )
             }
@@ -2758,7 +2776,7 @@ private fun AppRoot(
         val renamed = g.copy(name = next)
         games = games.map { if (it.key == g.key) renamed else it }
         infoGame = renamed
-        scrapeIntro(renamed, force = true)
+        scrapeIntro(renamed)
         toast(ctx, "已改名为「$next」")
     }
 
@@ -2919,9 +2937,9 @@ private fun AppRoot(
                 argsTargetKey = null
                 renameDraft = g.name
                 renameOpen = true
-
-                scrapeIntro(g, force = true)
             }
+            // 「重新搜刮介绍」：用户手动点，即使「联网获取简介」关了也允许（force = true）。
+            "intro" -> scrapeIntro(g, force = true)
             "cover" -> {
                 pendingCover = g.key
                 openPick("cover")
@@ -2989,7 +3007,7 @@ private fun AppRoot(
         scope.launch {
             val n = SessionGuard.installedHostPackages(ctx).size
             if (SessionGuard.endAllHosts(ctx)) {
-                toast(ctx, if (n == 0) "没有检测到模拟器" else "已结束 $n 个模拟器进程")
+                toast(ctx, if (n == 0) "没有检测到宿主/模拟器" else "已结束 $n 个宿主/模拟器进程")
             } else {
                 toast(ctx, "结束失败：需要 root 权限")
             }
@@ -3530,6 +3548,17 @@ private fun AppRoot(
                 }
                 k == Key.ButtonB || k == Key.Escape || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK -> saveRestoreAsk = null
                 else -> Unit
+            }
+            return true
+        }
+        // 诊断结果弹窗（Root 能力自检 / 按键监听诊断）：A/B/BACK/X 关闭，其余键吞掉。
+        if (diagText != null || homeDiagText != null) {
+            if (k == Key.ButtonA || k == Key.DirectionCenter || k == Key.Enter || k == Key.NumPadEnter ||
+                k == Key.Spacebar || k == Key.ButtonB || k == Key.Escape || k == Key.ButtonX ||
+                ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK
+            ) {
+                diagText = null
+                homeDiagText = null
             }
             return true
         }
@@ -4466,11 +4495,13 @@ private fun AppRoot(
                     right -> {
                         if (setLevel != 1) {
                             setLevel = 1
+                            setIndex = 0
                         }
                     }
                     up -> {
                         if (setLevel == 0) {
                             setGroup = (setGroup - 1).coerceAtLeast(0)
+                            setIndex = 0
                         } else {
                             setIndex = (setIndex - 1).coerceAtLeast(0)
                         }
@@ -4478,6 +4509,7 @@ private fun AppRoot(
                     down -> {
                         if (setLevel == 0) {
                             setGroup = (setGroup + 1).coerceAtMost(groupsLive.value.lastIndex.coerceAtLeast(0))
+                            setIndex = 0
                         } else {
                             setIndex = (setIndex + 1).coerceAtMost(rowsLive.value.lastIndex.coerceAtLeast(0))
                         }
@@ -4523,7 +4555,7 @@ private fun AppRoot(
     // overlay is gone, hand focus back to the root box.
     val overlaysGone = page != Page.DETAIL && !showIntro && !setupOpen && !lockOpen &&
         !idleSaverOpen &&
-        !renameOpen && !closeOpen && !clearDataOpen && !uninstallOpen && !updOpen && !storageOpen &&
+        !renameOpen && !closeOpen && !clearDataOpen && !uninstallOpen && !batchUninstallAsk && !updOpen && !storageOpen &&
         !userPickOpen && userDelAsk < 0 && !userProfileOpen && !avatarPickOpen && !manualOpen && !statsOpen && !keylogOpen && !scanlogOpen && !capOpen && !pickOpen &&
         !albumSelOpen && !albumMenu && !powerOpen && !quickOpen && !showAbout &&
         switchAsk == null && diagText == null && homeDiagText == null &&
@@ -4627,6 +4659,9 @@ private fun AppRoot(
             launchFailInfo = null
         } else if (saveRestoreAsk != null) {
             saveRestoreAsk = null
+        } else if (diagText != null || homeDiagText != null) {
+            diagText = null
+            homeDiagText = null
         } else if (closeOpen) {
             closeOpen = false
         } else if (updOpen) {
@@ -5138,7 +5173,7 @@ private fun AppRoot(
                         "主页游戏框和「我的游戏」都会同步使用新名字。"
                 },
                 maxLen = when {
-                    storeEditField == "user_rename" || storeEditField == "user_add" -> 24
+                    storeEditField == "user_rename" || storeEditField == "user_add" -> 20
                     storeEditField == "app_rename" -> 60
                     storeEditField == "lib_search" -> 60
                     storeEditField == "update_url" -> 300
@@ -5392,16 +5427,13 @@ private fun AppRoot(
 
         if (batchUninstallAsk) {
             val n = batchUninstallKeys.size
-            AlertDialog(
-                onDismissRequest = { batchUninstallAsk = false },
-                title = { Text("批量卸载") },
-                text = { Text("确定卸载选中的 $n 个应用？卸载后应用及其数据会被移除。", fontSize = 14.sp) },
-                confirmButton = {
-                    TextButton(onClick = { confirmBatchUninstall() }) { Text("卸载") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { batchUninstallAsk = false }) { Text("取消") }
-                },
+            ConfirmOverlay(
+                title = "批量卸载",
+                message = "确定卸载选中的 $n 个应用？卸载后应用及其数据会被移除。",
+                confirmLabel = "卸载",
+                danger = true,
+                onConfirm = { confirmBatchUninstall() },
+                onCancel = { batchUninstallAsk = false },
             )
         }
 
@@ -5452,40 +5484,20 @@ private fun AppRoot(
     }
 
     diagText?.let { text ->
-        AlertDialog(
-            onDismissRequest = { diagText = null },
-            title = { Text(diagTitle) },
-            text = { Text(text, fontSize = 14.sp) },
-            confirmButton = { TextButton(onClick = { diagText = null }) { Text("好") } },
-        )
+        NoticeOverlay(title = diagTitle, message = text, onClose = { diagText = null })
     }
 
     homeDiagText?.let { text ->
-        AlertDialog(
-            onDismissRequest = { homeDiagText = null },
-            title = { Text("按键监听诊断") },
-            text = { Text(text, fontSize = 14.sp) },
-            confirmButton = { TextButton(onClick = { homeDiagText = null }) { Text("好") } },
-        )
+        NoticeOverlay(title = "按键监听诊断", message = text, onClose = { homeDiagText = null })
     }
 
     switchAsk?.let { (fromName, target) ->
-        AlertDialog(
-            onDismissRequest = { switchAsk = null },
-            title = { Text("正在运行其他游戏") },
-            text = {
-                Text(
-                    "正在游玩「$fromName」，启动「${target.name}」会关闭它，" +
-                            "未保存的进度将丢失。是否继续？",
-                    fontSize = 14.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmSwitch() }) { Text("关闭并开始") }
-            },
-            dismissButton = {
-                TextButton(onClick = { switchAsk = null }) { Text("取消") }
-            },
+        ConfirmOverlay(
+            title = "正在运行其他游戏",
+            message = "正在游玩「$fromName」，启动「${target.name}」会关闭它，未保存的进度将丢失。是否继续？",
+            confirmLabel = "关闭并开始",
+            onConfirm = { confirmSwitch() },
+            onCancel = { switchAsk = null },
         )
     }
 

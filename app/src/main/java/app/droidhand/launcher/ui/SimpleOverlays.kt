@@ -112,3 +112,55 @@ fun SaveRestoreOverlay(
         }
     }
 }
+
+/** 通用确认弹窗（站内画，不走独立窗口；手柄按键由 App.dispatchKey 独占处理：A 确认 / B 取消）。 */
+@Composable
+fun ConfirmOverlay(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    cancelLabel: String = "取消",
+    danger: Boolean = false,
+) {
+    val c = LocalDroidHand.current
+    Box(
+        Modifier.fillMaxSize().background(Color(0x99000000)).blockTouches(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .width(980.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.surface)
+                .padding(horizontal = 56.dp, vertical = 44.dp)
+        ) {
+            Text(title, color = c.text, fontSize = 34.sp, fontWeight = dhW(FontWeight.Medium))
+            Spacer(Modifier.height(20.dp))
+            Text(message, color = c.sub, fontSize = 24.sp, lineHeight = 36.sp)
+            Spacer(Modifier.height(28.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.divider)
+                        .clickable { onCancel() }
+                        .padding(horizontal = 36.dp, vertical = 14.dp)
+                ) {
+                    Text(cancelLabel, color = c.text, fontSize = 26.sp)
+                }
+                Spacer(Modifier.width(20.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (danger) Color(0xFFD0453F) else c.name)
+                        .clickable { onConfirm() }
+                        .padding(horizontal = 36.dp, vertical = 14.dp)
+                ) {
+                    Text(confirmLabel, color = Color.White, fontSize = 26.sp, fontWeight = dhW(FontWeight.Medium))
+                }
+            }
+        }
+    }
+}

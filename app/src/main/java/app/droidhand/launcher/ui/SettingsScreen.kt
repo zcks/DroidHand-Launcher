@@ -126,10 +126,23 @@ fun settingsGroups(
                 add(SettingRow("home_fx", "主页动效", if (s.homeFx) "新动效" else "经典", "home_fx", hint = "切换卡片选中动画"))
                 add(SettingRow("dark", "深色主题", if (s.dark) "开" else "关", "dark"))
                 add(SettingRow("glass_on", "界面玻璃效果", if (s.glassOn) "开" else "关", "glass_on"))
-                add(SettingRow("lock_gear", "锁屏齿轮", if (s.lockGear) "显示" else "隐藏", "lock_gear"))
+                add(SettingRow(
+                    "lock_gear", "锁屏齿轮", if (s.lockGear) "显示" else "隐藏", "lock_gear",
+                    hint = "只在亮屏唤醒弹出的锁屏上显示（冷启动不显示）",
+                ))
                 add(SettingRow(
                     "lock_on_wake", "亮屏时弹出锁屏", if (s.lockOnWake) "开" else "关", "lock_on_wake",
                     hint = "关掉后只有冷启动需要解锁",
+                ))
+                add(SettingRow(
+                    "idle_saver", "空闲屏保",
+                    if (s.idleSaverMin <= 0) "关" else "${s.idleSaverMin} 分钟", "idle_saver",
+                    hint = "无操作后显示时钟屏保；设为「关」不启用",
+                ))
+                add(SettingRow(
+                    "sleep_timer", "自动熄屏",
+                    if (s.sleepTimerMin <= 0) "关" else "${s.sleepTimerMin} 分钟", "sleep_timer",
+                    hint = "无操作后自动休眠（需要 Root）；设为「关」不启用",
                 ))
                 add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
                 add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
@@ -159,7 +172,7 @@ fun settingsGroups(
                 add(SettingRow("user_add", "添加用户", "新用户从干净状态开始", "user_add"))
                 add(SettingRow(
                     "user_avatar", "自定义头像",
-                    if (s.users.getOrNull(s.current)?.avatar == null) "未设置" else "已设置",
+                    s.users.getOrNull(s.current)?.avatar?.let { avatarSummary(it) } ?: "未设置",
                     "user_avatar", hint = "可用预置头像，或从相册选择图片",
                     section = "头像",
                 ))
@@ -197,7 +210,7 @@ fun settingsGroups(
                     SettingRow(
                         "emus", "已装宿主",
                         if (hosts.isEmpty()) "未检测到" else hosts.joinToString("、") { it.label },
-                        "emus", hint = "游戏由这些模拟器接手",
+                        "emus", hint = "游戏由这些宿主接手",
                     )
                 )
                 add(
@@ -242,7 +255,7 @@ fun settingsGroups(
                 s.roots.forEach { r ->
                     add(SettingRow("root:$r", r.substringAfterLast('/').ifEmpty { r }, KeyLabels.fix("按 A 删除"), "root", danger = true))
                 }
-                add(SettingRow("rescan", "重新扫描", null, "rescan", hint = "ROM 有增减时手动来一次"))
+                add(SettingRow("rescan", "重新扫描", null, "rescan", hint = "游戏文件有增减时手动来一次"))
             }
         )
     )
@@ -254,17 +267,17 @@ fun settingsGroups(
             buildList {
                 add(SettingRow(
                     "net_cover", "联网获取封面", if (s.netCover) "开" else "关", "net_cover",
-                    hint = "扫描/刷新后自动补封面；关掉后不自动联网，仍可手动找封面",
+                    hint = "扫描/刷新后自动下载封面；关掉后不联网下载（可手动设本地封面）",
                 ))
                 add(SettingRow(
                     "net_intro", "联网获取简介", if (s.netIntro) "开" else "关", "net_intro",
-                    hint = "打开游戏信息时自动查简介；关掉后不自动联网，仍可手动获取",
+                    hint = "打开游戏信息时自动查简介；关掉后不自动联网，仍可手动搜刮",
                 ))
                 add(SettingRow(
                     "cover_base", "封面源地址",
                     s.coverBase.ifBlank { "未配置" },
                     "cover_base",
-                    hint = "按标题 ID 下载封面的基址（以 / 结尾）；留空只用本地 NUP 图标",
+                    hint = "按 <基址><标题ID>.jpg 下载封面（自动补 /）；留空只用本地 NUP 图标",
                 ))
             }
         )
@@ -276,7 +289,7 @@ fun settingsGroups(
             "about", "系统与高级",
             buildList {
                 add(SettingRow("pad_test", "通用手柄测试", "打开测试页", "pad_test", section = "设备测试"))
-                add(SettingRow("root_check", "Root 能力自检", "检测", "root_check", hint = "检查 root 权限、挂载与可用能力"))
+                add(SettingRow("root_check", "Root 能力自检", "检测", "root_check", hint = "检测 su 是否可用（休眠 / 重启 / 关机依赖 Root）"))
                 add(SettingRow(
                     "update_url", "更新源地址",
                     s.updateUrl.ifBlank { "未配置" },

@@ -130,7 +130,7 @@ data class Settings(
     val sfxOn: Boolean = true,
     /** 手柄 A/B 互换：开 = 物理 A/B 当作 B/A 用，界面上的按键提示同步换字。 */
     val abSwap: Boolean = false,
-    /** 联网获取封面：扫描/刷新后自动补封面缓存；关掉后不自动联网（手动找封面仍可用）。 */
+    /** 联网获取封面：扫描/刷新后自动补封面缓存；关掉后不自动联网下载（仍可手动选本地封面图片）。 */
     val netCover: Boolean = true,
     /** 联网获取游戏简介：打开游戏信息时自动查简介；关掉后不自动联网（手动获取仍可用）。 */
     val netIntro: Boolean = true,
