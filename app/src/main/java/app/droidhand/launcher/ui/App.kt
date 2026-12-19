@@ -101,6 +101,7 @@ import app.droidhand.launcher.data.Args
 import app.droidhand.launcher.data.DetailPart
 import app.droidhand.launcher.data.DumpFormat
 import app.droidhand.launcher.data.Nx
+import app.droidhand.launcher.data.Nsp
 import app.droidhand.launcher.data.Sniff
 import app.droidhand.launcher.data.User
 import app.droidhand.launcher.data.UserSave
@@ -1334,6 +1335,9 @@ private fun AppRoot(
                                 0L,
                                 standalone = it.standalone,
                             )
+                        }.orEmpty()
+                        DumpFormat.NSP, DumpFormat.XCI -> Nsp.read(f)?.parts?.map {
+                            DetailPart(it.kind, it.titleId, it.versionText, it.size)
                         }.orEmpty()
                         else -> emptyList()
                     }

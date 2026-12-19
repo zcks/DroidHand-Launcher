@@ -291,7 +291,7 @@ object Nup {
 
     /** NACP 语言槽顺序（标准 16 槽）：0 en-US,1 en-GB,2 ja,3 fr,4 de,5 es-419,6 es,7 it,
      *  8 nl,9 fr-CA,10 pt,11 ru,12 ko,13 zh-Hant,14 zh-Hans,15 pt-BR。 */
-    private fun localeSlots(): List<Int> {
+    internal fun localeSlots(): List<Int> {
         val loc = Locale.getDefault()
         val lang = loc.language.lowercase(Locale.ROOT)
         val country = loc.country.uppercase(Locale.ROOT)
@@ -314,7 +314,7 @@ object Nup {
     }
 
     /** 从 NACP 16 语言表按系统语言取标题（isPublisher=false）或发行商（true）；读不出返回 null。 */
-    private fun nacpLocalized(d: ByteArray, isPublisher: Boolean): String? {
+    internal fun nacpLocalized(d: ByteArray, isPublisher: Boolean): String? {
         if (d.size < NACP_SLOT) return null
         val off = if (isPublisher) 0x200 else 0
         val len = if (isPublisher) 0x100 else 0x200
@@ -335,14 +335,14 @@ object Nup {
     }
 
     /** 展示版本记录（如 "16.0.2"）只接受数字和点，避免把别的文本字段当版本。 */
-    private fun versionString(d: ByteArray): String? {
+    internal fun versionString(d: ByteArray): String? {
         val s = String(d, Charsets.UTF_8).trim().trim('\u0000')
         if (s.isEmpty() || s.length > 24) return null
         if (!Regex("""^\d{1,3}(\.\d{1,3}){0,3}$""").matches(s)) return null
         return s
     }
 
-    private fun dotted(v: Long): String =
+    internal fun dotted(v: Long): String =
         "${v shr 16}.${(v shr 8) and 0xFF}.${v and 0xFF}"
 
     private fun u16(b: ByteArray, o: Int): Int = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)

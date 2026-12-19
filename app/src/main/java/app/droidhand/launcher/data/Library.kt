@@ -242,6 +242,8 @@ object Library {
             folder -> null
             format == DumpFormat.NUP -> Nup.read(f)
             format == DumpFormat.NX -> Nx.read(f)
+            // 明文 NSP / XCI 免密钥读元数据（标题/图标/版本/包清单）；零售加密包返回 null，走文件名兜底。
+            format == DumpFormat.NSP || format == DumpFormat.XCI -> Nsp.read(f)
             else -> null
         }
         if (packed == null && format == DumpFormat.NUP) {
@@ -250,6 +252,12 @@ object Library {
         if (packed == null && format == DumpFormat.NX) {
             counters.skip("未识别(.nx)")
             return null
+        }
+        if (packed != null && (format == DumpFormat.NSP || format == DumpFormat.XCI)) {
+            notes.add(
+                "+ ${format.label} 元数据 | ${packed.titleId} | ${packed.name ?: "-"} | " +
+                    "v=${packed.versionText ?: "-"} | icon=${packed.icon != null} | pub=${packed.publisher ?: "-"}"
+            )
         }
         // A dump of add-ons alone (no base, no update) is DLC, not a tile of its own.
         if (packed != null && !packed.game) {
