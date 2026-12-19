@@ -821,7 +821,10 @@ fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
  * 原来只有空框、`100%` 后面再跟一个 `+`，看着像框里没电。
  */
 @Composable
-fun BatteryGlyph(level: Int, charging: Boolean, tint: Color, bg: Color, size: Dp) {
+fun BatteryGlyph(
+    level: Int, charging: Boolean, tint: Color, bg: Color, size: Dp,
+    chargeTint: Color = Color(0xFF34C759),
+) {
     Canvas(Modifier.size(size)) {
         val s = this.size.minDimension
         val w = s * 0.82f
@@ -844,9 +847,9 @@ fun BatteryGlyph(level: Int, charging: Boolean, tint: Color, bg: Color, size: Dp
         val innerH = h - inset * 2
         val lvl = level.coerceIn(0, 100) / 100f
         if (charging) {
-            // 充电时整格填满（不再按电量截断），一眼就能看出在充电
+            // 充电时整格填满并改用充电绿（不再按电量截断），一眼就能看出在充电
             drawRoundRect(
-                tint,
+                chargeTint,
                 Offset(left + inset, top + inset),
                 Size(innerW, innerH),
                 androidx.compose.ui.geometry.CornerRadius(innerH * 0.28f)

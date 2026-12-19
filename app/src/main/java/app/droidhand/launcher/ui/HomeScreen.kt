@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -233,7 +234,10 @@ fun HomeScreen(
             if (batteryPresent) {
                 Spacer(Modifier.width(30.dp))
                 // 电池 52dp；电量数字单列在图标右侧
-                BatteryGlyph(battery, charging, c.text, c.bg, 52.dp)
+                BatteryGlyph(
+                    battery, charging, c.text, c.bg, 52.dp,
+                    chargeTint = if (c.bg.luminance() < 0.5f) Color(0xFF30D158) else Color(0xFF34C759),
+                )
                 if (settings.showBatteryPercent) {
                     Spacer(Modifier.width(8.dp))
                     // 电池外框内高只有 ~8dp，数字塞不进去；放在图标右侧，28sp 与时钟同色

@@ -1073,8 +1073,9 @@ private fun AppRoot(
                 if (level >= 0 && scaleB > 0) battery = level * 100 / scaleB
                 batteryPresent = i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)
                 val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
                 charging = st == BatteryManager.BATTERY_STATUS_CHARGING ||
-                    st == BatteryManager.BATTERY_STATUS_FULL
+                    (st == BatteryManager.BATTERY_STATUS_FULL && plugged != 0)
             }
         }
         androidx.core.content.ContextCompat.registerReceiver(
@@ -1093,7 +1094,9 @@ private fun AppRoot(
                 if (level >= 0 && scaleB > 0) battery = level * 100 / scaleB
                 batteryPresent = i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)
                 val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-                charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+                val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                charging = st == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    (st == BatteryManager.BATTERY_STATUS_FULL && plugged != 0)
             }
             allFiles = Environment.isExternalStorageManager()
             // Apps come and go behind the launcher's back; re-ask every so often.
