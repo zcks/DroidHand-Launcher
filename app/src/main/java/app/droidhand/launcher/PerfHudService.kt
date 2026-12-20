@@ -1,0 +1,599 @@
+package app.droidhand.launcher
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ServiceInfo
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.text.TextPaint
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import app.droidhand.launcher.data.HudConfig
+import app.droidhand.launcher.data.KeyLog
+import app.droidhand.launcher.data.PerfMonitor
+import app.droidhand.launcher.data.PerfSnapshot
+import app.droidhand.launcher.data.SessionGuard
+import app.droidhand.launcher.data.Store
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlin.math.min
+
+/**
+ * 性能监控悬浮 HUD（全局）：前台服务持有 TYPE_APPLICATION_OVERLAY 悬浮窗。
+ *
+ * 样式：极简灰白透明胶囊横条（8 项：FPS / CPU / GPU / 内存 / 风速 / 功耗 / 电池 / 时间）。
+ * CPU / GPU 栏位值为「占用率 温度」，如 CPU 67% 45°C；时间栏位离电显示「剩余」、
+ * 充电显示「需充」（量不出来时值为 --），插电停充/状态未知显示「时间 --」。
+ * 交互：按住任意位置拖动；靠近左/右边缘松手自动吸附成贴边竖条；竖条拖回中间恢复横条。
+ * 位置与吸附状态保存在 Store（perfHudX / perfHudY / perfHudSide）。
+ */
+class PerfHudService : Service() {
+    companion object {
+        const val ACTION_START = "app.droidhand.launcher.PERF_HUD_START"
+        const val ACTION_STOP = "app.droidhand.launcher.PERF_HUD_STOP"
+        private const val CHANNEL_ID = "droidhand_perf_hud"
+        private const val NOTIFY_ID = 0x0D11
+
+        @Volatile
+        var running: Boolean = false
+            private set
+
+        fun start(ctx: Context) {
+            val i = Intent(ctx, PerfHudService::class.java).setAction(ACTION_START)
+            try {
+                ctx.startForegroundService(i)
+            } catch (_: Throwable) {
+                try { ctx.startService(i) } catch (_: Throwable) {}
+            }
+        }
+
+        fun stop(ctx: Context) {
+            try {
+                ctx.stopService(Intent(ctx, PerfHudService::class.java))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private var view: HudView? = null
+    private var wm: WindowManager? = null
+    private lateinit var lp: WindowManager.LayoutParams
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        running = true
+        createChannel()
+        try {
+            val notif = buildNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFY_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFY_ID, notif)
+            }
+        } catch (e: Throwable) {
+            KeyLog.write("hud foreground fail=${e.message}")
+        }
+        ensureOverlayPermission()
+        main.postDelayed({ addOverlayIfNeeded() }, 150)
+        PerfMonitor.start(applicationContext) { snap ->
+            view?.update(snap)
+        }
+        // 二级页里调透明度 / 栏位 / 布局时，HUD 实时跟随（Store.state 是 StateFlow）。
+        scope.launch {
+            Store.state.collect { s ->
+                view?.applySettings(s.perfHudAlpha, s.perfHudItems, s.perfHudLayout)
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (view == null) addOverlayIfNeeded()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        PerfMonitor.stop()
+        scope.cancel()
+        main.removeCallbacksAndMessages(null)
+        val v = view
+        view = null
+        if (v != null) {
+            try { wm?.removeView(v) } catch (_: Throwable) {}
+        }
+        super.onDestroy()
+    }
+
+    private fun createChannel() {
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            val ch = NotificationChannel(CHANNEL_ID, "性能监控悬浮窗", NotificationManager.IMPORTANCE_LOW)
+            ch.setShowBadge(false)
+            nm.createNotificationChannel(ch)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return b.setSmallIcon(R.drawable.ic_app)
+            .setContentTitle("DroidHand 性能监控")
+            .setContentText("悬浮 HUD 正在运行")
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun ensureOverlayPermission() {
+        val app = applicationContext
+        if (Settings.canDrawOverlays(app)) return
+        Thread({
+            try {
+                if (!Settings.canDrawOverlays(app)) {
+                    SessionGuard.suOut("appops set ${app.packageName} SYSTEM_ALERT_WINDOW allow")
+                }
+            } catch (_: Throwable) {
+            }
+            main.post { addOverlayIfNeeded() }
+        }, "droidhand-hud-perm").apply { isDaemon = true }.start()
+    }
+
+    private fun addOverlayIfNeeded() {
+        if (view != null || !running) return
+        val app = applicationContext
+        if (!Settings.canDrawOverlays(app)) return
+        val w = app.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        val metrics = try { w.currentWindowMetrics.bounds } catch (_: Throwable) { null }
+        val sw = metrics?.width()?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val sh = metrics?.height()?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val v = HudView(app, sw, sh) { x, y, side ->
+            Store.update { it.copy(perfHudX = x, perfHudY = y, perfHudSide = side) }
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            title = "DroidHandPerfHud"
+            screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
+        val s = Store.state.value
+        val layout = HudConfig.clampLayout(s.perfHudLayout)
+        v.side = when (layout) {
+            HudConfig.LAYOUT_H -> 0
+            HudConfig.LAYOUT_V -> if (s.perfHudSide == 2) 2 else 1
+            else -> s.perfHudSide.coerceIn(0, 2)
+        }
+        v.configure(s.perfHudAlpha, s.perfHudItems, s.perfHudLayout)
+        v.attachWindow(w, params)
+        try {
+            w.addView(v, params)
+            this.wm = w
+            this.lp = params
+            view = v
+            v.restorePosition(s.perfHudX, s.perfHudY)
+            KeyLog.write("hud shown side=${v.side} x=${params.x} y=${params.y}")
+        } catch (e: Throwable) {
+            android.util.Log.w("DroidHandPerfHud", "add overlay failed: ${e.message}")
+            KeyLog.write("hud add fail=${e.message}")
+        }
+    }
+}
+
+/** HUD 自绘 View：胶囊横条 / 贴边竖条两种布局，可拖动；支持自动吸附 / 固定横条 / 固定竖条。 */
+private class HudView(
+    ctx: Context,
+    private val screenW: Int,
+    private val screenH: Int,
+    private val onPositionSaved: (x: Int, y: Int, side: Int) -> Unit,
+) : View(ctx) {
+    private data class Entry(val id: Int, val label: String, val value: String)
+
+    private val density = resources.displayMetrics.density
+    // 设计稿按 1920×1080 给出；实际按屏幕比例等比缩放（RP6 横屏 1920×1080 → 1.0）
+    private val scale: Float = min(screenW / 1920f, screenH / 1080f).coerceIn(0.5f, 2.0f)
+
+    private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(235, 196, 202, 210)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        textSize = 21f * scale
+    }
+    private val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(255, 242, 244, 247)
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        textSize = 25f * scale
+    }
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(140, 12, 14, 18)
+        style = Paint.Style.FILL
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(36, 255, 255, 255)
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * scale
+    }
+    private val sepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(40, 255, 255, 255)
+        strokeWidth = 1.5f * scale
+    }
+    private val rowLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(24, 255, 255, 255)
+        strokeWidth = 1f * scale
+    }
+
+    private var snap: PerfSnapshot = PerfSnapshot()
+    private var alphaPct: Int = HudConfig.ALPHA_DEFAULT
+    private var itemMask: Int = HudConfig.ITEMS_ALL
+    private var layoutMode: Int = HudConfig.LAYOUT_AUTO
+    private var items: List<Entry> = rebuildItems()
+
+    /** 0 横条；1 贴左竖条；2 贴右竖条。 */
+    var side: Int = 0
+    private var win: WindowManager? = null
+    private var wlp: WindowManager.LayoutParams? = null
+
+    private var measuredW = 0
+    private var measuredH = 0
+
+    // 拖动状态
+    private var dragging = false
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var startX = 0
+    private var startY = 0
+
+    fun attachWindow(w: WindowManager, p: WindowManager.LayoutParams) {
+        win = w
+        wlp = p
+    }
+
+    /** 首次挂窗前的配置（不触发重排）。 */
+    fun configure(alpha: Int, mask: Int, layout: Int) {
+        alphaPct = HudConfig.clampAlpha(alpha)
+        itemMask = HudConfig.effectiveMask(mask)
+        layoutMode = HudConfig.clampLayout(layout)
+        applyBgColor()
+        items = rebuildItems()
+    }
+
+    /** 二级页实时修改透明度 / 栏位 / 布局。 */
+    fun applySettings(alpha: Int, mask: Int, layout: Int) {
+        val na = HudConfig.clampAlpha(alpha)
+        val nm = HudConfig.effectiveMask(mask)
+        val nl = HudConfig.clampLayout(layout)
+        val oldSide = side
+        if (nl == HudConfig.LAYOUT_H) side = 0
+        else if (nl == HudConfig.LAYOUT_V && side == 0) side = 1
+        val layoutChanged = nl != layoutMode || side != oldSide
+        val maskChanged = nm != itemMask
+        val alphaChanged = na != alphaPct
+        if (!layoutChanged && !maskChanged && !alphaChanged) return
+        alphaPct = na
+        itemMask = nm
+        layoutMode = nl
+        applyBgColor()
+        if (layoutChanged || maskChanged) {
+            items = rebuildItems()
+            requestLayout()
+            post { repositionAfterResize() }
+        }
+        invalidate()
+    }
+
+    private fun applyBgColor() {
+        bgPaint.color = Color.argb(Math.round(alphaPct * 255f / 100f), 12, 14, 18)
+    }
+
+    fun update(s: PerfSnapshot) {
+        if (s == snap) return
+        snap = s
+        items = rebuildItems()
+        // 数值从 "--" 变成实际读数后文字会变宽；WRAP_CONTENT 窗口需要重新测量才会撑开，
+        // 否则最后一项（时间）会被裁在窗口外。
+        val m = if (side == 0) hMetrics() else vMetrics()
+        if (m[0] != measuredW || m[1] != measuredH) requestLayout()
+        invalidate()
+    }
+
+    /** CPU / GPU 把占用率与温度合成一个值，如 "67% 45°C"；任一项不可用时只显示可用的部分。 */
+    private fun joinValue(main: String, temp: String): String = when {
+        temp == "--" -> main
+        main == "--" -> temp
+        else -> "$main $temp"
+    }
+
+    private fun rebuildItems(): List<Entry> {
+        val values = listOf(
+            snap.fps,
+            joinValue(snap.cpu, snap.temp),
+            joinValue(snap.gpu, snap.gpuTemp),
+            snap.mem,
+            snap.fan,
+            snap.power,
+            snap.battery,
+            snap.remain,
+        )
+        val out = ArrayList<Entry>(HudConfig.ITEM_COUNT)
+        for (i in HudConfig.displayOrder) {
+            if (HudConfig.hasItem(itemMask, i)) {
+                val label = if (i == 7) snap.remainLabel else HudConfig.itemLabels[i]
+                out.add(Entry(i, label, values[i]))
+            }
+        }
+        return out
+    }
+
+    private fun hPad() = 28f * scale
+    private fun vPadX() = 18f * scale
+    private fun vPadY() = 12f * scale
+    private fun kvGap() = 9f * scale
+    private fun itemGap() = 12f * scale
+    private fun sepGap() = 6f * scale
+    private fun barH() = 58f * scale
+    private fun vRowH() = 40f * scale
+
+    /** 固定按最宽值估算宽度，避免读数每秒变化导致 HUD 宽度抖动；模板按栏位 id 取。 */
+    private fun itemTextWidth(e: Entry): Float {
+        val tplLabel = if (e.id == 7) HudConfig.TIME_LABEL_NONE else HudConfig.itemLabels.getOrElse(e.id) { e.label }
+        val lw = maxOf(labelPaint.measureText(e.label), labelPaint.measureText(tplLabel))
+        val tpl = HudConfig.itemTemplates.getOrElse(e.id) { e.value }
+        val vw = maxOf(valuePaint.measureText(e.value), valuePaint.measureText(tpl))
+        return lw + kvGap() + vw
+    }
+
+    private fun hMetrics(): IntArray {
+        var total = hPad() * 2f
+        items.forEach { e ->
+            total += itemTextWidth(e)
+        }
+        val n = items.size
+        total += (itemGap() + sepGap() * 2f) * (n - 1).coerceAtLeast(0)
+        return intArrayOf(Math.ceil(total.toDouble()).toInt(), Math.ceil(barH().toDouble()).toInt())
+    }
+
+    private fun vMetrics(): IntArray {
+        var maxw = 0f
+        items.forEach { e ->
+            val w = itemTextWidth(e)
+            if (w > maxw) maxw = w
+        }
+        val w = Math.ceil((maxw + vPadX() * 2f + 26f * scale).toDouble()).toInt()
+        val h = Math.ceil((vRowH() * items.size + vPadY() * 2f).toDouble()).toInt()
+        return intArrayOf(w, h)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val m = if (side == 0) hMetrics() else vMetrics()
+        measuredW = m[0]
+        measuredH = m[1]
+        setMeasuredDimension(measuredW, measuredH)
+    }
+
+    fun restorePosition(savedX: Int, savedY: Int) {
+        val m = if (side == 0) hMetrics() else vMetrics()
+        val w = m[0]
+        val h = m[1]
+        var x = savedX
+        var y = savedY
+        if (x < 0 && y < 0) {
+            x = (screenW - w) / 2
+            y = (24f * scale).toInt()
+        }
+        // 自动吸附模式下竖条贴边；固定布局允许任意位置。
+        if (layoutMode == HudConfig.LAYOUT_AUTO) {
+            when (side) {
+                1 -> x = 0
+                2 -> x = screenW - w
+            }
+        }
+        x = x.coerceIn(0, (screenW - w).coerceAtLeast(0))
+        y = y.coerceIn(0, (screenH - h).coerceAtLeast(0))
+        val p = wlp ?: return
+        p.x = x
+        p.y = y
+        win?.let { try { it.updateViewLayout(this, p) } catch (_: Throwable) {} }
+        requestLayout()
+    }
+
+    private fun repositionAfterResize() {
+        val p = wlp ?: return
+        val m = if (side == 0) hMetrics() else vMetrics()
+        val nw = m[0]
+        val nh = m[1]
+        if (layoutMode == HudConfig.LAYOUT_AUTO) {
+            when (side) {
+                1 -> p.x = 0
+                2 -> p.x = screenW - nw
+                else -> p.x = p.x.coerceIn(0, (screenW - nw).coerceAtLeast(0))
+            }
+        } else {
+            p.x = p.x.coerceIn(0, (screenW - nw).coerceAtLeast(0))
+        }
+        p.y = p.y.coerceIn(0, (screenH - nh).coerceAtLeast(0))
+        win?.let { try { it.updateViewLayout(this, p) } catch (_: Throwable) {} }
+        // 切换布局/栏位后朝向和贴边位置可能变了；写回 Store，重启后仍能还原。
+        onPositionSaved(p.x, p.y, side)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        if (side == 0) {
+            val r = h / 2f
+            canvas.drawRoundRect(RectF(0f, 0f, w, h), r, r, bgPaint)
+            canvas.drawRoundRect(RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), r, r, borderPaint)
+            val cy = h / 2f
+            var cx = hPad()
+            val n = items.size
+            items.forEachIndexed { i, e ->
+                val slotW = itemTextWidth(e)
+                val lw = maxOf(
+                    labelPaint.measureText(e.label),
+                    labelPaint.measureText(
+                        if (e.id == 7) HudConfig.TIME_LABEL_NONE else HudConfig.itemLabels.getOrElse(e.id) { e.label }
+                    ),
+                )
+                val base = cy - (labelPaint.descent() + labelPaint.ascent()) / 2f
+                canvas.drawText(e.label, cx, base, labelPaint)
+                val vbase = cy - (valuePaint.descent() + valuePaint.ascent()) / 2f
+                canvas.drawText(e.value, cx + lw + kvGap(), vbase, valuePaint)
+                // 按预留宽度推进（与 hMetrics 同一口径），避免余量全堆到最右端。
+                cx += slotW
+                if (i < n - 1) {
+                    val lx = cx + itemGap() + sepGap()
+                    canvas.drawLine(lx, cy - 11f * scale, lx, cy + 11f * scale, sepPaint)
+                    cx += itemGap() + sepGap() * 2f
+                }
+            }
+        } else {
+            val r = 16f * scale
+            canvas.drawRoundRect(RectF(0f, 0f, w, h), r, r, bgPaint)
+            canvas.drawRoundRect(RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), r, r, borderPaint)
+            val n = items.size
+            items.forEachIndexed { i, e ->
+                val cy = vPadY() + vRowH() * i + vRowH() / 2f
+                if (i > 0) {
+                    val yy = vPadY() + vRowH() * i
+                    canvas.drawLine(vPadX(), yy, w - vPadX(), yy, rowLinePaint)
+                }
+                val lbase = cy - (labelPaint.descent() + labelPaint.ascent()) / 2f
+                canvas.drawText(e.label, vPadX(), lbase, labelPaint)
+                val vbase = cy - (valuePaint.descent() + valuePaint.ascent()) / 2f
+                canvas.drawText(e.value, w - vPadX() - valuePaint.measureText(e.value), vbase, valuePaint)
+            }
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                dragging = true
+                downRawX = event.rawX
+                downRawY = event.rawY
+                startX = wlp?.x ?: 0
+                startY = wlp?.y ?: 0
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging) return true
+                val p = wlp ?: return true
+                val dx = (event.rawX - downRawX).toInt()
+                val dy = (event.rawY - downRawY).toInt()
+                val w = measuredW
+                val h = measuredH
+                p.x = (startX + dx).coerceIn(-w / 2, screenW - w / 2)
+                p.y = (startY + dy).coerceIn(0, (screenH - h).coerceAtLeast(0))
+                win?.let { try { it.updateViewLayout(this, p) } catch (_: Throwable) {} }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!dragging) return true
+                dragging = false
+                finishDrag()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun finishDrag() {
+        val p = wlp ?: return
+        val w = measuredW
+        val h = measuredH
+        val edge = (64f * scale)
+        val cx = p.x + w / 2f
+        val nearLeft = p.x <= edge
+        val nearRight = screenW - (p.x + w) <= edge
+        var newSide = side
+        if (layoutMode == HudConfig.LAYOUT_AUTO) {
+            if (side == 0) {
+                if (nearLeft && !nearRight) newSide = 1
+                else if (nearRight && !nearLeft) newSide = 2
+                else if (cx <= edge) newSide = 1
+                else if (screenW - cx <= edge) newSide = 2
+            } else {
+                // 朝屏幕中间拖走 → 恢复横条
+                val sideEdgeDist = if (side == 1) p.x else screenW - (p.x + w)
+                if (sideEdgeDist > edge * 2f) newSide = 0
+            }
+        }
+        if (newSide != side) {
+            side = newSide
+            requestLayout()
+            post {
+                val m = if (side == 0) hMetrics() else vMetrics()
+                val nw = m[0]
+                val nh = m[1]
+                when (side) {
+                    1 -> { p.x = 0; p.y = p.y.coerceIn(0, (screenH - nh).coerceAtLeast(0)) }
+                    2 -> { p.x = screenW - nw; p.y = p.y.coerceIn(0, (screenH - nh).coerceAtLeast(0)) }
+                    else -> {
+                        p.x = (p.x).coerceIn(0, (screenW - nw).coerceAtLeast(0))
+                        p.y = p.y.coerceIn(0, (screenH - nh).coerceAtLeast(0))
+                    }
+                }
+                win?.let { try { it.updateViewLayout(this, p) } catch (_: Throwable) {} }
+                onPositionSaved(p.x, p.y, side)
+                invalidate()
+            }
+        } else {
+            val wNow = measuredW
+            val hNow = measuredH
+            if (layoutMode == HudConfig.LAYOUT_AUTO) {
+                when (side) {
+                    1 -> p.x = 0
+                    2 -> p.x = screenW - wNow
+                    else -> p.x = p.x.coerceIn(0, (screenW - wNow).coerceAtLeast(0))
+                }
+            } else {
+                // 固定布局：不自动吸附，只夹回屏幕内
+                p.x = p.x.coerceIn(0, (screenW - wNow).coerceAtLeast(0))
+            }
+            p.y = p.y.coerceIn(0, (screenH - hNow).coerceAtLeast(0))
+            win?.let { try { it.updateViewLayout(this, p) } catch (_: Throwable) {} }
+            onPositionSaved(p.x, p.y, side)
+        }
+    }
+}

@@ -36,6 +36,14 @@ object KeyRouter {
     @Volatile
     var lastHomeLongAt: Long = 0L
 
+    /** 全局快速设置面板里点「全部设置」：请求启动器前端跳到设置页（前端组合在时直接调用）。 */
+    @Volatile
+    var openSettings: (() -> Unit)? = null
+
+    /** 前端组合还没装好时先记下「要打开设置页」，AppRoot 起来后消费。 */
+    @Volatile
+    var pendingOpenSettings: Boolean = false
+
     /** 1.0.285：Activity 回到前台时通知前端（静默重扫游戏库，宿主里新 build 的游戏立刻出现）。 */
     @Volatile
     var onForeground: (() -> Unit)? = null

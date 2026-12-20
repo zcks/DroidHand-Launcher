@@ -130,6 +130,19 @@ data class Settings(
     val updateUrl: String = "",
     /** 封面源基址（以 / 结尾的 https 地址；按 <基址><titleId>.jpg 取封面）；留空 = 不联网下标题封面。 */
     val coverBase: String = "",
+    /** 性能监控悬浮 HUD：快速设置里的开关。 */
+    val perfHud: Boolean = false,
+    /** HUD 左上角坐标（px）；-1 表示还没手动拖过（默认顶部居中）。 */
+    val perfHudX: Int = -1,
+    val perfHudY: Int = -1,
+    /** HUD 吸附状态：0 横条，1 贴左边竖条，2 贴右边竖条。 */
+    val perfHudSide: Int = 0,
+    /** HUD 背景透明度百分比（0–80，默认 55）。 */
+    val perfHudAlpha: Int = HudConfig.ALPHA_DEFAULT,
+    /** HUD 显示栏位位掩码（bit0 FPS … bit6 功耗，默认全选）。 */
+    val perfHudItems: Int = HudConfig.ITEMS_ALL,
+    /** HUD 布局：0 自动吸附，1 固定横条，2 固定竖条。 */
+    val perfHudLayout: Int = HudConfig.LAYOUT_AUTO,
 ) {
     val nickname: String get() = users.getOrNull(current)?.name ?: "玩家"
 
@@ -333,6 +346,11 @@ object Store {
     /** 运行记录超过这个时长就不可信了（时钟跳变 / 设备放了一天），直接丢掉。 */
     private const val RUN_MAX_AGE = 6L * 3600 * 1000
 
+    /** 全局快速设置面板等可能在 MainActivity 之前起来的入口用：没初始化过才初始化。 */
+    fun ensureInit(ctx: Context) {
+        if (!::sp.isInitialized) init(ctx)
+    }
+
     fun init(ctx: Context) {
         base = File(ctx.filesDir, "").also { it.mkdirs() }
         // 1.0.286：前端自己维护的共享游戏目录（不再猜宿主默认 ROM 目录）。
@@ -380,6 +398,21 @@ object Store {
             netIntro = sp.getBoolean("netIntro", true),
             updateUrl = sp.getString("updateUrl", "") ?: "",
             coverBase = sp.getString("coverBase", "") ?: "",
+            perfHud = sp.getBoolean("perfHud", false),
+            perfHudX = sp.getInt("perfHudX", -1),
+            perfHudY = sp.getInt("perfHudY", -1),
+            perfHudSide = sp.getInt("perfHudSide", 0),
+            perfHudAlpha = HudConfig.clampAlpha(sp.getInt("perfHudAlpha", HudConfig.ALPHA_DEFAULT)),
+            perfHudItems = when {
+                sp.getBoolean("perfHudItemsV3", false) ->
+                    HudConfig.effectiveMask(sp.getInt("perfHudItems", HudConfig.ITEMS_ALL))
+                sp.getBoolean("perfHudItemsV2", false) ->
+                    HudConfig.migrateV2Mask(sp.getInt("perfHudItems", HudConfig.ITEMS_ALL))
+                sp.contains("perfHudItems") ->
+                    HudConfig.migrateV1Mask(sp.getInt("perfHudItems", 0x7F))
+                else -> HudConfig.ITEMS_ALL
+            },
+            perfHudLayout = HudConfig.clampLayout(sp.getInt("perfHudLayout", HudConfig.LAYOUT_AUTO)),
             profiles = readProfiles(),
         )
         // 1.0.291：共享游戏目录 DroidHand 是固定根目录，不放在可删除的「扫描目录」列表里；
@@ -422,6 +455,15 @@ object Store {
             .putBoolean("netIntro", next.netIntro)
             .putString("updateUrl", next.updateUrl)
             .putString("coverBase", next.coverBase)
+            .putBoolean("perfHud", next.perfHud)
+            .putInt("perfHudX", next.perfHudX)
+            .putInt("perfHudY", next.perfHudY)
+            .putInt("perfHudSide", next.perfHudSide)
+            .putInt("perfHudAlpha", next.perfHudAlpha)
+            .putInt("perfHudItems", next.perfHudItems)
+            .putBoolean("perfHudItemsV2", true)
+            .putBoolean("perfHudItemsV3", true)
+            .putInt("perfHudLayout", next.perfHudLayout)
             .putInt("currentUser", next.current)
             .putInt("libSort", next.libSort)
         putList(ed, "roots", next.roots)

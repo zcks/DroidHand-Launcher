@@ -1,6 +1,6 @@
 # DroidHand Launcher
 
-> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.1.0**
+> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.2.0**
 
 DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴桌面，点开磁贴时把游戏文件或标题 ID 交给对应宿主启动。
 **它不模拟游戏、不内置游戏、不提供 ROM、密钥或系统固件**；游戏由用户自行安装的宿主应用运行，本启动器只负责界面与启动编排。
@@ -22,7 +22,13 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 - **设置**：深色主题、界面玻璃效果、主页动效、锁屏设置（锁屏齿轮 / 亮屏弹出锁屏）、空闲屏保 / 自动熄屏（均可设为「关」）、界面/字体缩放、内置 MiSans 字体（可自选本地字体）。
 - **用户与音效**：多用户各自独立的封面/隐藏/游玩记录/启动参数；用户昵称与头像（12 张自绘预置头像或相册选图）；移动/确认/返回三个槽位可导入自定义音效或音效包。
 - **锁屏**：熄屏后亮屏时弹出（可开关）；按同一按键或点击空白处 N 次解锁（N 在 设置 → 显示与主题 → 解锁次数 调整，2–5，默认 3）。
-- **快速设置**：长按 HOME 呼出（仅在本前端界面内生效）：亮度、音量、飞行模式、蓝牙、Wi-Fi、全部设置。
+- **快速设置**：启动器内长按 BACK（≥500ms）呼出右侧悬浮卡片（浅色 / 深色主题跟随）：亮度、音量（触摸滑条 + 按住左右键无级调节）、飞行模式、蓝牙、Wi-Fi、性能选项、性能监控、全部设置；底部按键提示随焦点变化。
+  - **蓝牙 / Wi-Fi**：一级行显示实时连接状态（已连接 · SSID / 设备名、已开启 · 未连接、关闭），A 或点整行进二级页，开关内置二级页顶部（即时响应，失败自动回滚）。Wi-Fi 页显示当前连接详情（SSID / IP / 信号 / 频段 / 速率 / 安全，可点按刷新）、已保存网络与「打开系统 Wi-Fi 设置」；蓝牙页显示已配对设备、本机名称与「打开系统蓝牙设置」（需 `BLUETOOTH_CONNECT` 权限，未授权会引导去应用权限设置）。
+  - **性能选项**：性能模式（正常 / 性能 / 高性能）、风扇模式（关闭 / 安静 / 智能 / 运动 / 自定义），Root 写入并回读。
+  - **性能监控**：HUD 总开关、背景透明度（0%–80%）、8 个显示栏位、栏位布局与预览。
+- **全局快捷面板**：在游戏或其他 App 上方长按 BACK 呼出半透明全局面板（`QuickPanelActivity`）；单击 BACK 延迟 300ms 正常返回；双击 BACK 截图，保存到 `/sdcard/Pictures/Screenshots/DroidHand_*.png` 并加入相册（无障碍按键过滤服务）。
+- **性能监控 HUD**：8 项悬浮胶囊（FPS / CPU / GPU / 风速 / 内存 / 功耗 / 电池 / 时间）；CPU、GPU 合并显示「占用% 温度°C」；时间栏位离电显示「剩余 XhMMm」、充电显示「需充 XhMMm」、停充 / 满电显示「--」；功耗带正负号；旧配置 v1 / v2 / v3 自动迁移。
+- **统一胶囊提示**：Toast / 截图提示统一为白色自适应胶囊（单行 / 两行，自动避让底部按键提示）。
 - **相册**：读取系统相册图片/视频，全屏查看、分享、删除。
 - **电源菜单**：休眠 / 重启 / 关机（Root 时通过 su 执行）。
 - **存档与数据**：软件信息里查看存档大小、备份到 `DroidHandSaves`、从最近备份还原；存储清理；配置导出/导入 zip。
@@ -37,6 +43,8 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 - arm64-v8a
 - Root（Magisk / KernelSU / APatch）
 - 已安装任一支持的宿主 App
+- 当前主要在 Retroid Pocket 6 上验证
+- 可选权限：通知（HUD 前台服务常驻通知）、悬浮窗（HUD / 启动遮罩 / 胶囊提示）、无障碍（全局 BACK 手势）、蓝牙（蓝牙二级页详情）
 
 ## 从源码构建
 
@@ -58,9 +66,12 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 .
 ├── app/src/main/java/app/droidhand/launcher/
 │   ├── MainActivity.kt          入口 Activity（按键注入、HOME 监听、启动参数）
+│   ├── QuickPanelActivity.kt    全局快速设置面板（游戏 / 其他 App 上方半透明窗口）
+│   ├── PerfHudService.kt        性能监控悬浮 HUD 前台服务
+│   ├── ScreenshotAccessibilityService.kt  全局长按 / 双击 BACK 手势（无障碍按键过滤）
 │   ├── UpdateHelperService.kt   自更新静默安装后的拉起助手（独立进程 :upd）
-│   ├── data/                    扫描/宿主/存储/启动/更新/音效/存档等数据层
-│   └── ui/                      Compose 界面（App.kt 为状态机与按键分发）
+│   ├── data/                    扫描/宿主/存储/启动/更新/音效/存档/HUD 配置与监控等数据层
+│   └── ui/                      Compose 界面（App.kt 为状态机与按键分发；QuickSettings.kt 快速设置；CapsuleNotify.kt 统一提示）
 ├── app/src/main/res/            资源（字体、音效、图标）
 ├── app/src/main/assets/         title-names.json、pinyin_initials.txt、licenses/
 ├── tools/make_sfx_own.py        内置音效合成脚本（原创，GPL-3.0）

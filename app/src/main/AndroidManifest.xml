@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 跨 App 启动遮罩：盖住宿主自己的启动封面直到游戏首帧；root 包会用 root 自动授予。 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- 性能监控悬浮 HUD：前台服务常驻（Android 14+ specialUse）。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 自更新：下载完 APK 后交给系统安装器，Android 8+ 需要声明这条才能拉起安装界面。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 11+ hides third-party packages from us unless we ask; the 安卓软件 column
@@ -64,6 +68,7 @@
     </queries>
 
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 非 root 机器：亮度全局化/持久化、自动亮度切换靠这条「特殊权限」，用户需在系统设置里手动授予 -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
@@ -95,6 +100,41 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- 全局快速设置面板：长按 HOME 呼出，盖在游戏/宿主上方（半透明、抢焦点）。 -->
+        <activity
+            android:name=".QuickPanelActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|smallestScreenSize|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:screenOrientation="sensorLandscape"
+            android:taskAffinity=""
+            android:theme="@style/QuickPanelTheme" />
+
+        <!-- 性能监控悬浮 HUD 前台服务（全局悬浮层）。 -->
+        <service
+            android:name=".PerfHudService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="performance_monitor_hud" />
+        </service>
+
+        <!-- 全局长按返回键截图：无障碍按键过滤（启动器不在前台时生效）。 -->
+        <service
+            android:name=".ScreenshotAccessibilityService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
 
         <!-- 静默更新的独立进程助手：主进程退出后由它 am start 拉起新版本 -->
         <service

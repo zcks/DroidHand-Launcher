@@ -4,12 +4,15 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -23,73 +26,142 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.droidhand.launcher.data.QuickSys
+import app.droidhand.launcher.data.HudConfig
+import app.droidhand.launcher.data.BleDetail
+import app.droidhand.launcher.data.WifiDetail
 
 /**
- * 快速设置面板（root 版）。
+ * 快速设置面板（DroidHand 风格，root 版）。
  *
- * 行顺序：自動調節亮度 / 亮度 / 音量 / 飛航模式 / 提示 / 使用Bluetooth / 提示 /
- * 使用Wi-Fi / 使用NFC / 全部設定。本机两根传感器都没有（无光线传感器、无 NFC 硬件），
- * 且已 root（系统开关可以直接切、不用跳设置页），所以：
- *   去掉「自动亮度」「使用NFC」两行和两条提示行 → 剩 6 行：亮度 / 音量 / 飞行模式 /
- *   Bluetooth / Wi-Fi / 全部设置；每行 150dp + 头部 180dp 正好 1080，不用滚动，
- *   「全部设置」首屏就能点到。
+ * 右侧浮起的圆角玻璃卡片（796×956，距右 64、距上 60），颜色全部跟随 [LocalDroidHand]：
+ * 浅色主题 = 白卡 + 淡灰行卡 + #1E6FD9 蓝；深色主题 = 深灰玻璃 + #59B4FF 蓝。
+ * 焦点行用主页/设置页同款「4px 旋转渐变环 + 白色细边」；行序与逻辑不变：
+ * 8 行 = 亮度 / 音量 / 飞行模式 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 全部设置。
  *
- * 布局：面板贴右、全高、宽 714、底色 #272527；顶部时钟 +（飞行模式图标 / Wi-Fi）
- * + 电池；焦点行是黑卡 + 蓝紫粉渐变环；开关 74×40；滑条 483 宽。
+ * 四个二级视图共用同一张卡片（标题 / 底部提示条随页切换）：
+ * - 性能监控：总开关 / 背景透明度（−＋ 与滑条）/ 显示栏位（8 个 chip）/ 栏位布局 / HUD 预览；
+ * - 性能选项：性能模式（performance_mode 0/1/2）/ 风扇模式（fan_mode 0..4），写入需 root；
+ * - Wi-Fi / 蓝牙：一级只显示连接状态 + ›，开关在二级页顶部；详情来自 root cmd wifi / BluetoothAdapter。
  */
-private val QS_W = 714.dp
-private val PANEL_BG = Color(0xFF272527)
-/** 分隔线实测 rgb(153,151,153)。 */
-private val RULE = Color(0xFF999799)
-/** 开关开态 / 滑条已填充实测 rgb(73,177,255)。 */
-private val ACCENT = Color(0xFF49B1FF)
-/** 开关关态轨道 / 滑条底槽实测 rgb(132,130,133)。 */
-private val TRACK_OFF = Color(0xFF848285)
-/** 「全部设置」行末尾的箭头，灰色。 */
-private val CHEVRON_FG = Color(0xFF8A888B)
-/** 焦点黑卡实测 rgb(10,10,10)。 */
-private val CARD_BG = Color(0xFF0A0A0A)
+private val PANEL_W = 796.dp
+private val PANEL_H = 956.dp
+private val PERF_PANEL_H = 700.dp
+private val BLE_PANEL_H = 790.dp
+private const val WIFI_LIST_MAX = 4
 
-private val HEADER_H = 180.dp
-private val ROW_H = 150.dp
+/** Wi-Fi 二级页按已保存网络条数收紧高度（0 条占位 54；每条 54 + 间距 8；上限仍是 956）。 */
+private fun wifiPanelHeight(d: WifiDetail): Dp {
+    val n = d.saved.size.coerceAtMost(WIFI_LIST_MAX)
+    val listH = if (d.saved.isEmpty()) 54.dp else (n * 54 + (n - 1) * 8).dp
+    return (720.dp + listH).coerceAtMost(PANEL_H)
+}
+private val PANEL_END = 64.dp
+private val PANEL_TOP = 60.dp
+private val PANEL_RADIUS = 32.dp
+private val HEADER_H = 70.dp
+private val ROW_H = 82.dp
+private val ROW_GAP = 10.dp
+private val ROW_RADIUS = 20.dp
+private val FOOTER_H = 60.dp
 
-/** 行序（自上而下）。6 行、全部可聚焦。 */
+enum class QuickRowKind { SLIDER, SWITCH, SUBPAGE, ACTION }
+
+/** 一行快速设置的定义：id 用于状态/按键匹配，title 用于显示，kind 决定控件样式。 */
+data class QuickRow(val id: Int, val title: String, val kind: QuickRowKind)
+
+/** 行序（自上而下）。8 行、全部可聚焦。 */
 object QuickItems {
     const val BRIGHT = 0
     const val VOLUME = 1
     const val FLIGHT = 2
     const val BLUETOOTH = 3
     const val WIFI = 4
-    const val ALL = 5
-    const val COUNT = 6
-    val labels = listOf(
-        "亮度", "音量", "飞行模式", "蓝牙", "Wi-Fi", "全部设置",
+    const val PERF = 5
+    const val HUD = 6
+    const val ALL = 7
+
+    val rows: List<QuickRow> = listOf(
+        QuickRow(BRIGHT, "亮度", QuickRowKind.SLIDER),
+        QuickRow(VOLUME, "音量", QuickRowKind.SLIDER),
+        QuickRow(FLIGHT, "飞行模式", QuickRowKind.SWITCH),
+        QuickRow(BLUETOOTH, "蓝牙", QuickRowKind.SUBPAGE),
+        QuickRow(WIFI, "Wi-Fi", QuickRowKind.SUBPAGE),
+        QuickRow(PERF, "性能选项", QuickRowKind.SUBPAGE),
+        QuickRow(HUD, "性能监控", QuickRowKind.SUBPAGE),
+        QuickRow(ALL, "全部设置", QuickRowKind.ACTION),
     )
+    val COUNT: Int get() = rows.size
+    val labels: List<String> = rows.map { it.title }
+}
+
+/** 「性能监控」二级页的可聚焦行：0 性能监控开关，1 透明度，2..9 八个栏位，10 栏位布局。 */
+object QuickHud {
+    const val PERF_ROW = 0
+    const val ALPHA_ROW = 1
+    const val ITEM_BASE = 2
+    const val LAYOUT_ROW = ITEM_BASE + HudConfig.ITEM_COUNT
+    const val ROW_COUNT = LAYOUT_ROW + 1
+    val layoutLabels = listOf("自动吸附", "固定横条", "固定竖条")
+    val layoutHints = listOf("顶部横条 / 贴边竖条", "不自动吸附", "不自动吸附")
+    val sampleValues = listOf("120", "34%", "12%", "58%", "24%", "-3.6W", "78%", "2h17m")
+    val sampleTemps = listOf("", "42°C", "39°C", "", "", "", "", "")
+}
+
+/** 「性能选项」二级页：0 性能模式，1 风扇模式；写入系统 settings（需 root）。 */
+object QuickPerf {
+    const val PERF_ROW = 0
+    const val FAN_ROW = 1
+    const val ROW_COUNT = 2
+    /** performance_mode：0 正常 / 1 性能 / 2 高性能。 */
+    val perfLabels = listOf("正常模式", "性能模式", "高性能模式")
+    val perfHints = listOf("日常使用", "优先性能", "满频释放")
+    /** fan_mode：0 关闭 / 1 安静 / 2 智能 / 3 运动 / 4 自定义。 */
+    val fanLabels = listOf("关闭", "安静", "智能", "运动", "自定义")
+}
+
+/** 「Wi-Fi」「蓝牙」二级页：0 顶部总开关，1 打开系统设置；已保存网络 / 已配对设备只读不进焦点。 */
+object QuickWifi {
+    const val SWITCH_ROW = 0
+    const val OPEN_ROW = 1
+    const val ROW_COUNT = 2
+}
+
+object QuickBle {
+    const val SWITCH_ROW = 0
+    const val OPEN_ROW = 1
+    const val ROW_COUNT = 2
 }
 
 /** 面板要显示的全部状态；开关/滑条值都来自 [app.droidhand.launcher.data.QuickSys] 读到的系统真实值。 */
@@ -102,15 +174,162 @@ data class QuickState(
     val flight: Boolean,
     val bluetooth: Boolean,
     val wifi: Boolean,
+    /** 性能监控悬浮 HUD（本应用设置，不是系统开关）。 */
+    val perfHud: Boolean = false,
+    /** HUD 背景透明度（0–80）。 */
+    val hudAlpha: Int = HudConfig.ALPHA_DEFAULT,
+    /** HUD 显示栏位位掩码。 */
+    val hudItems: Int = HudConfig.ITEMS_ALL,
+    /** HUD 布局（0 自动吸附 / 1 固定横条 / 2 固定竖条）。 */
+    val hudLayout: Int = HudConfig.LAYOUT_AUTO,
+    /** 性能模式（0 正常 / 1 性能 / 2 高性能；系统 settings performance_mode）。 */
+    val perfMode: Int = 0,
+    /** 风扇模式（0 关闭 / 1 安静 / 2 智能 / 3 运动 / 4 自定义；系统 settings fan_mode）。 */
+    val fanMode: Int = 1,
+    /** Wi-Fi 二级页 / 一级状态副标题的数据。 */
+    val wifiDetail: WifiDetail = WifiDetail(),
+    /** 蓝牙二级页 / 一级状态副标题的数据。 */
+    val bleDetail: BleDetail = BleDetail(),
 )
 
-/** 行顶端（面板局部 y）：6 × 150 = 900，加头部 180 正好 1080。 */
-private fun rowTopOf(index: Int): Dp =
-    HEADER_H + ROW_H * index.coerceIn(0, QuickItems.COUNT - 1)
+/** 快速设置全部配色，一次从 [DroidHandColors] 推出，保证浅/深主题一致。 */
+private data class QsPalette(
+    val dark: Boolean,
+    val panelTop: Color,
+    val panelBottom: Color,
+    val panelBorder: Color,
+    val sheen: Color,
+    val sheenBottom: Color,
+    val title: Color,
+    val text: Color,
+    val sub: Color,
+    val icon: Color,
+    val rowBg: Color,
+    val rowBorder: Color,
+    val focusBg: Color,
+    val accent: Color,
+    val toggleOn: Color,
+    val toggleOff: Color,
+    val track: Color,
+    val fillStart: Color,
+    val fillEnd: Color,
+    val keyBg: Color,
+    val keyBorder: Color,
+    val keyText: Color,
+    val footerLine: Color,
+    val stepBg: Color,
+    val stepBorder: Color,
+    val chipOnBg: Color,
+    val chipOnBorder: Color,
+    val chipOffBg: Color,
+    val chipOffBorder: Color,
+    val chipOffText: Color,
+    val checkOn: Color,
+    val optOnBg: Color,
+    val optOnBorder: Color,
+    val optOffBg: Color,
+    val optOffBorder: Color,
+    val radioOff: Color,
+    val noteBg: Color,
+    val noteBorder: Color,
+    val previewBackdrop: Color,
+    val dim: Color,
+    val shadow: Color,
+)
+
+private fun qsPalette(c: DroidHandColors): QsPalette = if (c.dark) {
+    QsPalette(
+        dark = true,
+        panelTop = Color(0xF228282C),
+        panelBottom = Color(0xF51A1A1D),
+        panelBorder = Color(0x29FFFFFF),
+        sheen = Color(0x17FFFFFF),
+        sheenBottom = Color(0x1A000000),
+        title = Color(0xFFEDEDED),
+        text = Color(0xFFEDEDED),
+        sub = Color(0xFF9C9C9C),
+        icon = Color(0xFFEDEDED).copy(alpha = 0.92f),
+        rowBg = Color(0x0EFFFFFF),
+        rowBorder = Color(0x12FFFFFF),
+        focusBg = Color(0xFF2B2B2E),
+        accent = Color(0xFF59B4FF),
+        toggleOn = Color(0xFF59B4FF),
+        toggleOff = Color(0x2EFFFFFF),
+        track = Color(0x29FFFFFF),
+        fillStart = Color(0xFF3E8FF0),
+        fillEnd = Color(0xFF59B4FF),
+        keyBg = Color(0x17FFFFFF),
+        keyBorder = Color(0x2EFFFFFF),
+        keyText = Color(0xFFEDEDED),
+        footerLine = Color(0x14FFFFFF),
+        stepBg = Color(0x0FFFFFFF),
+        stepBorder = Color(0x24FFFFFF),
+        chipOnBg = Color(0x2659B4FF),
+        chipOnBorder = Color(0x9E59B4FF),
+        chipOffBg = Color(0x0DFFFFFF),
+        chipOffBorder = Color(0x17FFFFFF),
+        chipOffText = Color(0xFFB8B8BC),
+        checkOn = Color(0xFF1A1A1A),
+        optOnBg = Color(0x2659B4FF),
+        optOnBorder = Color(0xA659B4FF),
+        optOffBg = Color(0x0AFFFFFF),
+        optOffBorder = Color(0x14FFFFFF),
+        radioOff = Color(0x61FFFFFF),
+        noteBg = Color(0x0AFFFFFF),
+        noteBorder = Color(0x14FFFFFF),
+        previewBackdrop = Color(0xFF7A8088),
+        dim = Color(0x6108080A),
+        shadow = Color.Black,
+    )
+} else {
+    QsPalette(
+        dark = false,
+        panelTop = Color(0xF2FFFFFF),
+        panelBottom = Color(0xF2F7F7F7),
+        panelBorder = Color(0x14000000),
+        sheen = Color(0x80FFFFFF),
+        sheenBottom = Color(0x08000000),
+        title = Color(0xFF1B1B1B),
+        text = Color(0xFF1B1B1B),
+        sub = Color(0xFF6B6B6B),
+        icon = Color(0xFF1B1B1B).copy(alpha = 0.85f),
+        rowBg = Color(0xFFF3F3F3),
+        rowBorder = Color(0x0F000000),
+        focusBg = Color(0xFFFFFFFF),
+        accent = Color(0xFF1E6FD9),
+        toggleOn = Color(0xFF1266DA),
+        toggleOff = Color(0xFFC0C0C0),
+        track = Color(0x1F000000),
+        fillStart = Color(0xFF3D8BFF),
+        fillEnd = Color(0xFF1E6FD9),
+        keyBg = Color(0x0A000000),
+        keyBorder = Color(0x29000000),
+        keyText = Color(0xFF1B1B1B),
+        footerLine = Color(0x14000000),
+        stepBg = Color(0x0A000000),
+        stepBorder = Color(0x24000000),
+        chipOnBg = Color(0x1A1E6FD9),
+        chipOnBorder = Color(0x8C1E6FD9),
+        chipOffBg = Color(0x08000000),
+        chipOffBorder = Color(0x14000000),
+        chipOffText = Color(0xFF6B6B6B),
+        checkOn = Color.White,
+        optOnBg = Color(0x1A1E6FD9),
+        optOnBorder = Color(0x991E6FD9),
+        optOffBg = Color(0x08000000),
+        optOffBorder = Color(0x12000000),
+        radioOff = Color(0x4D000000),
+        noteBg = Color(0x06000000),
+        noteBorder = Color(0x0F000000),
+        previewBackdrop = Color(0xFF8A9099),
+        dim = Color(0x4D0F0F12),
+        shadow = Color(0x66000000),
+    )
+}
 
 /**
- * 快速设置面板：右侧滑入。按键由 App 的 dispatchKey 统一分发（上下移位、左右调滑条、A/B），
- * 触摸点按某一行时通过 [onPick] 交给 App 做「移焦点 + 激活」。
+ * 快速设置面板：右侧滑入。按键由 App / GlobalQuickPanel 统一分发（上下移位、左右调滑条、A/B），
+ * 触摸点按某一行时通过 [onPick] 交给上层做「移焦点 + 激活」。
  */
 @Composable
 fun QuickSettings(
@@ -121,372 +340,2007 @@ fun QuickSettings(
     onSlide: (Int, Int) -> Unit,
     /** 点面板外侧空白处关闭（B / HOME / 点外侧三种关闭方式之一）。 */
     onClose: () -> Unit,
+    hudSubOpen: Boolean = false,
+    hudSubIndex: Int = 0,
+    onHudSubPick: (Int) -> Unit = {},
+    onHudSubClose: () -> Unit = {},
+    onHudAlpha: (Int) -> Unit = {},
+    onHudPerf: (Boolean) -> Unit = {},
+    onHudItem: (Int, Boolean) -> Unit = { _, _ -> },
+    onHudLayout: (Int) -> Unit = {},
+    perfSubOpen: Boolean = false,
+    perfSubIndex: Int = 0,
+    onPerfSubPick: (Int) -> Unit = {},
+    onPerfSubClose: () -> Unit = {},
+    onPerfMode: (Int) -> Unit = {},
+    onFanMode: (Int) -> Unit = {},
+    wifiSubOpen: Boolean = false,
+    wifiSubIndex: Int = 0,
+    onWifiSubPick: (Int) -> Unit = {},
+    onWifiSubClose: () -> Unit = {},
+    onWifiToggle: (Boolean) -> Unit = {},
+    onOpenWifiSettings: () -> Unit = {},
+    onWifiRefresh: () -> Unit = {},
+    bleSubOpen: Boolean = false,
+    bleSubIndex: Int = 0,
+    onBleSubPick: (Int) -> Unit = {},
+    onBleSubClose: () -> Unit = {},
+    onBleToggle: (Boolean) -> Unit = {},
+    onOpenBleSettings: () -> Unit = {},
 ) {
     val c = LocalDroidHand.current
+    val pal = remember(c) { qsPalette(c) }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val slide by animateDpAsState(
-        targetValue = if (shown) 0.dp else QS_W,
+        targetValue = if (shown) 0.dp else PANEL_W + PANEL_END,
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "qsSlide"
     )
-    val focusAlpha by animateFloatAsState(
+    val fade by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
         animationSpec = tween(160),
-        label = "qsFocus"
+        label = "qsFade"
     )
     val angle = sweepAngle()
+    val shape = RoundedCornerShape(PANEL_RADIUS)
+    // 二级页按内容收紧高度（性能选项 / Wi-Fi 列表条数 / 蓝牙空态），主页面保持 956。
+    val targetPanelH = when {
+        perfSubOpen -> PERF_PANEL_H
+        wifiSubOpen -> wifiPanelHeight(st.wifiDetail)
+        bleSubOpen -> BLE_PANEL_H
+        else -> PANEL_H
+    }
+    val panelH by animateDpAsState(
+        targetValue = targetPanelH,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "qsPanelH"
+    )
 
     Box(
         Modifier
             .fillMaxSize()
+            .background(pal.dim.copy(alpha = pal.dim.alpha * fade))
             .blockTouches()
-            // 点「快速设置面板之外」的区域就关闭。面板占右侧 QS_W，
-            // 左侧 x < 屏宽-QS_W 的空白区算外侧；落在面板上的点击不拦（交给行/滑条）。
-            .pointerInput(Unit) {
+            // 点面板之外：二级页返回一级；一级关闭面板。
+            .pointerInput(hudSubOpen, perfSubOpen, wifiSubOpen, bleSubOpen, targetPanelH) {
                 detectTapGestures { off ->
-                    if (off.x < size.width - QS_W.toPx()) onClose()
-                }
-            },
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        Box(
-            Modifier
-                .width(QS_W)
-                .fillMaxHeight()
-                .offset(x = slide)
-                .background(PANEL_BG)
-                .drawBehind { drawRules(index) }
-        ) {
-            // 焦点黑卡 + 渐变环：画在内容下层，焦点行整体被它托起来。
-            val top = rowTopOf(index)
-            // 焦点卡：左边距 32、右边距 55（面板 714 时 x 32..659）。
-            Box(
-                Modifier
-                    .offset(x = 32.dp, y = top + 4.dp)
-                    .width(QS_W - 87.dp)
-                    .height(ROW_H - 8.dp)
-                    .drawBehind {
-                        drawRoundRect(
-                            color = CARD_BG.copy(alpha = focusAlpha),
-                            cornerRadius = CornerRadius(20.dp.toPx())
-                        )
-                        if (focusAlpha > 0.01f) {
-                            val pad = 6.dp.toPx()
-                            drawRoundRect(
-                                brush = sweepBrush(size.width + pad * 2, size.height + pad * 2, angle),
-                                topLeft = Offset(-pad, -pad),
-                                size = Size(size.width + pad * 2, size.height + pad * 2),
-                                cornerRadius = CornerRadius(26.dp.toPx()),
-                                style = Stroke(6.dp.toPx()),
-                                alpha = focusAlpha
-                            )
+                    val right = size.width - PANEL_END.toPx()
+                    val left = right - PANEL_W.toPx()
+                    val top = PANEL_TOP.toPx()
+                    val bottom = top + targetPanelH.toPx()
+                    val inside = off.x >= left && off.x <= right && off.y >= top && off.y <= bottom
+                    if (!inside) {
+                        when {
+                            hudSubOpen -> onHudSubClose()
+                            perfSubOpen -> onPerfSubClose()
+                            wifiSubOpen -> onWifiSubClose()
+                            bleSubOpen -> onBleSubClose()
+                            else -> onClose()
                         }
-                    }
-            )
-
-            Column(Modifier.fillMaxSize()) {
-                HeaderRow(st, c)
-                RowItem(QuickItems.BRIGHT, onPick) {
-                    SliderRow(st.brightness, isVolume = false) { onSlide(QuickItems.BRIGHT, it) }
-                }
-                RowItem(QuickItems.VOLUME, onPick) {
-                    SliderRow(st.volume, isVolume = true) { onSlide(QuickItems.VOLUME, it) }
-                }
-                RowItem(QuickItems.FLIGHT, onPick) {
-                    QuickLabel(QuickItems.labels[QuickItems.FLIGHT], insetX = 93.dp)
-                    QuickSwitch(st.flight)
-                }
-                RowItem(QuickItems.BLUETOOTH, onPick) {
-                    QuickLabel(QuickItems.labels[QuickItems.BLUETOOTH], insetX = 93.dp)
-                    QuickSwitch(st.bluetooth)
-                }
-                RowItem(QuickItems.WIFI, onPick) {
-                    QuickLabel(QuickItems.labels[QuickItems.WIFI], insetX = 93.dp)
-                    QuickSwitch(st.wifi)
-                }
-                RowItem(QuickItems.ALL, onPick) {
-                    QuickLabel(QuickItems.labels[QuickItems.ALL], insetX = 93.dp)
-                    Box(
-                        Modifier.fillMaxSize().padding(end = 88.dp),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        ChevronGlyph(CHEVRON_FG, 40.dp)
                     }
                 }
             }
-        }
-
-    }
-}
-
-/**
- * 分隔线：头部下那条左缩进 40、其余 68，右端统一 651（面板宽 714）。
- * 焦点行的上下两条让位给黑卡 + 渐变环。
- */
-private fun DrawScope.drawRules(index: Int) {
-    val focusTop = rowTopOf(index).toPx() - 8.dp.toPx()
-    val focusBottom = (rowTopOf(index) + ROW_H).toPx() + 8.dp.toPx()
-    for (i in 0..QuickItems.COUNT) {
-        val y = HEADER_H + ROW_H * i
-        val px = y.toPx()
-        if (px < focusTop || px > focusBottom) {
-            drawLine(
-                color = RULE,
-                start = Offset((if (i == 0) 40.dp else 68.dp).toPx(), px),
-                end = Offset(651.dp.toPx(), px),
-                strokeWidth = 1.dp.toPx()
+    ) {
+        Column(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = PANEL_TOP, end = PANEL_END)
+                .offset(x = slide)
+                .width(PANEL_W)
+                .height(panelH)
+                .shadow(
+                    elevation = 24.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = pal.shadow.copy(alpha = 0.30f),
+                    spotColor = pal.shadow.copy(alpha = 0.50f),
+                )
+                .clip(shape)
+                .drawBehind {
+                    val r = CornerRadius(PANEL_RADIUS.toPx())
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(listOf(pal.panelTop, pal.panelBottom)),
+                        cornerRadius = r
+                    )
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            0f to pal.sheen,
+                            0.36f to Color.Transparent,
+                            0.70f to Color.Transparent,
+                            1f to pal.sheenBottom,
+                        ),
+                        cornerRadius = r
+                    )
+                    drawRoundRect(
+                        color = pal.panelBorder,
+                        cornerRadius = r,
+                        style = Stroke(1.5.dp.toPx())
+                    )
+                }
+                .padding(start = 36.dp, end = 36.dp, top = 30.dp, bottom = 24.dp)
+        ) {
+            val title = when {
+                hudSubOpen -> "性能监控"
+                perfSubOpen -> "性能选项"
+                wifiSubOpen -> "Wi-Fi"
+                bleSubOpen -> "蓝牙"
+                else -> "快速设置"
+            }
+            HeaderBar(title, st, pal, c)
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                when {
+                    hudSubOpen -> HudBody(
+                        st = st,
+                        index = hudSubIndex,
+                        pal = pal,
+                        angle = angle,
+                        onPick = onHudSubPick,
+                        onHudAlpha = onHudAlpha,
+                        onHudPerf = onHudPerf,
+                        onHudItem = onHudItem,
+                        onHudLayout = onHudLayout,
+                    )
+                    perfSubOpen -> PerfBody(
+                        st = st,
+                        index = perfSubIndex,
+                        pal = pal,
+                        angle = angle,
+                        onPick = onPerfSubPick,
+                        onPerfMode = onPerfMode,
+                        onFanMode = onFanMode,
+                    )
+                    wifiSubOpen -> WifiBody(
+                        st = st,
+                        index = wifiSubIndex,
+                        pal = pal,
+                        angle = angle,
+                        onPick = onWifiSubPick,
+                        onToggle = onWifiToggle,
+                        onOpenSettings = onOpenWifiSettings,
+                        onRefresh = onWifiRefresh,
+                    )
+                    bleSubOpen -> BleBody(
+                        st = st,
+                        index = bleSubIndex,
+                        pal = pal,
+                        angle = angle,
+                        onPick = onBleSubPick,
+                        onToggle = onBleToggle,
+                        onOpenSettings = onOpenBleSettings,
+                    )
+                    else -> MainBody(
+                        st = st,
+                        index = index,
+                        pal = pal,
+                        angle = angle,
+                        onPick = onPick,
+                        onSlide = onSlide,
+                    )
+                }
+            }
+            Footer(
+                pal = pal,
+                mode = when {
+                    hudSubOpen -> 1
+                    perfSubOpen -> 2
+                    wifiSubOpen || bleSubOpen -> 3
+                    else -> 0
+                },
+                mainId = index,
             )
         }
     }
 }
 
-/** 顶部：时钟 +（飞行模式图标 / Wi-Fi）+ 电池，和主页右上角同一套排版。 */
+// ── 卡片骨架 ───────────────────────────────────────────────────────────
+
+/** 顶栏：标题 + 右侧状态（时间 / Wi-Fi 或飞行模式 / 电池 + 百分比 + 充电闪电）。 */
 @Composable
-private fun HeaderRow(st: QuickState, c: DroidHandColors) {
-    Box(Modifier.fillMaxWidth().height(HEADER_H)) {
+private fun HeaderBar(title: String, st: QuickState, pal: QsPalette, c: DroidHandColors) {
+    Row(
+        Modifier.fillMaxWidth().height(HEADER_H).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            color = pal.title,
+            fontSize = 36.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.5.sp
+        )
+        Spacer(Modifier.weight(1f))
         Row(
-            Modifier.align(Alignment.TopEnd).padding(top = 88.dp, end = 64.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 st.clock,
-                color = c.text,
-                fontSize = 30.sp,
+                color = pal.title,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 0.4.sp
             )
-            Spacer(Modifier.width(14.dp))
-            if (st.flight) AirplaneGlyph(c.text, 30.dp) else Glyph(Glyph.WIFI, c.text, 54.dp, strokeWidth = 3.2.dp)
-            Spacer(Modifier.width(14.dp))
-            BatteryGlyph(st.battery, c.text, 58.dp, strokeWidth = 3.6.dp)
-            // 这里没有百分比数字，充电闪电跟在电池右侧（与顶栏同一取色）
-            if (st.charging) {
-                Spacer(Modifier.width(6.dp))
-                ChargeBoltGlyph(chargeGreen(c.bg), 26.dp)
+            if (st.flight) {
+                AirplaneGlyph(pal.title, 34.dp)
+            } else {
+                // 与主页顶栏同口径：蓝牙 / Wi-Fi 开着才显示，关掉就隐藏，不画假状态图标。
+                if (st.bluetooth) Glyph(Glyph.BLUETOOTH, pal.title, 34.dp, strokeWidth = 3.dp)
+                if (st.wifi) Glyph(Glyph.WIFI, pal.title, 44.dp, strokeWidth = 3.2.dp)
+            }
+            BatteryGlyph(st.battery, pal.title, 50.dp, strokeWidth = 3.4.dp)
+            Text(
+                "${st.battery}%",
+                color = pal.title,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (st.charging) ChargeBoltGlyph(chargeGreen(c.bg), 24.dp)
+        }
+    }
+}
+
+/** 底部按键提示条：线 + 右对齐的「徽标 + 文案」。mode 0 一级 / 1 性能监控 / 2 性能选项 / 3 Wi-Fi·蓝牙。 */
+@Composable
+private fun Footer(pal: QsPalette, mode: Int, mainId: Int = 0) {
+    val hints = when (mode) {
+        1 -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(0, "切换"), QsHint(1, "返回"))
+        2 -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(0, "切换档位"), QsHint(1, "返回"))
+        3 -> listOf(QsHint(2, "选行"), QsHint(0, "切换/打开"), QsHint(1, "返回"))
+        else -> when (QuickItems.rows.getOrNull(mainId)?.kind) {
+            QuickRowKind.SLIDER -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(1, "返回"))
+            QuickRowKind.SWITCH -> listOf(QsHint(2, "选行"), QsHint(0, "切换"), QsHint(1, "返回"))
+            else -> listOf(QsHint(2, "选行"), QsHint(0, "打开"), QsHint(1, "返回"))
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(pal.footerLine))
+        Row(
+            Modifier.fillMaxWidth().height(FOOTER_H - 1.dp).padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            hints.forEach { h ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    KeyBadge(h.badge, pal)
+                    Text(h.label, color = pal.sub, fontSize = 22.sp, fontWeight = FontWeight.Normal)
+                }
             }
         }
     }
 }
 
-/** 一行可聚焦内容。触摸点按 = App 把焦点移过去并激活（滑条行只移焦点）。 */
+private data class QsHint(val badge: Int, val label: String)
+
+/** badge: 0 = A, 1 = B, 2 = ▲▼, 3 = ◀▶ */
 @Composable
-private fun RowItem(item: Int, onPick: (Int) -> Unit, content: @Composable BoxScope.() -> Unit) {
+private fun KeyBadge(badge: Int, pal: QsPalette) {
+    val shape = RoundedCornerShape(9.dp)
     Box(
         Modifier
+            .height(32.dp)
+            .widthIn(min = 36.dp)
+            .clip(shape)
+            .background(pal.keyBg)
+            .border(1.5.dp, pal.keyBorder, shape)
+            .padding(horizontal = if (badge == 2 || badge == 3) 8.dp else 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        when (badge) {
+            2 -> Canvas(Modifier.size(26.dp, 20.dp)) {
+                val w = size.width
+                val h = size.height
+                drawPath(Path().apply {
+                    moveTo(w * 0.27f, h * 0.15f); lineTo(w * 0.46f, h * 0.55f); lineTo(w * 0.08f, h * 0.55f); close()
+                }, pal.keyText)
+                drawPath(Path().apply {
+                    moveTo(w * 0.73f, h * 0.85f); lineTo(w * 0.54f, h * 0.45f); lineTo(w * 0.92f, h * 0.45f); close()
+                }, pal.keyText)
+            }
+            3 -> Canvas(Modifier.size(26.dp, 20.dp)) {
+                val w = size.width
+                val h = size.height
+                drawPath(Path().apply {
+                    moveTo(w * 0.08f, h * 0.5f); lineTo(w * 0.35f, h * 0.2f); lineTo(w * 0.35f, h * 0.8f); close()
+                }, pal.keyText)
+                drawPath(Path().apply {
+                    moveTo(w * 0.92f, h * 0.5f); lineTo(w * 0.65f, h * 0.2f); lineTo(w * 0.65f, h * 0.8f); close()
+                }, pal.keyText)
+            }
+            else -> Text(
+                if (badge == 0) "A" else "B",
+                color = pal.keyText,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+/** 一级 / 二级通用行卡片：普通行 = rowBg + 1px 细边；焦点行 = focusBg + 4px 旋转渐变环。 */
+@Composable
+private fun RowCard(
+    focused: Boolean,
+    pal: QsPalette,
+    angle: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = ROW_H,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(ROW_RADIUS)
+    Box(
+        modifier
             .fillMaxWidth()
-            .height(ROW_H)
+            .height(height)
+            .then(
+                if (focused) Modifier.shadow(
+                    10.dp,
+                    shape,
+                    clip = false,
+                    ambientColor = pal.shadow.copy(alpha = 0.22f),
+                    spotColor = pal.shadow.copy(alpha = 0.32f),
+                ) else Modifier
+            )
+            .clip(shape)
+            .drawBehind {
+                if (focused) {
+                    drawRoundRect(color = pal.focusBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                    val inset = 2.dp.toPx()
+                    drawRoundRect(
+                        brush = sweepBrush(size.width, size.height, angle),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        cornerRadius = CornerRadius((ROW_RADIUS - 2.dp).toPx()),
+                        style = Stroke(4.dp.toPx())
+                    )
+                } else {
+                    drawRoundRect(color = pal.rowBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                    drawRoundRect(
+                        color = pal.rowBorder,
+                        cornerRadius = CornerRadius(ROW_RADIUS.toPx()),
+                        style = Stroke(1.dp.toPx())
+                    )
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onPick(item) },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 24.dp),
         contentAlignment = Alignment.CenterStart,
         content = content
     )
 }
 
+/** 一级面板：8 行（亮度 / 音量 / 飞行 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 全部设置）。 */
 @Composable
-private fun QuickLabel(text: String, insetX: Dp) {
-    Box(Modifier.fillMaxSize().padding(start = insetX), contentAlignment = Alignment.CenterStart) {
-        Text(text, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Normal)
-    }
-}
-
-/** 开关：74×40 轨道 + 白色圆钮；开态蓝轨、关态灰轨。 */
-@Composable
-private fun QuickSwitch(on: Boolean) {
-    val p by animateFloatAsState(if (on) 1f else 0f, tween(140), label = "qsSwitch")
-    Box(Modifier.fillMaxSize().padding(end = 86.dp), contentAlignment = Alignment.CenterEnd) {
-        Box(
-            Modifier.size(74.dp, 40.dp).drawBehind {
-                drawRoundRect(
-                    color = lerp(TRACK_OFF, ACCENT, p),
-                    cornerRadius = CornerRadius(size.height / 2f)
-                )
-                val knob = size.height - 6.dp.toPx()
-                val x = 3.dp.toPx() + knob / 2f + (size.width - knob - 6.dp.toPx()) * p
-                drawCircle(Color.White, knob / 2f, Offset(x, size.height / 2f))
+private fun MainBody(
+    st: QuickState,
+    index: Int,
+    pal: QsPalette,
+    angle: Float,
+    onPick: (Int) -> Unit,
+    onSlide: (Int, Int) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ROW_GAP)
+    ) {
+        QuickItems.rows.forEach { row ->
+            val focused = index == row.id
+            val value = when (row.id) {
+                QuickItems.BRIGHT -> st.brightness
+                QuickItems.VOLUME -> st.volume
+                else -> 0
             }
-        )
-    }
-}
-
-/**
- * 亮度 / 音量滑条：52dp 图标 + 483dp 轨道（x 144–627），蓝色填充到白色圆钮。
- * 轨道上支持触摸点按/拖动（之前只有手柄左右键，触摸用户会觉得「拖不动」）。
- */
-@Composable
-private fun SliderRow(value: Int, isVolume: Boolean, onSlide: (Int) -> Unit) {
-    Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier.align(Alignment.CenterStart).padding(start = 62.dp).size(52.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (isVolume) SpeakerGlyph(Color.White, 52.dp) else SunGlyph(Color.White, 52.dp)
-        }
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 144.dp, end = 87.dp)
-                .fillMaxWidth()
-                .height(44.dp)
-                .pointerInput(isVolume) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        fun pct(x: Float): Int =
-                            ((x / size.width) * 100f).toInt().coerceIn(0, 100)
-                        onSlide(pct(down.position.x))
-                        down.consume()
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!ch.pressed) break
-                            onSlide(pct(ch.position.x))
-                            ch.consume()
+            val switchOn = row.id == QuickItems.FLIGHT && st.flight
+            val subHint = when (row.id) {
+                QuickItems.PERF -> {
+                    val p = QuickPerf.perfLabels.getOrElse(st.perfMode.coerceIn(0, 2)) { "--" }
+                    val f = QuickPerf.fanLabels.getOrElse(st.fanMode.coerceIn(0, 4)) { "--" }
+                    "$p · $f"
+                }
+                QuickItems.HUD -> if (st.perfHud) "已开启" else "关闭"
+                QuickItems.WIFI -> wifiStatusText(st.wifi, st.wifiDetail)
+                QuickItems.BLUETOOTH -> bleStatusText(st.bluetooth, st.bleDetail)
+                else -> null
+            }
+            val iconDim = when (row.id) {
+                QuickItems.FLIGHT -> !st.flight
+                QuickItems.BLUETOOTH -> !st.bluetooth
+                QuickItems.WIFI -> !st.wifi
+                else -> false
+            }
+            RowCard(focused, pal, angle, onClick = { onPick(row.id) }) {
+                Row(
+                    Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    RowIcon(row.id, pal, dim = iconDim)
+                    Text(
+                        row.title,
+                        color = pal.text,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1
+                    )
+                    when (row.kind) {
+                        QuickRowKind.SLIDER -> {
+                            SliderControl(
+                                value = value,
+                                pal = pal,
+                                modifier = Modifier.weight(1f).height(64.dp)
+                            ) { onSlide(row.id, it) }
+                            Text(
+                                "$value%",
+                                color = pal.accent,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.width(62.dp)
+                            )
+                        }
+                        QuickRowKind.SWITCH -> {
+                            Spacer(Modifier.weight(1f))
+                            QuickSwitch(switchOn, pal)
+                        }
+                        QuickRowKind.SUBPAGE, QuickRowKind.ACTION -> {
+                            if (subHint != null) {
+                                Text(
+                                    subHint,
+                                    color = pal.sub,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                            ChevronGlyph(pal.sub, 26.dp)
                         }
                     }
                 }
-                .drawBehind {
-                    val cy = size.height / 2f
-                    val th = 10.dp.toPx()
-                    drawRoundRect(
-                        color = TRACK_OFF,
-                        topLeft = Offset(0f, cy - th / 2f),
-                        size = Size(size.width, th),
-                        cornerRadius = CornerRadius(th / 2f)
-                    )
-                    val knob = 44.dp.toPx()
-                    val kx = knob / 2f + (size.width - knob) * (value.coerceIn(0, 100) / 100f)
-                    drawRoundRect(
-                        color = ACCENT,
-                        topLeft = Offset(0f, cy - th / 2f),
-                        size = Size(kx, th),
-                        cornerRadius = CornerRadius(th / 2f)
-                    )
-                    drawCircle(Color.White, knob / 2f, Offset(kx, cy))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowIcon(id: Int, pal: QsPalette, dim: Boolean = false) {
+    val tint = if (dim) pal.icon.copy(alpha = 0.45f) else pal.icon
+    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        when (id) {
+            QuickItems.BRIGHT -> SunGlyph(tint, 36.dp)
+            QuickItems.VOLUME -> SpeakerGlyph(tint, 34.dp)
+            QuickItems.FLIGHT -> AirplaneGlyph(tint, 34.dp)
+            QuickItems.BLUETOOTH -> Glyph(Glyph.BLUETOOTH, tint, 36.dp, strokeWidth = 3.dp)
+            QuickItems.WIFI -> Glyph(Glyph.WIFI, tint, 40.dp, strokeWidth = 3.2.dp)
+            QuickItems.PERF -> GaugeGlyph(tint, 36.dp)
+            QuickItems.HUD -> MonitorGlyph(tint, 36.dp)
+            else -> GridGlyph(tint, 34.dp)
+        }
+    }
+}
+
+/** 一级 / 二级共用的连接状态文案：已连接 · SSID / 已开启 · 未连接 / 关闭。 */
+private fun wifiStatusText(enabled: Boolean, d: WifiDetail): String =
+    if (!enabled) "关闭"
+    else if (d.connected && !d.ssid.isNullOrBlank()) "已连接 · ${d.ssid}"
+    else "已开启 · 未连接"
+
+private fun bleStatusText(enabled: Boolean, d: BleDetail): String =
+    if (!enabled) "关闭"
+    else d.connected.firstOrNull()?.name?.takeIf { it.isNotBlank() }?.let { "已连接 · $it" }
+        ?: "已开启 · 未连接设备"
+
+private fun signalLabel(rssi: Int): String = when {
+    rssi >= -55 -> "强"
+    rssi >= -70 -> "中"
+    else -> "弱"
+}
+
+private fun bandLabel(mhz: Int): String = when {
+    mhz >= 5900 -> "6 GHz"
+    mhz >= 4900 -> "5 GHz"
+    mhz > 0 -> "2.4 GHz"
+    else -> "--"
+}
+
+// ── 二级页：性能监控 ───────────────────────────────────────────────────
+
+private fun previewLines(mask: Int): List<String> {
+    val parts = ArrayList<String>()
+    for (i in HudConfig.displayOrder) {
+        if (HudConfig.hasItem(mask, i)) {
+            if (i == 7) {
+                parts.add("${HudConfig.TIME_LABEL_DISCHARGE} ${QuickHud.sampleValues[i]}")
+            } else {
+                val t = QuickHud.sampleTemps[i]
+                val v = if (t.isEmpty()) QuickHud.sampleValues[i] else "${QuickHud.sampleValues[i]} $t"
+                parts.add("${HudConfig.itemLabels[i]} $v")
+            }
+        }
+    }
+    if (parts.isEmpty()) return listOf("")
+    if (parts.size <= 4) return listOf(parts.joinToString(" | "))
+    val half = (parts.size + 1) / 2
+    return listOf(
+        parts.take(half).joinToString(" | "),
+        parts.drop(half).joinToString(" | "),
+    )
+}
+
+@Composable
+private fun HudBody(
+    st: QuickState,
+    index: Int,
+    pal: QsPalette,
+    angle: Float,
+    onPick: (Int) -> Unit,
+    onHudAlpha: (Int) -> Unit,
+    onHudPerf: (Boolean) -> Unit,
+    onHudItem: (Int, Boolean) -> Unit,
+    onHudLayout: (Int) -> Unit,
+) {
+    val alpha = HudConfig.clampAlpha(st.hudAlpha)
+    val mask = HudConfig.effectiveMask(st.hudItems)
+    val layout = HudConfig.clampLayout(st.hudLayout)
+    Column(Modifier.fillMaxWidth()) {
+        // 性能监控总开关
+        RowCard(
+            focused = index == QuickHud.PERF_ROW,
+            pal = pal,
+            angle = angle,
+            onClick = {
+                onPick(QuickHud.PERF_ROW)
+                onHudPerf(!st.perfHud)
+            }
+        ) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    MonitorGlyph(pal.icon, 36.dp)
                 }
+                Text("性能监控", color = pal.text, fontSize = 30.sp, fontWeight = FontWeight.Normal)
+                Spacer(Modifier.weight(1f))
+                QuickSwitch(st.perfHud, pal)
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // 背景透明度卡片
+        AlphaCard(
+            focused = index == QuickHud.ALPHA_ROW,
+            pal = pal,
+            angle = angle,
+            alpha = alpha,
+            onFocus = { onPick(QuickHud.ALPHA_ROW) },
+            onAlpha = onHudAlpha,
+        )
+
+        Spacer(Modifier.height(18.dp))
+        SectionHeader("显示栏位", "至少保留 1 项 · 取消后立即重排", pal)
+        Spacer(Modifier.height(10.dp))
+
+        // 显示栏位：4 列 × 2 行
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val cols = 4
+            val rows = (HudConfig.ITEM_COUNT + cols - 1) / cols
+            for (r in 0 until rows) {
+                Row(
+                    Modifier.fillMaxWidth().height(60.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    for (col in 0 until cols) {
+                        val pos = r * cols + col
+                        val id = if (pos < HudConfig.displayOrder.size) HudConfig.displayOrder[pos] else -1
+                        if (id >= 0) {
+                            val rowIdx = QuickHud.ITEM_BASE + pos
+                            val on = HudConfig.hasItem(mask, id)
+                            HudChip(
+                                label = HudConfig.itemLabels[id],
+                                on = on,
+                                focused = index == rowIdx,
+                                pal = pal,
+                                angle = angle,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                onClick = {
+                                    onPick(rowIdx)
+                                    onHudItem(id, !on)
+                                }
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SectionHeader("栏位布局", null, pal)
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            Modifier.fillMaxWidth().height(76.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            for (i in 0 until 3) {
+                val selected = layout == i
+                OptCard(
+                    selected = selected,
+                    focused = index == QuickHud.LAYOUT_ROW && selected,
+                    pal = pal,
+                    angle = angle,
+                    label = QuickHud.layoutLabels[i],
+                    hint = QuickHud.layoutHints[i],
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onClick = {
+                        onPick(QuickHud.LAYOUT_ROW)
+                        onHudLayout(i)
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SectionHeader("HUD 预览", null, pal)
+        Spacer(Modifier.height(10.dp))
+
+        val previewLines = previewLines(mask)
+        val twoLine = previewLines.size > 1
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(if (twoLine) 96.dp else 66.dp)
+                .clip(RoundedCornerShape(if (twoLine) 28.dp else 33.dp))
+                .background(pal.previewBackdrop),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(Color(12 / 255f, 14 / 255f, 18 / 255f, alpha = alpha / 100f))
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            ) {
+                previewLines.forEach { line ->
+                    Text(
+                        line,
+                        color = Color(0xFFF2F4F7),
+                        fontSize = if (twoLine) 17.sp else 20.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, note: String?, pal: QsPalette) {
+    Row(
+        Modifier.fillMaxWidth().height(28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier
+                .width(5.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(2.5.dp))
+                .background(pal.accent)
+        )
+        Text(title, color = pal.text, fontSize = 27.sp, fontWeight = FontWeight.Medium)
+        if (note != null) {
+            Spacer(Modifier.weight(1f))
+            Text(
+                note,
+                color = pal.sub,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlphaCard(
+    focused: Boolean,
+    pal: QsPalette,
+    angle: Float,
+    alpha: Int,
+    onFocus: () -> Unit,
+    onAlpha: (Int) -> Unit,
+) {
+    val shape = RoundedCornerShape(ROW_RADIUS)
+    val base = if (focused) Modifier.shadow(
+        10.dp,
+        shape,
+        clip = false,
+        ambientColor = pal.shadow.copy(alpha = 0.22f),
+        spotColor = pal.shadow.copy(alpha = 0.32f),
+    ) else Modifier
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(136.dp)
+            .then(base)
+            .clip(shape)
+            .drawBehind {
+                if (focused) {
+                    drawRoundRect(color = pal.focusBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                    val inset = 2.dp.toPx()
+                    drawRoundRect(
+                        brush = sweepBrush(size.width, size.height, angle),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        cornerRadius = CornerRadius((ROW_RADIUS - 2.dp).toPx()),
+                        style = Stroke(4.dp.toPx())
+                    )
+                } else {
+                    drawRoundRect(color = pal.rowBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                    drawRoundRect(
+                        color = pal.rowBorder,
+                        cornerRadius = CornerRadius(ROW_RADIUS.toPx()),
+                        style = Stroke(1.dp.toPx())
+                    )
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onFocus
+            )
+            .padding(horizontal = 24.dp, vertical = 14.dp)
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("背景透明度", color = pal.text, fontSize = 28.sp, fontWeight = FontWeight.Normal)
+                Spacer(Modifier.weight(1f))
+                Text("$alpha%", color = pal.accent, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+            }
+            Spacer(Modifier.weight(1f))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                StepButton("−", pal) {
+                    onFocus()
+                    onAlpha(alpha - HudConfig.ALPHA_STEP)
+                }
+                HudAlphaSlider(
+                    alpha = alpha,
+                    pal = pal,
+                    modifier = Modifier.weight(1f).height(32.dp),
+                    onStart = onFocus,
+                    onAlpha = onAlpha,
+                )
+                StepButton("+", pal) {
+                    onFocus()
+                    onAlpha(alpha + HudConfig.ALPHA_STEP)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 72.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("${HudConfig.ALPHA_MIN}%", color = pal.sub.copy(alpha = 0.85f), fontSize = 18.sp)
+                Text("${HudConfig.ALPHA_MAX}%", color = pal.sub.copy(alpha = 0.85f), fontSize = 18.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepButton(text: String, pal: QsPalette, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            .size(56.dp, 44.dp)
+            .clip(shape)
+            .background(pal.stepBg)
+            .border(1.5.dp, pal.stepBorder, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = pal.text, fontSize = 28.sp, fontWeight = FontWeight.Normal)
+    }
+}
+
+@Composable
+private fun HudAlphaSlider(
+    alpha: Int,
+    pal: QsPalette,
+    modifier: Modifier = Modifier,
+    onStart: () -> Unit = {},
+    onAlpha: (Int) -> Unit,
+) {
+    val cb by rememberUpdatedState(onAlpha)
+    val start by rememberUpdatedState(onStart)
+    val range = (HudConfig.ALPHA_MAX - HudConfig.ALPHA_MIN).toFloat()
+    Box(
+        modifier
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    fun emit(x: Float) {
+                        val p = (x / size.width).coerceIn(0f, 1f)
+                        cb(HudConfig.ALPHA_MIN + Math.round(p * range))
+                    }
+                    start()
+                    emit(down.position.x)
+                    down.consume()
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        emit(ch.position.x)
+                        ch.consume()
+                    }
+                }
+            }
+            .drawBehind {
+                val cy = size.height / 2f
+                val th = 8.dp.toPx()
+                drawRoundRect(
+                    color = pal.track,
+                    topLeft = Offset(0f, cy - th / 2f),
+                    size = Size(size.width, th),
+                    cornerRadius = CornerRadius(th / 2f)
+                )
+                val knob = 28.dp.toPx()
+                val frac = ((alpha - HudConfig.ALPHA_MIN).toFloat() / range).coerceIn(0f, 1f)
+                val kx = knob / 2f + (size.width - knob) * frac
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(pal.fillStart, pal.fillEnd),
+                        startX = 0f,
+                        endX = size.width
+                    ),
+                    topLeft = Offset(0f, cy - th / 2f),
+                    size = Size(kx, th),
+                    cornerRadius = CornerRadius(th / 2f)
+                )
+                drawCircle(pal.shadow.copy(alpha = 0.22f), knob / 2f + 1.5.dp.toPx(), Offset(kx, cy + 2.dp.toPx()))
+                drawCircle(Color.White, knob / 2f, Offset(kx, cy))
+            }
+    )
+}
+
+/** 栏位 chip：选中 = 蓝底蓝边 + 勾；未选 = 淡底灰边；焦点再加 3px 渐变环。 */
+@Composable
+private fun HudChip(
+    label: String,
+    on: Boolean,
+    focused: Boolean,
+    pal: QsPalette,
+    angle: Float,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .drawBehind {
+                drawRoundRect(
+                    color = if (on) pal.chipOnBg else pal.chipOffBg,
+                    cornerRadius = CornerRadius(16.dp.toPx())
+                )
+                if (focused) {
+                    val inset = 1.5.dp.toPx()
+                    drawRoundRect(
+                        brush = sweepBrush(size.width, size.height, angle),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        cornerRadius = CornerRadius(14.5.dp.toPx()),
+                        style = Stroke(3.dp.toPx())
+                    )
+                } else {
+                    drawRoundRect(
+                        color = if (on) pal.chipOnBorder else pal.chipOffBorder,
+                        cornerRadius = CornerRadius(16.dp.toPx()),
+                        style = Stroke(1.5.dp.toPx())
+                    )
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CheckBoxIcon(on, pal)
+            Text(
+                label,
+                color = if (on) pal.text else pal.chipOffText,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Normal,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun CheckBoxIcon(on: Boolean, pal: QsPalette) {
+    Canvas(Modifier.size(24.dp)) {
+        val s = size.minDimension
+        val r = CornerRadius(s * 0.29f)
+        if (on) {
+            drawRoundRect(color = pal.accent, cornerRadius = r)
+            drawPath(
+                Path().apply {
+                    moveTo(size.width * 0.22f, size.height * 0.52f)
+                    lineTo(size.width * 0.42f, size.height * 0.72f)
+                    lineTo(size.width * 0.80f, size.height * 0.28f)
+                },
+                pal.checkOn,
+                style = Stroke(s * 0.13f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        } else {
+            drawRoundRect(color = pal.radioOff, cornerRadius = r, style = Stroke(s * 0.09f))
+        }
+    }
+}
+
+// ── 二级页：Wi-Fi ─────────────────────────────────────────────────────
+
+@Composable
+private fun WifiBody(
+    st: QuickState,
+    index: Int,
+    pal: QsPalette,
+    angle: Float,
+    onPick: (Int) -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val d = st.wifiDetail
+    val enabled = st.wifi
+    val status = wifiStatusText(enabled, d)
+    Column(Modifier.fillMaxWidth()) {
+        RowCard(
+            focused = index == QuickWifi.SWITCH_ROW,
+            pal = pal,
+            angle = angle,
+            onClick = {
+                onPick(QuickWifi.SWITCH_ROW)
+                onToggle(!enabled)
+            }
+        ) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Glyph(
+                        Glyph.WIFI,
+                        if (enabled) pal.icon else pal.icon.copy(alpha = 0.45f),
+                        40.dp,
+                        strokeWidth = 3.2.dp
+                    )
+                }
+                Text("Wi-Fi", color = pal.text, fontSize = 30.sp, fontWeight = FontWeight.Normal)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    status,
+                    color = pal.sub,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 290.dp)
+                )
+                QuickSwitch(enabled, pal)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        WifiInfoCard(enabled, d, pal, onRefresh)
+        Spacer(Modifier.height(12.dp))
+        val savedNote = when {
+            d.saved.isEmpty() -> "0 个 · 只读"
+            d.saved.size > WIFI_LIST_MAX -> "${d.saved.size} 个 · 最多显示 $WIFI_LIST_MAX 个"
+            else -> "${d.saved.size} 个 · 只读"
+        }
+        SectionHeader("已保存网络", savedNote, pal)
+        Spacer(Modifier.height(6.dp))
+        if (d.saved.isEmpty()) {
+            val shape = RoundedCornerShape(16.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clip(shape)
+                    .background(pal.rowBg)
+                    .border(1.dp, pal.rowBorder, shape)
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    if (enabled) "没有已保存网络" else "Wi-Fi 已关闭",
+                    color = pal.chipOffText,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Normal
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                d.saved.take(WIFI_LIST_MAX).forEach { net ->
+                    val current = d.connected && net.ssid == d.ssid
+                    SavedNetworkRow(net.ssid, net.security, current, pal, onOpenSettings)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        RowCard(
+            focused = index == QuickWifi.OPEN_ROW,
+            pal = pal,
+            angle = angle,
+            onClick = {
+                onPick(QuickWifi.OPEN_ROW)
+                onOpenSettings()
+            }
+        ) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    GridGlyph(pal.icon, 34.dp)
+                }
+                Text(
+                    "打开系统 Wi-Fi 设置",
+                    color = pal.text,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1
+                )
+                Spacer(Modifier.weight(1f))
+                ChevronGlyph(pal.sub, 26.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WifiInfoCard(enabled: Boolean, d: WifiDetail, pal: QsPalette, onRefresh: () -> Unit) {
+    val shape = RoundedCornerShape(ROW_RADIUS)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(268.dp)
+            .clip(shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onRefresh
+            )
+            .drawBehind {
+                drawRoundRect(color = pal.rowBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                drawRoundRect(
+                    color = pal.rowBorder,
+                    cornerRadius = CornerRadius(ROW_RADIUS.toPx()),
+                    style = Stroke(1.dp.toPx())
+                )
+            }
+            .padding(horizontal = 24.dp, vertical = 10.dp)
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("当前连接", color = pal.text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (enabled) "点按刷新 · 每 2 秒自动" else "",
+                    color = pal.sub,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Normal
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.footerLine))
+            Spacer(Modifier.height(6.dp))
+            when {
+                !enabled -> InfoPlaceholder("Wi-Fi 已关闭", pal)
+                d.connected && !d.ssid.isNullOrBlank() -> {
+                    val rssiTxt = d.rssi?.let { "$it dBm · ${signalLabel(it)}" } ?: "--"
+                    val freqTxt = d.freqMhz?.let { bandLabel(it) } ?: "--"
+                    val speedTxt = d.linkSpeed?.let { "$it Mbps" } ?: "--"
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            KvCell("网络 (SSID)", d.ssid, pal, Modifier.weight(1f))
+                            KvCell("IP 地址", d.ip ?: "--", pal, Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            KvCell("信号", rssiTxt, pal, Modifier.weight(1f))
+                            KvCell("频段", freqTxt, pal, Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            KvCell("速率", speedTxt, pal, Modifier.weight(1f))
+                            KvCell("安全", d.security ?: "--", pal, Modifier.weight(1f))
+                        }
+                    }
+                }
+                else -> InfoPlaceholder(d.error ?: "未连接 Wi-Fi", pal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun KvCell(label: String, value: String, pal: QsPalette, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(label, color = pal.sub, fontSize = 18.sp, fontWeight = FontWeight.Normal, maxLines = 1)
+        Text(
+            value,
+            color = pal.text,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 1.dp)
         )
     }
 }
 
 @Composable
-private fun SunGlyph(tint: Color, size: Dp) {
-    Box(
-        Modifier.size(size).drawBehind {
-            val cx = this.size.width / 2f
-            val cy = this.size.height / 2f
-            val stroke = this.size.minDimension * 0.075f
-            val r = this.size.minDimension * 0.19f
-            drawCircle(tint, r, Offset(cx, cy), style = Stroke(stroke))
-            val inner = r + this.size.minDimension * 0.12f
-            val outer = this.size.minDimension * 0.44f
-            for (i in 0 until 8) {
-                val a = Math.toRadians(i * 45.0)
-                val dx = Math.cos(a).toFloat()
-                val dy = Math.sin(a).toFloat()
-                drawLine(
-                    color = tint,
-                    start = Offset(cx + dx * inner, cy + dy * inner),
-                    end = Offset(cx + dx * outer, cy + dy * outer),
-                    strokeWidth = stroke
+private fun InfoPlaceholder(text: String, pal: QsPalette) {
+    Box(Modifier.fillMaxWidth().height(196.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            color = pal.sub,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Normal,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun SavedNetworkRow(
+    ssid: String,
+    security: String,
+    current: Boolean,
+    pal: QsPalette,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .drawBehind {
+                drawRoundRect(
+                    color = if (current) pal.chipOnBg else pal.rowBg,
+                    cornerRadius = CornerRadius(16.dp.toPx())
+                )
+                drawRoundRect(
+                    color = if (current) pal.chipOnBorder else pal.rowBorder,
+                    cornerRadius = CornerRadius(16.dp.toPx()),
+                    style = Stroke(if (current) 1.5.dp.toPx() else 1.dp.toPx())
                 )
             }
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            ssid,
+            color = pal.text,
+            fontSize = 24.sp,
+            fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (security.isNotBlank()) {
+            Text(security, color = pal.sub, fontSize = 19.sp, fontWeight = FontWeight.Normal, maxLines = 1)
         }
-    )
+        if (current) StatusBadge("已连接", pal)
+    }
 }
 
 @Composable
-private fun SpeakerGlyph(tint: Color, size: Dp) {
+private fun StatusBadge(text: String, pal: QsPalette) {
+    val shape = RoundedCornerShape(16.dp)
     Box(
-        Modifier.size(size).drawBehind {
-            val w = this.size.width
-            val h = this.size.height
-            val path = Path().apply {
-                moveTo(w * 0.08f, h * 0.36f)
-                lineTo(w * 0.26f, h * 0.36f)
-                lineTo(w * 0.48f, h * 0.14f)
-                lineTo(w * 0.48f, h * 0.86f)
-                lineTo(w * 0.26f, h * 0.64f)
-                lineTo(w * 0.08f, h * 0.64f)
-                close()
+        Modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(pal.chipOnBg)
+            .border(1.5.dp, pal.accent, shape)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = pal.accent,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+// ── 二级页：蓝牙 ───────────────────────────────────────────────────────
+
+@Composable
+private fun BleBody(
+    st: QuickState,
+    index: Int,
+    pal: QsPalette,
+    angle: Float,
+    onPick: (Int) -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val d = st.bleDetail
+    val enabled = st.bluetooth
+    val status = bleStatusText(enabled, d)
+    Column(Modifier.fillMaxWidth()) {
+        RowCard(
+            focused = index == QuickBle.SWITCH_ROW,
+            pal = pal,
+            angle = angle,
+            onClick = {
+                onPick(QuickBle.SWITCH_ROW)
+                onToggle(!enabled)
             }
-            drawPath(path, tint)
-            val sx = w * 0.56f
-            for (k in 1..2) {
-                val rr = w * (0.10f + 0.12f * k)
-                drawArc(
-                    color = tint,
-                    startAngle = -55f,
-                    sweepAngle = 110f,
-                    useCenter = false,
-                    topLeft = Offset(sx - rr, h / 2f - rr),
-                    size = Size(rr * 2f, rr * 2f),
-                    style = Stroke(w * 0.06f)
+        ) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Glyph(
+                        Glyph.BLUETOOTH,
+                        if (enabled) pal.icon else pal.icon.copy(alpha = 0.45f),
+                        36.dp,
+                        strokeWidth = 3.dp
+                    )
+                }
+                Text("蓝牙", color = pal.text, fontSize = 30.sp, fontWeight = FontWeight.Normal)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    status,
+                    color = pal.sub,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 260.dp)
+                )
+                QuickSwitch(enabled, pal)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        val bondedNote = if (d.bonded.size > WIFI_LIST_MAX) "${d.bonded.size} 个 · 最多显示 $WIFI_LIST_MAX 个" else "${d.bonded.size} 个"
+        SectionHeader("已配对设备", bondedNote, pal)
+        Spacer(Modifier.height(10.dp))
+        when {
+            !d.permissionOk -> BleEmptyState(
+                pal,
+                "需要蓝牙权限",
+                "在系统设置 → 应用 → DroidHand 授予「附近的设备」权限，或点下方打开应用权限设置"
+            )
+            !enabled -> BleEmptyState(
+                pal,
+                "蓝牙已关闭",
+                "打开蓝牙后显示已配对设备"
+            )
+            d.bonded.isEmpty() -> BleEmptyState(
+                pal,
+                "还没有配对设备",
+                "在系统蓝牙设置里配对后会显示在这里（名称 · 类型 · 连接状态）"
+            )
+            else -> {
+                val connectedAddrs = d.connected.map { it.address }.toSet()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    d.bonded.take(WIFI_LIST_MAX).forEach { dev ->
+                        val isConn = dev.address.isNotEmpty() && dev.address in connectedAddrs
+                        BondedDeviceRow(dev.name, dev.kind, isConn, pal)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        // 本机名称（只读信息行）
+        val shape = RoundedCornerShape(ROW_RADIUS)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(ROW_H)
+                .clip(shape)
+                .drawBehind {
+                    drawRoundRect(color = pal.rowBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                    drawRoundRect(
+                        color = pal.rowBorder,
+                        cornerRadius = CornerRadius(ROW_RADIUS.toPx()),
+                        style = Stroke(1.dp.toPx())
+                    )
+                }
+                .padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Glyph(Glyph.BLUETOOTH, pal.icon, 36.dp, strokeWidth = 3.dp)
+            }
+            Text("本机名称", color = pal.text, fontSize = 30.sp, fontWeight = FontWeight.Normal)
+            Spacer(Modifier.weight(1f))
+            Text(
+                d.deviceName ?: "—",
+                color = pal.sub,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 260.dp)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        RowCard(
+            focused = index == QuickBle.OPEN_ROW,
+            pal = pal,
+            angle = angle,
+            onClick = {
+                onPick(QuickBle.OPEN_ROW)
+                onOpenSettings()
+            }
+        ) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    GridGlyph(pal.icon, 34.dp)
+                }
+                Text(
+                    if (d.permissionOk) "打开系统蓝牙设置" else "打开应用权限设置",
+                    color = pal.text,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1
+                )
+                Spacer(Modifier.weight(1f))
+                ChevronGlyph(pal.sub, 26.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BleEmptyState(pal: QsPalette, title: String, subtitle: String) {
+    val shape = RoundedCornerShape(ROW_RADIUS)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(216.dp)
+            .clip(shape)
+            .drawBehind {
+                drawRoundRect(color = pal.rowBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                drawRoundRect(
+                    color = pal.rowBorder,
+                    cornerRadius = CornerRadius(ROW_RADIUS.toPx()),
+                    style = Stroke(1.dp.toPx())
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 56.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(36.dp))
+                    .background(pal.rowBg)
+                    .border(1.5.dp, pal.rowBorder, RoundedCornerShape(36.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Glyph(Glyph.BLUETOOTH, pal.icon.copy(alpha = 0.6f), 36.dp, strokeWidth = 3.dp)
+            }
+            Text(title, color = pal.text, fontSize = 27.sp, fontWeight = FontWeight.Medium)
+            Text(
+                subtitle,
+                color = pal.sub,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Normal,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun BondedDeviceRow(name: String, kind: String, connected: Boolean, pal: QsPalette) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(shape)
+            .drawBehind {
+                drawRoundRect(
+                    color = if (connected) pal.chipOnBg else pal.rowBg,
+                    cornerRadius = CornerRadius(16.dp.toPx())
+                )
+                drawRoundRect(
+                    color = if (connected) pal.chipOnBorder else pal.rowBorder,
+                    cornerRadius = CornerRadius(16.dp.toPx()),
+                    style = Stroke(if (connected) 1.5.dp.toPx() else 1.dp.toPx())
                 )
             }
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            name,
+            color = pal.text,
+            fontSize = 24.sp,
+            fontWeight = if (connected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (kind.isNotBlank()) {
+            Text(kind, color = pal.sub, fontSize = 19.sp, fontWeight = FontWeight.Normal, maxLines = 1)
         }
-    )
+        if (connected) StatusBadge("已连接", pal)
+    }
 }
 
+// ── 二级页：性能选项 ───────────────────────────────────────────────────
+
 @Composable
-private fun AirplaneGlyph(tint: Color, size: Dp) {
-    Box(
-        Modifier.size(size).drawBehind {
-            val w = this.size.width
-            val h = this.size.height
-            val path = Path().apply {
-                moveTo(w * 0.46f, h * 0.03f)
-                lineTo(w * 0.58f, h * 0.03f)
-                lineTo(w * 0.68f, h * 0.42f)
-                lineTo(w * 0.96f, h * 0.60f)
-                lineTo(w * 0.96f, h * 0.70f)
-                lineTo(w * 0.58f, h * 0.58f)
-                lineTo(w * 0.54f, h * 0.84f)
-                lineTo(w * 0.66f, h * 0.96f)
-                lineTo(w * 0.62f, h * 0.97f)
-                lineTo(w * 0.46f, h * 0.89f)
-                lineTo(w * 0.30f, h * 0.97f)
-                lineTo(w * 0.26f, h * 0.96f)
-                lineTo(w * 0.38f, h * 0.84f)
-                lineTo(w * 0.34f, h * 0.58f)
-                lineTo(w * 0.02f, h * 0.70f)
-                lineTo(w * 0.02f, h * 0.60f)
-                lineTo(w * 0.28f, h * 0.42f)
-                close()
+private fun PerfBody(
+    st: QuickState,
+    index: Int,
+    pal: QsPalette,
+    angle: Float,
+    onPick: (Int) -> Unit,
+    onPerfMode: (Int) -> Unit,
+    onFanMode: (Int) -> Unit,
+) {
+    val perfNow = st.perfMode.coerceIn(0, 2)
+    val fanNow = st.fanMode.coerceIn(0, 4)
+    Column(Modifier.fillMaxWidth()) {
+        SectionHeader(
+            "性能模式",
+            "当前：${QuickPerf.perfLabels.getOrElse(perfNow) { "--" }}",
+            pal
+        )
+        Spacer(Modifier.height(10.dp))
+        OptGroup(focused = index == QuickPerf.PERF_ROW, pal = pal, angle = angle) {
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (i in QuickPerf.perfLabels.indices) {
+                    val selected = perfNow == i
+                    OptCard(
+                        selected = selected,
+                        focused = false,
+                        pal = pal,
+                        angle = angle,
+                        label = QuickPerf.perfLabels[i],
+                        hint = QuickPerf.perfHints.getOrNull(i),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = {
+                            onPick(QuickPerf.PERF_ROW)
+                            onPerfMode(i)
+                        }
+                    )
+                }
             }
-            drawPath(path, tint)
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SectionHeader(
+            "风扇模式",
+            "当前：${QuickPerf.fanLabels.getOrElse(fanNow) { "--" }}",
+            pal
+        )
+        Spacer(Modifier.height(10.dp))
+        OptGroup(focused = index == QuickPerf.FAN_ROW, pal = pal, angle = angle, paddingH = 8.dp) {
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (i in QuickPerf.fanLabels.indices) {
+                    val selected = fanNow == i
+                    OptCard(
+                        selected = selected,
+                        focused = false,
+                        pal = pal,
+                        angle = angle,
+                        label = QuickPerf.fanLabels[i],
+                        hint = null,
+                        compact = true,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = {
+                            onPick(QuickPerf.FAN_ROW)
+                            onFanMode(i)
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(pal.noteBg)
+                .border(1.dp, pal.noteBorder, RoundedCornerShape(16.dp))
+                .padding(horizontal = 22.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("性能模式", color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "正常 / 性能 / 高性能（performance_mode 0/1/2）",
+                    color = pal.sub,
+                    fontSize = 20.sp,
+                    lineHeight = 29.sp
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("风扇模式", color = pal.text, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    "关闭 / 安静 / 智能 / 运动 / 自定义（fan_mode 0–4）",
+                    color = pal.sub,
+                    fontSize = 20.sp,
+                    lineHeight = 29.sp
+                )
+            }
+            Text(
+                "写入后回读系统真实值；没有 root 权限时无法切换。",
+                color = pal.sub,
+                fontSize = 20.sp,
+                lineHeight = 29.sp
+            )
+        }
+    }
+}
+
+/** 一组选项卡片：普通 = 细边容器；焦点 = 4px 旋转渐变环容器（与一级行焦点同款）。 */
+@Composable
+private fun OptGroup(
+    focused: Boolean,
+    pal: QsPalette,
+    angle: Float,
+    paddingH: Dp = 8.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(ROW_RADIUS)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(112.dp)
+            .then(
+                if (focused) Modifier.shadow(
+                    10.dp,
+                    shape,
+                    clip = false,
+                    ambientColor = pal.shadow.copy(alpha = 0.22f),
+                    spotColor = pal.shadow.copy(alpha = 0.32f),
+                ) else Modifier
+            )
+            .clip(shape)
+            .drawBehind {
+                if (focused) {
+                    drawRoundRect(color = pal.focusBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                    val inset = 2.dp.toPx()
+                    drawRoundRect(
+                        brush = sweepBrush(size.width, size.height, angle),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        cornerRadius = CornerRadius((ROW_RADIUS - 2.dp).toPx()),
+                        style = Stroke(4.dp.toPx())
+                    )
+                } else {
+                    drawRoundRect(color = pal.rowBg, cornerRadius = CornerRadius(ROW_RADIUS.toPx()))
+                    drawRoundRect(
+                        color = pal.rowBorder,
+                        cornerRadius = CornerRadius(ROW_RADIUS.toPx()),
+                        style = Stroke(1.dp.toPx())
+                    )
+                }
+            }
+            .padding(horizontal = paddingH, vertical = 6.dp),
+        contentAlignment = Alignment.CenterStart,
+        content = content
+    )
+}
+
+/** 选项卡片：选中 = 蓝底蓝边 + 实心单选点；未选 = 淡底细边。focused 时画渐变焦点环。 */
+@Composable
+private fun OptCard(
+    selected: Boolean,
+    focused: Boolean,
+    pal: QsPalette,
+    angle: Float,
+    label: String,
+    hint: String?,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .drawBehind {
+                drawRoundRect(
+                    color = if (selected) pal.optOnBg else pal.optOffBg,
+                    cornerRadius = CornerRadius(14.dp.toPx())
+                )
+                if (focused) {
+                    val inset = 1.5.dp.toPx()
+                    drawRoundRect(
+                        brush = sweepBrush(size.width, size.height, angle),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2, size.height - inset * 2),
+                        cornerRadius = CornerRadius(12.5.dp.toPx()),
+                        style = Stroke(3.dp.toPx())
+                    )
+                } else {
+                    drawRoundRect(
+                        color = if (selected) pal.optOnBorder else pal.optOffBorder,
+                        cornerRadius = CornerRadius(14.dp.toPx()),
+                        style = Stroke(if (selected) 2.dp.toPx() else 1.5.dp.toPx())
+                    )
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = if (compact) 8.dp else 12.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 9.dp)
+        ) {
+            RadioIcon(selected, pal, if (compact) 20.dp else 22.dp)
+            Column {
+                Text(
+                    label,
+                    color = pal.text,
+                    fontSize = if (compact) 22.sp else 23.sp,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1
+                )
+                if (hint != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        hint,
+                        color = pal.sub,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadioIcon(on: Boolean, pal: QsPalette, size: Dp = 24.dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.minDimension
+        drawCircle(
+            color = if (on) pal.accent else pal.radioOff,
+            radius = s * 0.42f,
+            style = Stroke(s * 0.09f)
+        )
+        if (on) drawCircle(color = pal.accent, radius = s * 0.22f)
+    }
+}
+
+// ── 控件 ──────────────────────────────────────────────────────────────
+
+/** 开关：74×41 通道 + 33dp 白色圆钮；开态主题蓝、关态灰。 */
+@Composable
+private fun QuickSwitch(on: Boolean, pal: QsPalette) {
+    val p by animateFloatAsState(if (on) 1f else 0f, tween(140), label = "qsSwitch")
+    Box(
+        Modifier.size(74.dp, 41.dp).drawBehind {
+            drawRoundRect(
+                color = lerp(pal.toggleOff, pal.toggleOn, p),
+                cornerRadius = CornerRadius(size.height / 2f)
+            )
+            val knob = 33.dp.toPx()
+            val x = 4.dp.toPx() + knob / 2f + (size.width - knob - 8.dp.toPx()) * p
+            drawCircle(
+                pal.shadow.copy(alpha = 0.18f),
+                radius = knob / 2f,
+                center = Offset(x, size.height / 2f + 1.5.dp.toPx())
+            )
+            drawCircle(Color.White, radius = knob / 2f, center = Offset(x, size.height / 2f))
         }
     )
 }
 
-/**
- * 二级窗口（Wi-Fi / 蓝牙）：左侧 884×880 的卡片，和线稿一致。
- *
- * 出现方式按用户定的交互：面板焦点停在 Wi-Fi/蓝牙行约 0.8s → 自动弹预览（[entered]=false，
- * 只展示不抢按键）；此时按 ← 进入操作态（[entered]=true），方向键在列表里选网络、A 连接、
- * B 返回面板。面板行上的 A 仍然是开关，老习惯不变。
- */
+/** 亮度 / 音量滑条：8dp 细轨 + 主题蓝渐变填充 + 28dp 白色圆钮。 */
 @Composable
-private fun ChevronGlyph(tint: Color, size: Dp) {
+private fun SliderControl(
+    value: Int,
+    pal: QsPalette,
+    modifier: Modifier = Modifier,
+    onSlide: (Int) -> Unit,
+) {
+    val slide by rememberUpdatedState(onSlide)
     Box(
-        Modifier.size(size).drawBehind {
-            val w = this.size.width
-            val h = this.size.height
-            val stroke = size.toPx() * 0.09f
+        modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                fun pct(x: Float): Int = ((x / size.width) * 100f).toInt().coerceIn(0, 100)
+                slide(pct(down.position.x))
+                down.consume()
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    slide(pct(ch.position.x))
+                    ch.consume()
+                }
+            }
+        }.drawBehind {
+            val cy = size.height / 2f
+            val th = 8.dp.toPx()
+            drawRoundRect(
+                color = pal.track,
+                topLeft = Offset(0f, cy - th / 2f),
+                size = Size(size.width, th),
+                cornerRadius = CornerRadius(th / 2f)
+            )
+            val knob = 28.dp.toPx()
+            val kx = knob / 2f + (size.width - knob) * (value.coerceIn(0, 100) / 100f)
+            if (kx > 0.5f) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(pal.fillStart, pal.fillEnd),
+                        startX = 0f,
+                        endX = size.width
+                    ),
+                    topLeft = Offset(0f, cy - th / 2f),
+                    size = Size(kx, th),
+                    cornerRadius = CornerRadius(th / 2f)
+                )
+            }
+            drawCircle(pal.shadow.copy(alpha = 0.22f), knob / 2f + 1.5.dp.toPx(), Offset(kx, cy + 2.dp.toPx()))
+            drawCircle(Color.White, knob / 2f, Offset(kx, cy))
+        }
+    )
+}
+
+// ── 图标 ──────────────────────────────────────────────────────────────
+
+@Composable
+private fun SunGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val s = this.size.minDimension
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val stroke = s * 0.075f
+        val r = s * 0.19f
+        drawCircle(tint, r, Offset(cx, cy), style = Stroke(stroke))
+        val inner = r + s * 0.12f
+        val outer = s * 0.44f
+        for (i in 0 until 8) {
+            val a = Math.toRadians(i * 45.0)
+            val dx = Math.cos(a).toFloat()
+            val dy = Math.sin(a).toFloat()
             drawLine(
                 color = tint,
-                start = Offset(w * 0.32f, h * 0.24f),
-                end = Offset(w * 0.62f, h * 0.5f),
+                start = Offset(cx + dx * inner, cy + dy * inner),
+                end = Offset(cx + dx * outer, cy + dy * outer),
                 strokeWidth = stroke,
                 cap = StrokeCap.Round
             )
-            drawLine(
+        }
+    }
+}
+
+@Composable
+private fun SpeakerGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val w = this.size.width
+        val h = this.size.height
+        val path = Path().apply {
+            moveTo(w * 0.08f, h * 0.36f)
+            lineTo(w * 0.26f, h * 0.36f)
+            lineTo(w * 0.48f, h * 0.14f)
+            lineTo(w * 0.48f, h * 0.86f)
+            lineTo(w * 0.26f, h * 0.64f)
+            lineTo(w * 0.08f, h * 0.64f)
+            close()
+        }
+        drawPath(path, tint)
+        val sx = w * 0.60f
+        for (k in 1..2) {
+            val rr = w * (0.10f + 0.11f * k)
+            drawArc(
                 color = tint,
-                start = Offset(w * 0.62f, h * 0.5f),
-                end = Offset(w * 0.32f, h * 0.76f),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
+                startAngle = -55f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(sx - rr, h / 2f - rr),
+                size = Size(rr * 2f, rr * 2f),
+                style = Stroke(w * 0.065f, cap = StrokeCap.Round)
             )
         }
-    )
+    }
+}
+
+@Composable
+private fun AirplaneGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val w = this.size.width
+        val h = this.size.height
+        val path = Path().apply {
+            moveTo(w * 0.46f, h * 0.03f)
+            lineTo(w * 0.58f, h * 0.03f)
+            lineTo(w * 0.68f, h * 0.42f)
+            lineTo(w * 0.96f, h * 0.60f)
+            lineTo(w * 0.96f, h * 0.70f)
+            lineTo(w * 0.58f, h * 0.58f)
+            lineTo(w * 0.54f, h * 0.84f)
+            lineTo(w * 0.66f, h * 0.96f)
+            lineTo(w * 0.62f, h * 0.97f)
+            lineTo(w * 0.46f, h * 0.89f)
+            lineTo(w * 0.30f, h * 0.97f)
+            lineTo(w * 0.26f, h * 0.96f)
+            lineTo(w * 0.38f, h * 0.84f)
+            lineTo(w * 0.34f, h * 0.58f)
+            lineTo(w * 0.02f, h * 0.70f)
+            lineTo(w * 0.02f, h * 0.60f)
+            lineTo(w * 0.28f, h * 0.42f)
+            close()
+        }
+        drawPath(path, tint)
+    }
+}
+
+@Composable
+private fun GaugeGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val s = this.size.minDimension
+        val c = Offset(this.size.width / 2f, this.size.height / 2f + s * 0.04f)
+        val r = s * 0.34f
+        val sw = s * 0.085f
+        drawArc(
+            color = tint,
+            startAngle = 140f,
+            sweepAngle = 260f,
+            useCenter = false,
+            topLeft = Offset(c.x - r, c.y - r),
+            size = Size(r * 2, r * 2),
+            style = Stroke(sw, cap = StrokeCap.Round)
+        )
+        drawLine(tint, c, Offset(c.x + s * 0.20f, c.y - s * 0.20f), sw, StrokeCap.Round)
+        drawCircle(tint, s * 0.075f, c)
+    }
+}
+
+@Composable
+private fun MonitorGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val s = this.size.minDimension
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val bw = s * 0.78f
+        val bh = s * 0.56f
+        val tl = Offset(cx - bw / 2f, cy - bh / 2f)
+        val sw = s * 0.08f
+        drawRoundRect(
+            color = tint,
+            topLeft = tl,
+            size = Size(bw, bh),
+            cornerRadius = CornerRadius(s * 0.14f),
+            style = Stroke(sw)
+        )
+        val baseY = tl.y + bh * 0.76f
+        drawLine(tint, Offset(tl.x + bw * 0.28f, baseY), Offset(tl.x + bw * 0.28f, baseY - bh * 0.26f), sw, StrokeCap.Round)
+        drawLine(tint, Offset(tl.x + bw * 0.50f, baseY), Offset(tl.x + bw * 0.50f, baseY - bh * 0.48f), sw, StrokeCap.Round)
+        drawLine(tint, Offset(tl.x + bw * 0.72f, baseY), Offset(tl.x + bw * 0.72f, baseY - bh * 0.36f), sw, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun GridGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val s = this.size.minDimension
+        val cell = s * 0.26f
+        val gap = s * 0.12f
+        val sw = s * 0.085f
+        val total = cell * 2 + gap
+        val start = (s - total) / 2f
+        for (r in 0 until 2) for (col in 0 until 2) {
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(start + col * (cell + gap), start + r * (cell + gap)),
+                size = Size(cell, cell),
+                cornerRadius = CornerRadius(cell * 0.26f),
+                style = Stroke(sw)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChevronGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = w * 0.15f
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.32f, h * 0.24f),
+            end = Offset(w * 0.62f, h * 0.5f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.62f, h * 0.5f),
+            end = Offset(w * 0.32f, h * 0.76f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+    }
 }
