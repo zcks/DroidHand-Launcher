@@ -85,7 +85,15 @@ class QuickPanelActivity : ComponentActivity() {
                 ?: (cfg.screenHeightDp * realDensity).takeIf { it > 100f } ?: 1080f
             val byWidth = widthPx / 1920f
             val byHeight = heightPx / 1080f
-            val scale = if (byHeight >= byWidth * 0.92f) byWidth else byHeight
+            // 横屏：按 1920×1080 设计稿等比缩放；竖屏（如皎月连之类竖屏 App 上方）：
+            // 面板是 796 宽设计空间，按 1:1 像素显示（窄屏再按宽度缩放），避免缩成小小一块。
+            val scale = if (widthPx < heightPx) {
+                minOf(1f, widthPx / 860f)
+            } else if (byHeight >= byWidth * 0.92f) {
+                byWidth
+            } else {
+                byHeight
+            }
             CompositionLocalProvider(
                 LocalDensity provides DroidHandDensity(scale * settings.uiScale, settings.fontScale)
             ) {

@@ -92,6 +92,9 @@ object PerfMonitor {
     private var lastValidCurNs = 0L
     private var lastBattState = STATE_NONE
     private var lastCurSource = CUR_SRC_NONE
+    // 平滑后的充电器输入功率（瓦）：充电时「功耗」栏显示输入功率而不是电池侧功率。
+    private var emaInW = 0.0
+    private var emaInSamples = 0
     // charge_counter 在 RP6 充电时几乎不更新（实测长时间不变甚至回退），
     // 用「平滑电流 × 时间」在两次 charge_counter 变化之间补齐电量增减。
     private var lastCc: Long? = null
@@ -117,20 +120,25 @@ object PerfMonitor {
     private const val MIN_EMA_SAMPLES = 3
     /** 超过 48h 的估算视为异常。 */
     private const val MAX_ETA_SEC = 48.0 * 3600.0
-    /** USB/无线输入功率换算到电池侧电流时的充电转换效率（RP6 的 battery/current_now 充电时为 0）。 */
-    private const val CHARGE_EFF = 0.88
+    /**
+     * USB/无线输入功率换算到电池侧电流时的充电转换效率。
+     * 2026-12-21 RP6 实机校准（89%→100% 充电，息屏段：电池侧 1.92W / USB 输入 2.38W ≈ 0.81）。
+     */
+    private const val CHARGE_EFF = 0.81
 
     // 注意：普通字符串里 shell 变量要写成 \$；不要改成 raw string。
+    // 省电：每秒只读 CPU/GPU/内存/电池电流电压这些快变量；FPS 的 `service call SurfaceFlinger`
+    // 降为每 2 秒一次（空值时上层保持上次 FPS 不变）；温度、风扇、电量/时间/充放电等慢变量每 3 秒一次。
     private val SCRIPT: String = buildString {
         append("Z=\$(for z in /sys/class/thermal/thermal_zone*; do ")
         append("t=\$(cat \"\$z/type\" 2>/dev/null); ")
         append("case \"\$t\" in cpuss-0|cpu-0-0|cpu-0) echo \"\$z/temp\"; break;; esac; done)\n")
         append("[ -n \"\$Z\" ] || Z=/sys/class/thermal/thermal_zone31/temp\n")
+        append("GT=; T=; FS=; FD=; FP=; FSP=; CAP=; TTE=; TTF=; TTFN=; BST=; CC=; CF=; UON=; UC=; UV=; WON=; WC=; WV=; FR=\n")
+        append("N=0\n")
         append("while true; do\n")
         append("  IFS= read -r ST 2>/dev/null < /proc/stat\n")
         append("  GPU=; read GPU 2>/dev/null < /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage\n")
-        append("  GT=; read GT 2>/dev/null < /sys/class/kgsl/kgsl-3d0/temp\n")
-        append("  T=; read T 2>/dev/null < \"\$Z\"\n")
         append("  MT=; MA=\n")
         append("  exec 3< /proc/meminfo 2>/dev/null\n")
         append("  IFS= read -r MT <&3 2>/dev/null\n")
@@ -138,31 +146,40 @@ object PerfMonitor {
         append("  IFS= read -r MA <&3 2>/dev/null\n")
         append("  exec 3<&-\n")
         append("  MEM=\"\$MT \$MA\"\n")
-        append("  FS=; read FS 2>/dev/null < /sys/class/gpio5_pwm2/state\n")
-        append("  FD=; read FD 2>/dev/null < /sys/class/gpio5_pwm2/duty\n")
-        append("  FP=; read FP 2>/dev/null < /sys/class/gpio5_pwm2/period\n")
-        append("  FSP=\n")
-        append("  if [ -z \"\$FD\" ] || [ -z \"\$FP\" ]; then FSP=; read FSP 2>/dev/null < /sys/class/gpio5_pwm2/speed; fi\n")
         append("  CUR=; read CUR 2>/dev/null < /sys/class/power_supply/battery/current_now\n")
         append("  VOL=; read VOL 2>/dev/null < /sys/class/power_supply/battery/voltage_now\n")
-        append("  FR=\$(service call SurfaceFlinger 1013 2>/dev/null | tr '\\n' ' ')\n")
-        append("  CAP=; read CAP 2>/dev/null < /sys/class/power_supply/battery/capacity\n")
-        append("  TTE=; read TTE 2>/dev/null < /sys/class/power_supply/battery/time_to_empty_avg\n")
-        append("  TTF=; read TTF 2>/dev/null < /sys/class/power_supply/battery/time_to_full_avg\n")
-        append("  TTFN=; read TTFN 2>/dev/null < /sys/class/power_supply/battery/time_to_full_now\n")
-        append("  BST=; read BST 2>/dev/null < /sys/class/power_supply/battery/status\n")
-        append("  CC=; read CC 2>/dev/null < /sys/class/power_supply/battery/charge_counter\n")
-        append("  CF=; read CF 2>/dev/null < /sys/class/power_supply/battery/charge_full\n")
-        append("  UON=; read UON 2>/dev/null < /sys/class/power_supply/usb/online\n")
-        append("  UC=; read UC 2>/dev/null < /sys/class/power_supply/usb/current_now\n")
-        append("  UV=; read UV 2>/dev/null < /sys/class/power_supply/usb/voltage_now\n")
-        append("  WON=; read WON 2>/dev/null < /sys/class/power_supply/wireless/online\n")
-        append("  WC=; read WC 2>/dev/null < /sys/class/power_supply/wireless/current_now\n")
-        append("  WV=; read WV 2>/dev/null < /sys/class/power_supply/wireless/voltage_now\n")
-        append("  printf 'DH|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' ")
+        append("  if [ \$((N % 2)) -eq 0 ]; then\n")
+        append("    FR=\$(service call SurfaceFlinger 1013 2>/dev/null | tr '\\n' ' ')\n")
+        append("  else\n")
+        append("    FR=\n")
+        append("  fi\n")
+        append("  if [ \$((N % 3)) -eq 0 ]; then\n")
+        append("    GT=; read GT 2>/dev/null < /sys/class/kgsl/kgsl-3d0/temp\n")
+        append("    T=; read T 2>/dev/null < \"\$Z\"\n")
+        append("    FS=; read FS 2>/dev/null < /sys/class/gpio5_pwm2/state\n")
+        append("    FD=; read FD 2>/dev/null < /sys/class/gpio5_pwm2/duty\n")
+        append("    FP=; read FP 2>/dev/null < /sys/class/gpio5_pwm2/period\n")
+        append("    FSP=\n")
+        append("    if [ -z \"\$FD\" ] || [ -z \"\$FP\" ]; then FSP=; read FSP 2>/dev/null < /sys/class/gpio5_pwm2/speed; fi\n")
+        append("    CAP=; read CAP 2>/dev/null < /sys/class/power_supply/battery/capacity\n")
+        append("    TTE=; read TTE 2>/dev/null < /sys/class/power_supply/battery/time_to_empty_avg\n")
+        append("    TTF=; read TTF 2>/dev/null < /sys/class/power_supply/battery/time_to_full_avg\n")
+        append("    TTFN=; read TTFN 2>/dev/null < /sys/class/power_supply/battery/time_to_full_now\n")
+        append("    BST=; read BST 2>/dev/null < /sys/class/power_supply/battery/status\n")
+        append("    CC=; read CC 2>/dev/null < /sys/class/power_supply/battery/charge_counter\n")
+        append("    CF=; read CF 2>/dev/null < /sys/class/power_supply/battery/charge_full\n")
+        append("    UON=; read UON 2>/dev/null < /sys/class/power_supply/usb/online\n")
+        append("    UC=; read UC 2>/dev/null < /sys/class/power_supply/usb/current_now\n")
+        append("    UV=; read UV 2>/dev/null < /sys/class/power_supply/usb/voltage_now\n")
+        append("    WON=; read WON 2>/dev/null < /sys/class/power_supply/wireless/online\n")
+        append("    WC=; read WC 2>/dev/null < /sys/class/power_supply/wireless/current_now\n")
+        append("    WV=; read WV 2>/dev/null < /sys/class/power_supply/wireless/voltage_now\n")
+        append("  fi\n")
+        append("  printf 'DH|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' ")
         append("\"\$ST\" \"\$GPU\" \"\$GT\" \"\$T\" \"\$MEM\" \"\$FS\" \"\$FD\" \"\$FP\" \"\$FSP\" ")
         append("\"\$CUR\" \"\$VOL\" \"\$FR\" \"\$CAP\" \"\$TTE\" \"\$TTF\" \"\$TTFN\" \"\$BST\" \"\$CC\" \"\$CF\" ")
         append("\"\$UON\" \"\$UC\" \"\$UV\" \"\$WON\" \"\$WC\" \"\$WV\"\n")
+        append("  N=\$((N + 1))\n")
         append("  sleep 1\n")
         append("done\n")
     }
@@ -353,8 +370,16 @@ object PerfMonitor {
             statusSys == "Charging" || statusSys == "Full" || statusSys == "Not charging" -> true
             else -> false
         }
+        // 满电：RP6 充到 100% 后内核仍可能报 status=Charging 并维持几百 mA 涓流，
+        // 此时应视为「满电/停充」→ 时间栏显示「时间 --」，而不是「需充 --」。
+        val pluggedFull = plugged && (
+            statusSys == "Full" ||
+                (cap != null && cap >= 100L) ||
+                (cc != null && cf != null && cf > 0L && cc >= cf)
+            )
         val battState = when {
-            cur != null && cur > MIN_VALID_CUR -> STATE_CHARGE
+            pluggedFull -> STATE_STOPPED
+            cur != null && cur > MIN_VALID_CUR && plugged -> STATE_CHARGE
             cur != null && cur < -MIN_VALID_CUR -> STATE_DISCHARGE
             !plugged -> STATE_DISCHARGE
             statusSys == "Charging" -> STATE_CHARGE
@@ -370,6 +395,8 @@ object PerfMonitor {
             lastCc = null
             ccDelta = 0.0
             lastSampleNs = 0L
+            emaInW = 0.0
+            emaInSamples = 0
         }
         // 有效电流：优先 battery/current_now；RP6 充电时该节点恒为 0（实测），
         // 改用输入功率（usb / wireless 的 current × voltage）× 效率 ÷ 电池电压。
@@ -475,19 +502,28 @@ object PerfMonitor {
         // emaCur 来自 USB/无线输入功率）；校准样本不足时退回瞬时输入功率。
         // 离电：battery/current_now（负）× 电压，即电池输出功率（约等于整机消耗）。
         // 插电停充（Full / Not charging）：充电器仍在供电则显示 +输入功率，否则 0.0W。
+        // 充电器输入功率（USB 优先，其次无线）与平滑值：充电中「功耗」统一显示 +输入功率。
+        val inW = inputPowerW(usbOnline, usbCur, usbVol, wlOnline, wlCur, wlVol)
+        if (inW > 0.0) {
+            emaInW = when {
+                emaInSamples == 0 -> inW
+                emaInSamples < EMA_WINDOW -> (emaInW * emaInSamples + inW) / (emaInSamples + 1)
+                else -> emaInW * (1.0 - EMA_ALPHA) + inW * EMA_ALPHA
+            }
+            if (emaInSamples < EMA_WINDOW) emaInSamples++
+        }
+        val smoothInW = if (emaInSamples >= 1 && emaInW > 0.0) emaInW else inW
         val powerStr = run {
             val watts: Double = when (battState) {
-                STATE_CHARGE -> {
-                    val smoothed = if (emaSamples >= 1 && emaCur > 0.0 && battVol != null) {
-                        val p = emaCur * battVol / 1e12 // 电池侧（或经输入功率换算的）瓦数
-                        if (lastCurSource == CUR_SRC_BATTERY) p else p / CHARGE_EFF
-                    } else null
-                    smoothed ?: inputPowerW(usbOnline, usbCur, usbVol, wlOnline, wlCur, wlVol)
+                STATE_CHARGE -> when {
+                    smoothInW > 0.0 -> smoothInW
+                    emaSamples >= 1 && emaCur > 0.0 && battVol != null -> emaCur * battVol / 1e12
+                    else -> 0.0
                 }
                 STATE_DISCHARGE -> {
                     if (cur != null && battVol != null) cur * battVol / 1e12 else 0.0
                 }
-                else -> inputPowerW(usbOnline, usbCur, usbVol, wlOnline, wlCur, wlVol)
+                else -> smoothInW
             }
             if (abs(watts) < 0.05) "0.0W" else String.format(Locale.US, "%+.1fW", watts)
         }

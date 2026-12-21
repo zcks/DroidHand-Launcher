@@ -5,8 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Color
@@ -118,6 +118,20 @@ class PerfHudService : Service() {
         return START_STICKY
     }
 
+    /** 屏幕旋转（如打开竖屏 App）时通知 HUD 重新适配屏幕尺寸。 */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshScreenBounds()
+    }
+
+    private fun refreshScreenBounds() {
+        val w = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        val b = try { w.currentWindowMetrics.bounds } catch (_: Throwable) { null } ?: return
+        val sw = b.width()
+        val sh = b.height()
+        if (sw > 0 && sh > 0) view?.updateScreenSize(sw, sh)
+    }
+
     override fun onDestroy() {
         running = false
         PerfMonitor.stop()
@@ -192,7 +206,9 @@ class PerfHudService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             title = "DroidHandPerfHud"
-            screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            // 不要在这里指定 screenOrientation：HUD 是全局 TYPE_APPLICATION_OVERLAY 悬浮窗，
+            // 设了 SENSOR_LANDSCAPE 会把整个屏幕强制横屏（竖屏 App 会被转横、点击错位）。
+            // 不设则跟随当前屏幕方向，HUD 按当前窗口尺寸绘制。
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -224,25 +240,30 @@ class PerfHudService : Service() {
 /** HUD 自绘 View：胶囊横条 / 贴边竖条两种布局，可拖动；支持自动吸附 / 固定横条 / 固定竖条。 */
 private class HudView(
     ctx: Context,
-    private val screenW: Int,
-    private val screenH: Int,
+    sw: Int,
+    sh: Int,
     private val onPositionSaved: (x: Int, y: Int, side: Int) -> Unit,
 ) : View(ctx) {
     private data class Entry(val id: Int, val label: String, val value: String)
 
     private val density = resources.displayMetrics.density
-    // 设计稿按 1920×1080 给出；实际按屏幕比例等比缩放（RP6 横屏 1920×1080 → 1.0）
-    private val scale: Float = min(screenW / 1920f, screenH / 1080f).coerceIn(0.5f, 2.0f)
+    /** 竖屏时系统状态栏高度：横条/竖条都要避开状态栏图标。 */
+    private val statusBarH: Int = run {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+    private var screenW: Int = sw
+    private var screenH: Int = sh
+    // 设计稿按 1920×1080 给出；横屏按比例缩放，竖屏按屏宽缩放并保证横条不超出屏幕。
+    private var scale: Float = 1f
 
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(235, 196, 202, 210)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        textSize = 21f * scale
     }
     private val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(255, 242, 244, 247)
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        textSize = 25f * scale
     }
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(140, 12, 14, 18)
@@ -251,15 +272,54 @@ private class HudView(
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(36, 255, 255, 255)
         style = Paint.Style.STROKE
-        strokeWidth = 1f * scale
     }
     private val sepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(40, 255, 255, 255)
-        strokeWidth = 1.5f * scale
     }
     private val rowLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(24, 255, 255, 255)
-        strokeWidth = 1f * scale
+    }
+
+    private fun applyScale(s: Float) {
+        scale = s
+        labelPaint.textSize = 21f * s
+        valuePaint.textSize = 25f * s
+        borderPaint.strokeWidth = 1f * s
+        sepPaint.strokeWidth = 1.5f * s
+        rowLinePaint.strokeWidth = 1f * s
+    }
+
+    /** 计算当前屏幕方向下合适的缩放：横屏沿用 1920×1080 比例；竖屏按屏宽放大后再收缩到横条能放下的尺寸。 */
+    private fun computeFitScale(): Float {
+        val base = if (screenW >= screenH) {
+            min(screenW / 1920f, screenH / 1080f).coerceIn(0.5f, 2.0f)
+        } else {
+            (screenW / 1080f).coerceIn(0.5f, 2.0f)
+        }
+        if (screenW < screenH) {
+            val old = scale
+            applyScale(base)
+            val m = if (side == 0) hMetrics() else vMetrics()
+            val maxW = (screenW - 16f).coerceAtLeast(1f)
+            if (m[0] > maxW) {
+                val fit = base * maxW / m[0].toFloat()
+                applyScale(fit)
+                return fit
+            }
+            applyScale(old)
+        }
+        return base
+    }
+
+    /** 屏幕旋转后（竖屏 / 横屏切换）重新适配尺寸并重定位。 */
+    fun updateScreenSize(sw: Int, sh: Int) {
+        if (sw == screenW && sh == screenH) return
+        screenW = sw
+        screenH = sh
+        applyScale(computeFitScale())
+        items = rebuildItems()
+        requestLayout()
+        post { applySavedPosition() }
     }
 
     private var snap: PerfSnapshot = PerfSnapshot()
@@ -282,6 +342,10 @@ private class HudView(
     private var downRawY = 0f
     private var startX = 0
     private var startY = 0
+
+    init {
+        applyScale(computeFitScale())
+    }
 
     fun attachWindow(w: WindowManager, p: WindowManager.LayoutParams) {
         win = w
@@ -410,30 +474,48 @@ private class HudView(
         setMeasuredDimension(measuredW, measuredH)
     }
 
-    fun restorePosition(savedX: Int, savedY: Int) {
+    private var savedX = -1
+    private var savedY = -1
+
+    fun restorePosition(sx: Int, sy: Int) {
+        savedX = sx
+        savedY = sy
+        applySavedPosition()
+    }
+
+    /** 按保存的位置摆放到当前屏幕；竖屏时横条改为水平居中贴顶，避免被屏幕右边裁掉。 */
+    private fun applySavedPosition() {
         val m = if (side == 0) hMetrics() else vMetrics()
         val w = m[0]
         val h = m[1]
+        val portrait = screenW < screenH
         var x = savedX
         var y = savedY
-        if (x < 0 && y < 0) {
+        if (portrait && side == 0) {
             x = (screenW - w) / 2
-            y = (24f * scale).toInt()
-        }
-        // 自动吸附模式下竖条贴边；固定布局允许任意位置。
-        if (layoutMode == HudConfig.LAYOUT_AUTO) {
-            when (side) {
-                1 -> x = 0
-                2 -> x = screenW - w
+            y = statusBarH + (10f * scale).toInt()
+        } else {
+            if (x < 0 && y < 0) {
+                x = (screenW - w) / 2
+                y = (24f * scale).toInt()
+            }
+            // 自动吸附模式下竖条贴边；固定布局允许任意位置。
+            if (layoutMode == HudConfig.LAYOUT_AUTO) {
+                when (side) {
+                    1 -> x = 0
+                    2 -> x = screenW - w
+                }
             }
         }
         x = x.coerceIn(0, (screenW - w).coerceAtLeast(0))
-        y = y.coerceIn(0, (screenH - h).coerceAtLeast(0))
+        val minY = if (portrait) statusBarH else 0
+        y = y.coerceIn(minY, (screenH - h).coerceAtLeast(minY))
         val p = wlp ?: return
         p.x = x
         p.y = y
         win?.let { try { it.updateViewLayout(this, p) } catch (_: Throwable) {} }
         requestLayout()
+        invalidate()
     }
 
     private fun repositionAfterResize() {
@@ -575,6 +657,7 @@ private class HudView(
                     }
                 }
                 win?.let { try { it.updateViewLayout(this, p) } catch (_: Throwable) {} }
+                savedX = p.x; savedY = p.y
                 onPositionSaved(p.x, p.y, side)
                 invalidate()
             }
@@ -593,6 +676,7 @@ private class HudView(
             }
             p.y = p.y.coerceIn(0, (screenH - hNow).coerceAtLeast(0))
             win?.let { try { it.updateViewLayout(this, p) } catch (_: Throwable) {} }
+            savedX = p.x; savedY = p.y
             onPositionSaved(p.x, p.y, side)
         }
     }

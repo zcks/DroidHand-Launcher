@@ -156,16 +156,16 @@ fun HomeScreen(
             },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        // 兜底：部分 ROM 不投递 WIFI_STATE_CHANGED 给已注册接收者，2 秒补读一次
+        // 兜底：部分 ROM 不投递 WIFI_STATE_CHANGED 给已注册接收者，5 秒补读一次
         val tick = android.os.Handler(android.os.Looper.getMainLooper())
         val poll = object : Runnable {
             override fun run() {
                 btOn = QuickSys.isBluetoothOn(ctx)
                 wifiOn = QuickSys.isWifiOn(ctx)
-                tick.postDelayed(this, 2000)
+                tick.postDelayed(this, 5000)
             }
         }
-        tick.postDelayed(poll, 2000)
+        tick.postDelayed(poll, 5000)
         onDispose {
             tick.removeCallbacksAndMessages(null)
             runCatching { ctx.unregisterReceiver(recv) }

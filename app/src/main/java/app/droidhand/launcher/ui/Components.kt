@@ -1,11 +1,7 @@
 package app.droidhand.launcher.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -47,6 +43,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -115,15 +113,27 @@ fun Modifier.blockTouches(): Modifier = this.pointerInput(Unit) {
     }
 }
 
+private const val SWEEP_FRAME_MS = 66L
+
+/**
+ * 焦点环扫光角度（3.4 秒一圈）。
+ *
+ * 原来用 rememberInfiniteTransition 会按屏幕刷新率逐帧重绘——RP6 是 120Hz 屏，主页一直有
+ * 选中磁贴焦点环 + Dock 选中环两个无限动画在跑，前台待机时 CPU/GPU 无法休眠、功耗偏高。
+ * 这里改成 66ms 一跳（约 15fps）：一圈时长不变、观感仍平滑，但每帧唤醒次数降到约 1/8。
+ */
 @Composable
 fun sweepAngle(): Float {
-    val transition = rememberInfiniteTransition(label = "sweep")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing)),
-        label = "sweepAngle"
-    )
+    val angle by produceState(initialValue = 0f) {
+        var a = 0f
+        val step = 360f * (SWEEP_FRAME_MS / 3400f)
+        while (true) {
+            delay(SWEEP_FRAME_MS)
+            a += step
+            if (a >= 360f) a -= 360f
+            value = a
+        }
+    }
     return angle
 }
 

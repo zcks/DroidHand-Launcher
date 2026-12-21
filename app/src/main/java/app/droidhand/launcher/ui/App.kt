@@ -1058,7 +1058,8 @@ private fun AppRoot(
     LaunchedEffect(Unit) {
         var last = SteamList.signature()
         while (true) {
-            delay(2000)
+            delay(5000)
+            if (!UiIdle.foreground) continue
             val sig = SteamList.signature()
             if (sig != last) {
                 last = sig
@@ -1067,10 +1068,12 @@ private fun AppRoot(
         }
     }
 
+    // 时钟只精确到分钟：对齐到分钟边界再刷新，避免每秒唤醒一次。
     LaunchedEffect(Unit) {
         while (true) {
             clock = nowClock()
-            delay(1000)
+            val now = System.currentTimeMillis()
+            delay(60_000L - (now % 60_000L) + 20L)
         }
     }
 
@@ -1262,7 +1265,7 @@ private fun AppRoot(
         }
         var lastSig = signature()
         while (true) {
-            val period = if (lastSig.second > 200) 10_000L else 2500L
+            val period = if (lastSig.second > 200) 20_000L else 5000L
             delay(period)
             if (!UiIdle.foreground) continue
             val nowSig = signature()
@@ -4810,12 +4813,12 @@ private fun AppRoot(
         }
     }
 
-    // 空闲屏保与自动熄屏：每 1 秒看一次自上次输入过了多久。
+    // 空闲屏保与自动熄屏：每 2 秒看一次自上次输入过了多久（分钟级定时，2 秒精度足够）。
     // 任务只在启动器前台时运行（MainActivity 的 onResume/onPause 维护 UiIdle.foreground）。
     LaunchedEffect(settings.idleSaverMin, settings.sleepTimerMin, page, modalUpNow, lockOpen, setupOpen) {
         var sleeping = false
         while (true) {
-            delay(1_000L)
+            delay(2_000L)
             if (!UiIdle.foreground) {
                 sleeping = false
                 continue
