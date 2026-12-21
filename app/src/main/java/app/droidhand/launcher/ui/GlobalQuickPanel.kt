@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import app.droidhand.launcher.MainActivity
 import app.droidhand.launcher.PerfHudService
 import app.droidhand.launcher.QuickPanelActivity
+import app.droidhand.launcher.isPanelKey
 import app.droidhand.launcher.data.HudConfig
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.Sfx
@@ -388,16 +389,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
     val keyHolder = remember { object { var h: ((KeyEvent) -> Boolean)? = null } }
     keyHolder.h = handler@{ ev ->
         val code = ev.keyCode
-        val owned = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
-            code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
-            code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_BUTTON_B ||
-            code == KeyEvent.KEYCODE_BUTTON_X || code == KeyEvent.KEYCODE_BUTTON_Y ||
-            code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
-            code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_SPACE ||
-            code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_ESCAPE ||
-            code == KeyEvent.KEYCODE_BACK ||
-            code == KeyEvent.KEYCODE_BUTTON_START ||
-            code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1
+        val owned = isPanelKey(code)
         val left = code == KeyEvent.KEYCODE_DPAD_LEFT
         val right = code == KeyEvent.KEYCODE_DPAD_RIGHT
         val up = code == KeyEvent.KEYCODE_DPAD_UP
@@ -423,9 +415,16 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
                 else -> return@handler false
             }
         }
-        if (ev.action == KeyEvent.ACTION_UP) return@handler consumed.remove(code)
+        if (ev.action == KeyEvent.ACTION_UP) {
+            // 面板打开时按键可能已经按着（长按 BACK 呼出）：配对 DOWN 没经过面板也不能放给系统，
+            // 否则 BACK 的 UP 可能触发一次多余返回；自己的按键全部吞掉。
+            consumed.remove(code)
+            return@handler owned
+        }
         if (ev.action != KeyEvent.ACTION_DOWN) return@handler false
         if (!owned) return@handler false
+        // 按住产生的重复 DOWN 只吞掉，不当成新的按键（连按会重复关闭/切换）。
+        if (ev.repeatCount > 0) return@handler true
         consumed.add(code)
         val ok = code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER ||
             code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
@@ -572,9 +571,10 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         true
     }
     DisposableEffect(Unit) {
-        QuickPanelActivity.keyHandler = { ev -> keyHolder.h?.invoke(ev) ?: false }
+        val installed: (KeyEvent) -> Boolean = { ev -> keyHolder.h?.invoke(ev) ?: false }
+        QuickPanelActivity.keyHandler = installed
         onDispose {
-            QuickPanelActivity.keyHandler = null
+            QuickPanelActivity.clearKeyHandler(installed)
             consumed.clear()
         }
     }

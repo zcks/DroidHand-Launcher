@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,13 +24,26 @@ import app.droidhand.launcher.ui.DroidHandTheme
 import app.droidhand.launcher.ui.GlobalQuickPanel
 import java.io.File
 
+/** 全局面板自己处理的按键范围（Activity 兜底与 GlobalQuickPanel 共用）。 */
+fun isPanelKey(code: Int): Boolean =
+    code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
+        code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+        code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_BUTTON_B ||
+        code == KeyEvent.KEYCODE_BUTTON_X || code == KeyEvent.KEYCODE_BUTTON_Y ||
+        code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ||
+        code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_SPACE ||
+        code == KeyEvent.KEYCODE_MENU || code == KeyEvent.KEYCODE_ESCAPE ||
+        code == KeyEvent.KEYCODE_BACK ||
+        code == KeyEvent.KEYCODE_BUTTON_START ||
+        code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1
+
 /**
- * 全局快速设置面板（游戏 / 宿主 / 任意 App 上方，无障碍服务里长按 HOME ≥500ms 呼出）。
+ * 全局快速设置面板（游戏 / 宿主 / 任意 App 上方，无障碍服务里长按 BACK ≥500ms 呼出）。
  *
  * 半透明、抢焦点的独立 Activity（singleInstance，不进最近任务）：
  * - 背景透明，游戏画面仍可见；右侧滑入与启动器内同一套 Compose [app.droidhand.launcher.ui.QuickSettings]。
  * - 抢焦点：方向键 / A / B 直接进面板；代价是游戏/宿主会失焦（关闭后恢复）。
- * - B / 点面板外侧 / 短按 HOME 关闭并 finish，回到原来的游戏。
+ * - B / BACK / 点面板外侧关闭并 finish，回到原来的游戏。
  */
 class QuickPanelActivity : ComponentActivity() {
     companion object {
@@ -37,10 +51,19 @@ class QuickPanelActivity : ComponentActivity() {
         @Volatile
         var keyHandler: ((KeyEvent) -> Boolean)? = null
 
-        /** 面板当前是否显示（无障碍服务据此处理 HOME）。 */
+        /** 面板当前是否显示（无障碍服务据此处理 BACK）。 */
         @Volatile
         var visible: Boolean = false
             private set
+
+        /** 当前存活的实例：旧实例延迟销毁时不能把新实例的 visible / keyHandler 清掉。 */
+        @Volatile
+        private var current: QuickPanelActivity? = null
+
+        /** 只清掉自己装的 handler，避免旧组合的 onDispose 清掉新面板的处理。 */
+        fun clearKeyHandler(handler: (KeyEvent) -> Boolean) {
+            if (keyHandler === handler) keyHandler = null
+        }
 
         /** 从无障碍服务拉起面板；失败只记日志不抛。 */
         fun show(ctx: Context): Boolean = runCatching {
@@ -64,6 +87,7 @@ class QuickPanelActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        current = this
         visible = true
         KeyLog.write("global panel onCreate")
         val wm = windowManager
@@ -109,23 +133,35 @@ class QuickPanelActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 长按 BACK 呼出面板时按键还按着，系统随后生成的重复 DOWN 不能当成新的按键：
+        // 否则面板刚 onCreate 就被重复的 BACK 关掉（表现为「呼出闪退」）。
+        // 滑条按住调节由面板自己的 ticker 驱动，也不依赖系统重复事件。
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 && isPanelKey(event.keyCode)) {
+            return true
+        }
         val h = keyHandler
         if (h != null && h(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
     /** 关闭面板并回到原界面（无动画）。 */
+    private var closing = false
     fun closePanel() {
-        visible = false
+        if (closing || isFinishing || isDestroyed) return
+        closing = true
+        if (current === this) visible = false
         KeyLog.write("global panel close")
-        if (!isFinishing) finish()
-        overridePendingTransition(0, 0)
+        // 透明 Activity 跨任务（singleInstance）的转场在 Android 11+ 不受 overridePendingTransition 控制，
+        // 系统会播默认退场（面板带遮罩往下滑出，顶端留一条边线）。先把内容隐藏并等一帧落到 Surface，
+        // 再 finish，系统就算播转场也看不到面板了。
+        window.decorView.visibility = View.GONE
+        window.decorView.postDelayed({ if (!isFinishing && !isDestroyed) finish() }, 32L)
     }
 
     override fun onStop() {
         super.onStop()
         // 被别的窗口盖住 / 回主页 / 切走：面板不再显示，直接结束，下次长按重新打开。
-        if (visible) {
+        if (current === this && visible) {
             visible = false
             KeyLog.write("global panel stop -> finish")
             if (!isFinishing) finish()
@@ -133,8 +169,11 @@ class QuickPanelActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        visible = false
-        keyHandler = null
+        if (current === this) {
+            current = null
+            visible = false
+            keyHandler = null
+        }
         KeyLog.write("global panel onDestroy")
         super.onDestroy()
     }
