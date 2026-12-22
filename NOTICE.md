@@ -25,6 +25,13 @@
 - `SteamList.kt` 按 DroidDeck 公开的「前端文件 / Frontend files」文档读取其导出的游戏列表并调用其 `FrontEndActivity`，
   仅做互操作，未复制其代码。第三方前端（ES-DE / Daijisho / Cocoon）只作为文档中的示例被提及，没有使用它们的代码。
 
+### Moonlight（月光·阿西西版）/ Sunshine 串流互操作
+
+- 关系：`MoonlightList.kt` / `MoonlightDiscovery.kt` 通过 root 只读读取 Moonlight 的 `computers4.db` 与 `applist` 缓存，
+  并用已配对客户端证书调用 Sunshine / NVIDIA GameStream 的公开 HTTPS 接口（`/serverinfo`、`/applist`、`/cancel`）与 Wake-on-LAN（含经用户自配 NAS 的远程唤醒）；
+  仅做互操作，不修改宿主数据、不复制其代码，也不包含 Moonlight 或 Sunshine 的源码、二进制或素材。
+  Moonlight 与 Sunshine 为各自作者的开源项目（GPL-3.0），与本项目无隶属关系。
+
 ### MiSans（小米字体）
 
 - 来源：小米官方 MiSans 字体包（静态字体 Medium / Demibold / Bold）
@@ -45,7 +52,8 @@
 
 - 内置音效 `app/src/main/res/raw/sfx_*.wav` 由 `tools/make_sfx_own.py` 纯正弦/包络合成，为本项目原创（GPL-3.0）。
 - 底栏 6 个图标（全部游戏 / 启动器更新 / 相册 / 手柄 / 设置 / 电源）、锁屏图标、12 张预置头像
-  （`res/drawable-nodpi/dh_avatar_*.png`）与手柄页 `DROIDHAND` 字标均为本项目自绘（GPL-3.0）。
+  （`res/drawable-nodpi/dh_avatar_*.png`）、串流设备磁贴树屋白天/夜晚封面（`res/drawable-nodpi/stream_cover_treehouse_*.png`）
+  与手柄页 `DROIDHAND` 字标均为本项目自绘（GPL-3.0）。
 - 界面字体默认使用内置 MiSans；无开机动画；用户可在设置里给移动 / 确认 / 返回三个槽位导入本地音频或音效包。
 
 ## 数据文件

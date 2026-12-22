@@ -38,6 +38,12 @@ data class PerfSnapshot(
     val remainLabel: String = "时间",
     /** 时间栏位的值：离电 2h17m；充电 1h05m；量不出来 --。 */
     val remain: String = "--",
+    /** 当前前台是否是 Moonlight 串流页（com.limelight.Game）。 */
+    val streaming: Boolean = false,
+    /** 串流码率（Moonlight UID 接收速率），如 "42.5 Mbps"。 */
+    val bitrate: String = "--",
+    /** 到串流主机的探测 RTT，如 "12ms"。 */
+    val latency: String = "--",
 )
 
 /**
@@ -85,6 +91,10 @@ object PerfMonitor {
     private var lastFrames = -1L
     private var lastFrameNs = 0L
     private var curFps = "--"
+
+    // 串流 HUD：网卡接收字节速率（root 读 /sys/class/net/*/statistics/rx_bytes，避免普通进程读不到别的 UID 流量）
+    private var lastNetRx = -1L
+    private var lastNetRxNs = 0L
 
     // 电池时间估算状态（只在 worker 线程访问）
     private var emaCur = 0.0
@@ -134,7 +144,7 @@ object PerfMonitor {
         append("t=\$(cat \"\$z/type\" 2>/dev/null); ")
         append("case \"\$t\" in cpuss-0|cpu-0-0|cpu-0) echo \"\$z/temp\"; break;; esac; done)\n")
         append("[ -n \"\$Z\" ] || Z=/sys/class/thermal/thermal_zone31/temp\n")
-        append("GT=; T=; FS=; FD=; FP=; FSP=; CAP=; TTE=; TTF=; TTFN=; BST=; CC=; CF=; UON=; UC=; UV=; WON=; WC=; WV=; FR=\n")
+        append("GT=; T=; FS=; FD=; FP=; FSP=; CAP=; TTE=; TTF=; TTFN=; BST=; CC=; CF=; UON=; UC=; UV=; WON=; WC=; WV=; FR=; RX=\n")
         append("N=0\n")
         append("while true; do\n")
         append("  IFS= read -r ST 2>/dev/null < /proc/stat\n")
@@ -147,6 +157,7 @@ object PerfMonitor {
         append("  exec 3<&-\n")
         append("  MEM=\"\$MT \$MA\"\n")
         append("  CUR=; read CUR 2>/dev/null < /sys/class/power_supply/battery/current_now\n")
+        append("  RX=; read RX 2>/dev/null < /sys/class/net/wlan0/statistics/rx_bytes || read RX 2>/dev/null < /sys/class/net/eth0/statistics/rx_bytes\n")
         append("  VOL=; read VOL 2>/dev/null < /sys/class/power_supply/battery/voltage_now\n")
         append("  if [ \$((N % 2)) -eq 0 ]; then\n")
         append("    FR=\$(service call SurfaceFlinger 1013 2>/dev/null | tr '\\n' ' ')\n")
@@ -175,10 +186,10 @@ object PerfMonitor {
         append("    WC=; read WC 2>/dev/null < /sys/class/power_supply/wireless/current_now\n")
         append("    WV=; read WV 2>/dev/null < /sys/class/power_supply/wireless/voltage_now\n")
         append("  fi\n")
-        append("  printf 'DH|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' ")
+        append("  printf 'DH|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\\n' ")
         append("\"\$ST\" \"\$GPU\" \"\$GT\" \"\$T\" \"\$MEM\" \"\$FS\" \"\$FD\" \"\$FP\" \"\$FSP\" ")
         append("\"\$CUR\" \"\$VOL\" \"\$FR\" \"\$CAP\" \"\$TTE\" \"\$TTF\" \"\$TTFN\" \"\$BST\" \"\$CC\" \"\$CF\" ")
-        append("\"\$UON\" \"\$UC\" \"\$UV\" \"\$WON\" \"\$WC\" \"\$WV\"\n")
+        append("\"\$UON\" \"\$UC\" \"\$UV\" \"\$WON\" \"\$WC\" \"\$WV\" \"\$RX\"\n")
         append("  N=\$((N + 1))\n")
         append("  sleep 1\n")
         append("done\n")
@@ -193,6 +204,8 @@ object PerfMonitor {
         lastFrames = -1L
         lastFrameNs = 0L
         curFps = "--"
+        lastNetRx = -1L
+        lastNetRxNs = 0L
         emaCur = 0.0
         emaSamples = 0
         lastValidCurNs = 0L
@@ -287,8 +300,8 @@ object PerfMonitor {
     }
 
     private fun handleLine(line: String) {
-        val parts = line.split('|', limit = 26)
-        if (parts.size < 26) return
+        val parts = line.split('|', limit = 27)
+        if (parts.size < 27) return
         val st = parts[1]
         val gpuRaw = parts[2]
         val gtRaw = parts[3]
@@ -314,6 +327,7 @@ object PerfMonitor {
         val wlOnline = parts[23].trim() == "1"
         val wlCur = parts[24].trim().toDoubleOrNull()
         val wlVol = parts[25].trim().toDoubleOrNull()
+        val netRx = parts[26].trim().toLongOrNull()
 
         // CPU%：/proc/stat 第一行差值
         var cpuStr = "--"
@@ -547,6 +561,12 @@ object PerfMonitor {
             lastFrameNs = now
         }
 
+        val streaming = StreamState.isStreaming
+        if (streaming) MoonlightList.refreshLatencyIfDue()
+        val bitrateStr = if (streaming) streamBitrate(netRx) else "--"
+        val latencyStr = if (streaming) {
+            MoonlightList.currentLatencyMs()?.let { "${it}ms" } ?: "--"
+        } else "--"
         val snap = PerfSnapshot(
             fps = curFps,
             cpu = cpuStr,
@@ -559,9 +579,29 @@ object PerfMonitor {
             battery = batteryStr,
             remainLabel = remainLabel,
             remain = remainStr,
+            streaming = streaming,
+            bitrate = bitrateStr,
+            latency = latencyStr,
         )
         val cb = listener ?: return
         main.post { if (running.get()) listener?.let { it(snap) } }
+    }
+
+
+    /** 串流码率：网卡每秒接收字节差 × 8 → Mbps（root 脚本已读到 RX 字节数，读不到返回 "--"）。 */
+    private fun streamBitrate(rxBytes: Long?): String {
+        if (rxBytes == null || rxBytes < 0L) return "--"
+        val now = SystemClock.elapsedRealtimeNanos()
+        val out = if (lastNetRx >= 0L && now > lastNetRxNs) {
+            val dt = (now - lastNetRxNs) / 1_000_000_000.0
+            if (dt > 0.2) {
+                val mbps = (rxBytes - lastNetRx).coerceAtLeast(0L) * 8.0 / dt / 1_000_000.0
+                String.format(Locale.US, "%.1f Mbps", mbps)
+            } else "--"
+        } else "--"
+        lastNetRx = rxBytes
+        lastNetRxNs = now
+        return out
     }
 
     /** 充电器输入功率（瓦）：USB 优先，其次无线；无有效读数返回 0.0。 */

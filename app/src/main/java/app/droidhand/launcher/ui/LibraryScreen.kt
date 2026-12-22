@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +45,7 @@ import app.droidhand.launcher.data.LibTab
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.byLetter
 import app.droidhand.launcher.data.libSortLabel
+import app.droidhand.launcher.data.libraryOrder
 import app.droidhand.launcher.data.matchesSearch
 
 const val LIB_COLS = 6
@@ -97,15 +99,34 @@ fun LibraryScreen(
     val c = LocalDroidHand.current
     val list = if (tab == LibTab.GAMES) games else apps
     val q = query.trim()
-    val shown = if (q.isNotEmpty()) {
+    val shown = (if (q.isNotEmpty()) {
         list.filter { it.matchesSearch(q) }
     } else {
         list.byLetter(letter)
-    }
+    }).libraryOrder(tab)
     val gridState = rememberLazyGridState()
+    val showSections = tab == LibTab.GAMES
+    val firstMoon = if (showSections) shown.indexOfFirst { it is LibItem.App && it.a.isMoonlight } else -1
+    val localCount = if (firstMoon < 0) shown.size else firstMoon
+    val moonCount = shown.size - localCount
+    val hasLocal = localCount > 0
+    val hasMoon = moonCount > 0
+    fun gridIndexFor(flat: Int): Int =
+        if (!showSections) flat
+        else flat + (if (hasLocal) 1 else 0) + (if (hasMoon && flat >= localCount) 1 else 0)
+    fun rowStartGridFor(flat: Int): Int {
+        if (!showSections) return (flat / LIB_COLS) * LIB_COLS
+        return if (flat < localCount) {
+            if (flat < LIB_COLS) 0 else (flat / LIB_COLS) * LIB_COLS + 1
+        } else {
+            val j = flat - localCount
+            if (j < LIB_COLS) gridIndexFor(localCount) - 1
+            else gridIndexFor(localCount + (j / LIB_COLS) * LIB_COLS)
+        }
+    }
 
     LaunchedEffect(tab, letter, selected, shown.size) {
-        if (shown.isNotEmpty()) gridState.scrollToItem(selected.coerceIn(0, shown.lastIndex))
+        if (shown.isNotEmpty()) gridState.scrollToItem(rowStartGridFor(selected.coerceIn(0, shown.lastIndex)).coerceAtLeast(0))
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -242,77 +263,44 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    items(shown.size) { i ->
-                        val item = shown[i]
-                        val isSel = i == selected
-                        val checked = selectMode && item.key in selectedKeys
-                        Column(
-                            Modifier
-                                .clip(RoundedCornerShape(GRID_RADIUS + 8.dp))
-                                .border(
-                                    if (checked) 4.dp else if (isSel) 3.dp else 0.dp,
-                                    when {
-                                        checked -> c.accent
-                                        isSel -> c.ring
-                                        else -> Color.Transparent
-                                    },
-                                    RoundedCornerShape(GRID_RADIUS + 8.dp)
-                                )
-                                .padding(10.dp)
-                        ) {
-                            when (item) {
-                                is LibItem.Game -> GameTile(
-                                    entry = item.e,
-                                    cover = settings.covers[item.key] ?: item.e.iconPath,
-                                    selected = false,
-                                    onClick = {
-                                        onSelect(i)
-                                        if (selectMode) onToggleSelect(item) else onLaunch(item)
-                                    },
-                                    onLongClick = { onLongSelect(item) },
-                                    size = GRID_TILE,
-                                    radius = GRID_RADIUS,
-                                )
-                                is LibItem.App -> AppTile(
-                                    app = item.a,
-                                    cover = settings.covers[item.key],
-                                    onClick = {
-                                        onSelect(i)
-                                        if (selectMode) onToggleSelect(item) else onLaunch(item)
-                                    },
-                                    onLongClick = { onLongSelect(item) },
+                    if (showSections) {
+                        if (hasLocal) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                LibrarySectionHeader("本地游戏", localCount, c.name, c)
+                            }
+                            items(localCount) { i ->
+                                LibraryGridItem(
+                                    item = shown[i], index = i, selected = i == selected,
+                                    selectMode = selectMode, checked = selectMode && shown[i].key in selectedKeys,
+                                    settings = settings, c = c,
+                                    onSelect = onSelect, onLaunch = onLaunch, onToggleSelect = onToggleSelect,
+                                    onLongSelect = onLongSelect, onMenu = onMenu,
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    (if (selectMode) (if (checked) "✓ " else "○ ") else "") + item.name,
-                                    color = if (checked) c.accent else c.text,
-                                    fontSize = 20.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                // The same "选项" the +/Y key opens, for touch users.
-                                Text(
-                                    "…",
-                                    color = c.sub,
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { onSelect(i); onMenu(item) }
-                                        .padding(horizontal = 8.dp)
+                        }
+                        if (hasMoon) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                LibrarySectionHeader("Moonlight 串流", moonCount, Color(0xFF2DBE60), c)
+                            }
+                            items(moonCount) { j ->
+                                val i = localCount + j
+                                LibraryGridItem(
+                                    item = shown[i], index = i, selected = i == selected,
+                                    selectMode = selectMode, checked = selectMode && shown[i].key in selectedKeys,
+                                    settings = settings, c = c,
+                                    onSelect = onSelect, onLaunch = onLaunch, onToggleSelect = onToggleSelect,
+                                    onLongSelect = onLongSelect, onMenu = onMenu,
                                 )
                             }
-                            Text(
-                                item.subtitleFor(settings),
-                                color = c.sub,
-                                fontSize = 17.sp,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
+                        }
+                    } else {
+                        items(shown.size) { i ->
+                            LibraryGridItem(
+                                item = shown[i], index = i, selected = i == selected,
+                                selectMode = selectMode, checked = selectMode && shown[i].key in selectedKeys,
+                                settings = settings, c = c,
+                                onSelect = onSelect, onLaunch = onLaunch, onToggleSelect = onToggleSelect,
+                                onLongSelect = onLongSelect, onMenu = onMenu,
                             )
                         }
                     }
@@ -370,6 +358,107 @@ private fun LibTabLabel(text: String, active: Boolean, onClick: () -> Unit) {
                 .width(210.dp)
                 .height(3.dp)
                 .background(if (active) c.text.copy(alpha = 0.85f) else Color.Transparent)
+        )
+    }
+}
+
+@Composable
+private fun LibrarySectionHeader(title: String, count: Int, dot: Color, c: DroidHandColors) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(5.dp).height(24.dp).clip(RoundedCornerShape(3.dp)).background(dot))
+        Spacer(Modifier.width(10.dp))
+        Text(title, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(8.dp))
+        Text("· $count", color = c.sub, fontSize = 20.sp)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibraryGridItem(
+    item: LibItem,
+    index: Int,
+    selected: Boolean,
+    selectMode: Boolean,
+    checked: Boolean,
+    settings: Settings,
+    c: DroidHandColors,
+    onSelect: (Int) -> Unit,
+    onLaunch: (LibItem) -> Unit,
+    onToggleSelect: (LibItem) -> Unit,
+    onLongSelect: (LibItem) -> Unit,
+    onMenu: (LibItem) -> Unit,
+) {
+    Column(
+        Modifier
+            .clip(RoundedCornerShape(GRID_RADIUS + 8.dp))
+            .border(
+                if (checked) 4.dp else if (selected) 3.dp else 0.dp,
+                when {
+                    checked -> c.accent
+                    selected -> c.ring
+                    else -> Color.Transparent
+                },
+                RoundedCornerShape(GRID_RADIUS + 8.dp)
+            )
+            .padding(10.dp)
+    ) {
+        when (item) {
+            is LibItem.Game -> GameTile(
+                entry = item.e,
+                cover = settings.covers[item.key] ?: item.e.iconPath,
+                selected = false,
+                onClick = {
+                    onSelect(index)
+                    if (selectMode) onToggleSelect(item) else onLaunch(item)
+                },
+                onLongClick = { onLongSelect(item) },
+                size = GRID_TILE,
+                radius = GRID_RADIUS,
+            )
+            is LibItem.App -> AppTile(
+                app = item.a,
+                cover = settings.covers[item.key],
+                onClick = {
+                    onSelect(index)
+                    if (selectMode) onToggleSelect(item) else onLaunch(item)
+                },
+                onLongClick = { onLongSelect(item) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                (if (selectMode) (if (checked) "✓ " else "○ ") else "") + item.name,
+                color = if (checked) c.accent else c.text,
+                fontSize = 20.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f)
+            )
+            // The same "选项" the +/Y key opens, for touch users.
+            Text(
+                "…",
+                color = c.sub,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onSelect(index); onMenu(item) }
+                    .padding(horizontal = 8.dp)
+            )
+        }
+        Text(
+            item.subtitleFor(settings),
+            color = c.sub,
+            fontSize = 17.sp,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

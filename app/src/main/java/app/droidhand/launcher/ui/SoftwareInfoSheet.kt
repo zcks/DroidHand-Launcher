@@ -621,6 +621,39 @@ val APP_INFO_MENUS = listOf("软件信息", "数据管理", "封面")
 
 /** The right-hand rows of the app sheet, indexed like [infoRows]. [size] is the du-read footprint. */
 fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: String? = null): List<InfoRow> {
+    // Moonlight 串流游戏：和 Steam 游戏共用六栏布局，信息来自 Moonlight 的配对主机。
+    if (a.isMoonlight) {
+        return when (menu) {
+            0 -> listOf(
+                InfoRow("open", "开始串流"),
+                InfoRow("name", "游戏名称", a.label),
+                InfoRow("rename", "重命名"),
+                InfoRow("cover", "设置封面"),
+                InfoRow("cover_clear", "恢复自动封面"),
+                InfoRow("pkg", "Moonlight 应用 ID", a.moonlightAppId?.toString() ?: "-"),
+                InfoRow("host", "串流主机", a.moonlightHostName?.takeIf { it.isNotBlank() } ?: (a.moonlightHostUuid ?: "-")),
+            )
+            1 -> listOf(
+                InfoRow("open", "打开 Moonlight 应用列表", "在 Moonlight 里刷新该主机的库"),
+                InfoRow("version", "应用列表来源", "Moonlight 缓存（由主机提供）"),
+            )
+            2 -> listOf(
+                InfoRow("size", "数据管理", "由 Moonlight 管理"),
+                InfoRow("path", "缓存来源", "Moonlight 应用列表缓存（只读）"),
+            )
+            3 -> listOf(
+                InfoRow("save", "保管保存数据", "游戏存档在 PC 上，由 PC / 主机管理"),
+            )
+            4 -> listOf(
+                InfoRow("hdr", "HDR 支持", if (a.moonlightHdr) "是" else "否"),
+                InfoRow("pc_uuid", "主机 UUID", a.moonlightHostUuid ?: "-"),
+                InfoRow("stream_note", "串流说明", "离开 Moonlight 或断网后会话结束，再点磁贴重新连接"),
+            )
+            else -> listOf(
+                InfoRow("pin", if (onHome) "从主页移除" else "添加到主页", if (onHome) "当前已在主页" else "未添加"),
+            )
+        }
+    }
     // Steam 游戏（DroidDeck）用和普通游戏一样的六栏布局，只是内容换成 DroidDeck 那边的信息。
     if (a.isSteam) {
         return when (menu) {
@@ -737,9 +770,17 @@ fun AppSoftwareSheet(
                         null
                     }
                     val coverFile = cover?.let { java.io.File(it) }
+                    val artFile = app.artPath?.let { java.io.File(it) }
                     if (coverFile != null && coverFile.isFile) {
                         coil.compose.AsyncImage(
                             model = coverFile,
+                            contentDescription = app.label,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.size(88.dp)
+                        )
+                    } else if (app.isMoonlight && artFile != null && artFile.isFile) {
+                        coil.compose.AsyncImage(
+                            model = artFile,
                             contentDescription = app.label,
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier.size(88.dp)
@@ -769,6 +810,9 @@ fun AppSoftwareSheet(
                     Text(
                         if (app.isSteam)
                             "由 DroidDeck 提供  |  Steam · id " + (app.steamId ?: "-")
+                        else if (app.isMoonlight)
+                            "Moonlight 串流  |  " + (app.moonlightHostName?.takeIf { it.isNotBlank() } ?: "PC") +
+                                " · AppId " + (app.moonlightAppId?.toString() ?: "-")
                         else
                             "Ver. " + (ver?.takeIf { it.isNotBlank() } ?: "1.0.0") + "  |  Android · " + app.pkg,
                         color = SubInk,
@@ -786,7 +830,7 @@ fun AppSoftwareSheet(
                     Modifier.width(500.dp).fillMaxHeight().padding(horizontal = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    (if (app.isSteam) infoMenus(onHome) else APP_INFO_MENUS).forEachIndexed { i, title ->
+                    (if (app.isSteam || app.isMoonlight) infoMenus(onHome) else APP_INFO_MENUS).forEachIndexed { i, title ->
                         val on = i == menuIndex
                         val card = Card
                         Box(
@@ -851,6 +895,7 @@ fun AppSoftwareSheet(
                         Text(
                             when {
                                 app.isSteam -> "Steam 游戏（DroidDeck）"
+                                app.isMoonlight -> "Moonlight 串流游戏"
                                 app.isGame -> "安卓游戏"
                                 else -> "安卓软件"
                             },
@@ -862,12 +907,18 @@ fun AppSoftwareSheet(
                         Text("软件介绍", color = SubInk, fontSize = 21.sp)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            if (app.isSteam)
-                                "由 DroidDeck 提供的 Steam 游戏，id ${app.steamId ?: "-"}。这里改的封面、名字只存在本机；" +
-                                    "游戏本体和存档仍在 DroidDeck / Steam 那边。"
-                            else
-                                "安装在本机上的安卓" + if (app.isGame) "游戏" else "软件" +
-                                    "。可以直接打开；「加入主页」决定它是否出现在主页游戏行里。",
+                            when {
+                                app.isSteam ->
+                                    "由 DroidDeck 提供的 Steam 游戏，id ${app.steamId ?: "-"}。这里改的封面、名字只存在本机；" +
+                                        "游戏本体和存档仍在 DroidDeck / Steam 那边。"
+                                app.isMoonlight ->
+                                    "由 Moonlight 串流 PC 上的应用（主机 ${app.moonlightHostName?.takeIf { it.isNotBlank() } ?: "PC"}）。" +
+                                        "游戏运行在 PC 上；离开 Moonlight 或断网后串流会话会结束，再点磁贴重新连接即可。" +
+                                        "这里改的封面、名字只存在本机。"
+                                else ->
+                                    "安装在本机上的安卓" + if (app.isGame) "游戏" else "软件" +
+                                        "。可以直接打开；「加入主页」决定它是否出现在主页游戏行里。"
+                            },
                             color = Ink,
                             fontSize = 21.sp,
                             lineHeight = 30.sp,
@@ -963,7 +1014,7 @@ fun AppSoftwareSheet(
                         }
                     },
                     enabled = if (level == 0) {
-                        (if (app.isSteam) infoMenus(onHome) else APP_INFO_MENUS).isNotEmpty()
+                        (if (app.isSteam || app.isMoonlight) infoMenus(onHome) else APP_INFO_MENUS).isNotEmpty()
                     } else rows.isNotEmpty(),
                 )
             }

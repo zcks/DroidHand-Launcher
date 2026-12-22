@@ -30,20 +30,14 @@ import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.PadAxes
 import app.droidhand.launcher.data.ScanLog
-import app.droidhand.launcher.data.ScreenShot
 import app.droidhand.launcher.data.ScreenshotAccessibility
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.StreamState
 import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.ui.LaunchCover
 import app.droidhand.launcher.ui.DroidHandApp
 import app.droidhand.launcher.ui.screenWakeTick
 
-/** 长按判定：按住 BACK 超过这个时长就算长按（约 0.5s）。 */
-private const val LONG_PRESS_MS = 500L
-/** 长按 BACK 呼出快速设置的时长（与无障碍服务一致）。 */
-private const val BACK_LONG_MS = 500L
-/** 双击 BACK（两次短按）判定的间隔（与无障碍服务一致）。 */
-private const val BACK_DOUBLE_MS = 300L
 
 class MainActivity : ComponentActivity() {
 
@@ -229,40 +223,7 @@ class MainActivity : ComponentActivity() {
         private val aliveInstances = java.util.concurrent.atomic.AtomicInteger(0)
     }
 
-    /**
-     * 前端键处理（不依赖 Compose 焦点）：弹层打开时焦点可能丢失。
-     * 系统返回键在这里不再特殊拦截——控制中心已移除，BACK 交还给系统默认处理。
-     */
-    /**
-     * 返回键手势（启动器前台）：长按 ≥500ms 呼出快速设置；双击（两次短按 ≤300ms）截图；
-     * 单击等双击窗口后再把原按下/抬起重放给系统（约 300ms 延迟）。
-     */
-    private var backDownAt = 0L
-    private var backLongFired = false
-    private var backWaitingSecond = false
-    private var backDoubleFired = false
-    private var backFirstDown: KeyEvent? = null
-    private var backFirstUp: KeyEvent? = null
-    private val backLongRunnable = Runnable {
-        if (backDownAt > 0L && !backLongFired && !backDoubleFired) {
-            backLongFired = true
-            KeyLog.write("act BACK long -> quick")
-            KeyRouter.homeLongPress?.invoke()
-        }
-    }
-    private val backSingleRunnable = Runnable {
-        backWaitingSecond = false
-        val down = backFirstDown
-        val up = backFirstUp
-        backFirstDown = null
-        backFirstUp = null
-        if (down != null && up != null) {
-            KeyLog.write("act BACK single -> forward")
-            deliverNormalKey(down)
-            deliverNormalKey(up)
-        }
-    }
-
+    /** 前端键处理（不依赖 Compose 焦点）：弹层打开时焦点可能丢失；BACK 完全交还系统默认。 */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         UiIdle.poke()
         // 刚从上位机游戏退回来时，手柄上可能还排着按键（退回首页那一下，或者手指没松开）。
@@ -270,83 +231,15 @@ class MainActivity : ComponentActivity() {
         if (SystemClock.uptimeMillis() < keyGuardUntil) {
             return true
         }
-        // 返回键手势：长按 ≥500ms 呼出快速设置；双击（两次短按 ≤300ms）截图；
-        // 单击松手 → 等 300ms 双击窗口后把原按下/抬起重放给系统，照常走原有返回链路（弹层/页面/IME 不变）。
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && resumed) {
-            when (event.action) {
-                KeyEvent.ACTION_DOWN -> {
-                    if (backWaitingSecond && !backDoubleFired) {
-                        watch.removeCallbacks(backSingleRunnable)
-                        backWaitingSecond = false
-                        backDoubleFired = true
-                        backDownAt = SystemClock.uptimeMillis()
-                        KeyLog.write("act BACK double -> shot")
-                        ScreenShot.capture(applicationContext, "act")
-                        return true
-                    }
-                    if (!backDoubleFired && event.repeatCount == 0) {
-                        backDownAt = SystemClock.uptimeMillis()
-                        backLongFired = false
-                        backFirstDown = KeyEvent(event)
-                        backFirstUp = null
-                        watch.removeCallbacks(backLongRunnable)
-                        watch.postDelayed(backLongRunnable, BACK_LONG_MS)
-                    }
-                    return true
-                }
-                KeyEvent.ACTION_UP -> {
-                    watch.removeCallbacks(backLongRunnable)
-                    if (backDoubleFired) {
-                        backDoubleFired = false
-                        backDownAt = 0L
-                        backFirstDown = null
-                        backFirstUp = null
-                        return true
-                    }
-                    val fired = backLongFired
-                    backDownAt = 0L
-                    backLongFired = false
-                    if (fired) {
-                        backFirstDown = null
-                        backFirstUp = null
-                        return true
-                    }
-                    backFirstUp = KeyEvent(event)
-                    backWaitingSecond = true
-                    watch.removeCallbacks(backSingleRunnable)
-                    watch.postDelayed(backSingleRunnable, BACK_DOUBLE_MS)
-                    return true
-                }
-            }
-        }
         return deliverNormalKey(event)
     }
 
     /** 原有的按键派发路径：Root 门禁 → 前端 handler → 系统。 */
     private fun deliverNormalKey(event: KeyEvent): Boolean {
-        // HOME 键：短按回前端主页/关快速设置，长按（≥500ms）呼出快速设置。
-        if (event.keyCode == KeyEvent.KEYCODE_HOME) {
-            when (event.action) {
-                KeyEvent.ACTION_DOWN -> {
-                    if (event.repeatCount == 0) homeDownAt = SystemClock.uptimeMillis()
-                }
-                KeyEvent.ACTION_UP -> {
-                    val held = SystemClock.uptimeMillis() - homeDownAt
-                    if (homeDownAt > 0L) {
-                        if (held >= LONG_PRESS_MS) {
-                            if (resumed) {
-                                KeyRouter.lastHomeLongAt = SystemClock.uptimeMillis()
-                                KeyLog.write("act HOME up(long) -> open quick")
-                                KeyRouter.homeLongPress?.invoke()
-                            }
-                        } else {
-                            KeyLog.write("act HOME up(short) -> home/close quick")
-                            KeyRouter.homeShortPress?.invoke()
-                        }
-                    }
-                    homeDownAt = 0L
-                }
-            }
+        // HOME 键：只保留短按回前端主页 / 关闭面板；长按 HOME 不再呼出快速设置（已改为右背键 M2）。
+        if (event.keyCode == KeyEvent.KEYCODE_HOME && event.action == KeyEvent.ACTION_UP) {
+            KeyLog.write("act HOME up -> home/close quick")
+            KeyRouter.homeShortPress?.invoke()
         }
         // Root 门禁页（未通过时）优先吃掉全部按键：A/Enter 重检，B/Back 退出，其余吞掉。
         KeyRouter.gate?.let { gate ->
@@ -368,7 +261,6 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private var homeDownAt = 0L
 
     /**
      * 摇杆的模拟量：KeyEvent 里只有"按下 L3/R3"，真正的推杆方向在轴事件里。
@@ -448,19 +340,14 @@ class MainActivity : ComponentActivity() {
             if (h != null) h() else KeyRouter.pendingOpenSettings = true
         }
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
-            // 长按 HOME 松手后系统同样会发 HOME intent；此时不要当作短按去 reset，否则刚呼出的快速设置会被关掉。
-            val sinceLong = SystemClock.uptimeMillis() - KeyRouter.lastHomeLongAt
-            if (sinceLong in 0..1000L) {
-                KeyLog.write("act onNewIntent HOME skip (long pressed ${sinceLong}ms ago)")
-            } else {
-                KeyRouter.homeShortPress?.invoke()
-            }
+            KeyRouter.homeShortPress?.invoke()
         }
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
+        StreamState.update(packageName, MainActivity::class.java.name)
         // 回到前端说明上一次启动已经结束/被用户取消，系统级遮罩不该还留着。
         LaunchCover.dismiss()
         UiIdle.foreground = true
@@ -549,9 +436,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startHomeMonitor() {
-        HomeKeyMonitor.start(
-            onLongPress = { KeyRouter.homeLongPress?.invoke() },
-            onShortPress = { KeyRouter.homeShortPress?.invoke() },
-        )
+        HomeKeyMonitor.start(onShortPress = { KeyRouter.homeShortPress?.invoke() })
     }
 }

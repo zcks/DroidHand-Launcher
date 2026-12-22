@@ -1,20 +1,21 @@
 # DroidHand Launcher
 
-> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.2.1**
+> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.3.0**
 
-DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴桌面，点开磁贴时把游戏文件或标题 ID 交给对应宿主启动。
+DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴桌面，点开磁贴时把游戏文件或标题 ID 交给对应宿主启动；也支持接入 Moonlight（月光·阿西西版），把已配对的 PC 主机作为主页串流设备磁贴，一键串流 PC 游戏。
 **它不模拟游戏、不内置游戏、不提供 ROM、密钥或系统固件**；游戏由用户自行安装的宿主应用运行，本启动器只负责界面与启动编排。
 
 本版本面向已 Root 的设备（休眠 / 重启 / 关机、系统级启动遮罩等能力需要 Root：Magisk / KernelSU / APatch；未授权时会被 Root 门禁拦截）。
 
 ## 功能特性
 
-- **主页**：游戏磁贴（1920×1080 设计空间，1dp=1 设计像素）、选中环、底部 Dock 6 键（全部游戏 / 启动器更新 / 相册 / 手柄 / 设置 / 电源）、最近游玩排序、主页手动排序、发现新游戏提示。
+- **主页**：本地游戏磁贴 + 每台已配对 Moonlight 主机的「串流设备磁贴」（1920×1080 设计空间，1dp=1 设计像素）、选中环、底部 Dock 6 键（全部游戏 / 启动器更新 / 相册 / 手柄 / 设置 / 电源）、最近游玩排序、主页手动排序、发现新游戏提示。
 - **游戏启动**：扫描共享目录 `DroidHand` 下按宿主分的子目录；自动从 NUP/NX/NSP/XCI 元数据（明文包免密钥：NUP/NX 容器、明文 NSP/XCI 读 NACP 标题、版本、发行商、图标与包清单；零售加密包退回文件名/标题 ID）读取中文标题、版本、发行商；可手动指定宿主、填写启动参数、指定封面、改名、隐藏/移出资料库。
 - **宿主支持**：
   - **Peanuts Native**（`dev.nxnative.android.peanuts`）
   - **Banana Native**（`dev.bananative.android`）
   - **DroidDeck**（`com.droiddeck.launcher`，Steam / PC 游戏；测试较少）
+  - **Moonlight 串流**（月光·阿西西版 `com.limelight.unofficialA`，兼容 `com.limelight`：读取已配对主机与 applist，每台主机在主页显示一块「串流设备磁贴」，支持在线 / 离线白天夜晚双封面与 LOCAL / FRP / IPV6 连接方式提示；需 Root 只读 Moonlight 私有数据）
   - **模拟器宿主**：Eden、Suyu、Lemon、Sudachi、yuzu、Kenji-NX、Skyline、Strato（按各自公开的 Activity / Intent 接口启动）
 - **共享目录**：`/storage/emulated/0/DroidHand/<宿主>/`（如 `DroidHand/Peanuts`、`DroidHand/Banana`），启动器自动创建；在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
 - **资料库**：我的游戏 / 安卓软件两栏、搜索与拼音首字母定位、排序、批量选择、游戏选项菜单。
@@ -22,18 +23,25 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 - **设置**：深色主题、界面玻璃效果、主页动效、锁屏设置（锁屏齿轮 / 亮屏弹出锁屏）、空闲屏保 / 自动熄屏（均可设为「关」）、界面/字体缩放、内置 MiSans 字体（可自选本地字体）。
 - **用户与音效**：多用户各自独立的封面/隐藏/游玩记录/启动参数；用户昵称与头像（12 张自绘预置头像或相册选图）；移动/确认/返回三个槽位可导入自定义音效或音效包。
 - **锁屏**：熄屏后亮屏时弹出（可开关）；按同一按键或点击空白处 N 次解锁（N 在 设置 → 显示与主题 → 解锁次数 调整，2–5，默认 3）。
-- **快速设置**：启动器内长按 BACK（≥500ms）呼出右侧悬浮卡片（浅色 / 深色主题跟随）：亮度、音量（触摸滑条 + 按住左右键无级调节）、飞行模式、蓝牙、Wi-Fi、性能选项、性能监控、全部设置；底部按键提示随焦点变化。
+- **快速设置**：按右背键 M2（BTN_Z）呼出右侧悬浮卡片（浅色 / 深色主题跟随）：亮度、音量（触摸滑条 + 按住左右键无级调节）、飞行模式、蓝牙、Wi-Fi、性能选项、性能监控、全部设置；底部按键提示随焦点变化。
   - **蓝牙 / Wi-Fi**：一级行显示实时连接状态（已连接 · SSID / 设备名、已开启 · 未连接、关闭），A 或点整行进二级页，开关内置二级页顶部（即时响应，失败自动回滚）。Wi-Fi 页显示当前连接详情（SSID / IP / 信号 / 频段 / 速率 / 安全，可点按刷新）、已保存网络与「打开系统 Wi-Fi 设置」；蓝牙页显示已配对设备、本机名称与「打开系统蓝牙设置」（需 `BLUETOOTH_CONNECT` 权限，未授权会引导去应用权限设置）。
   - **性能选项**：性能模式（正常 / 性能 / 高性能）、风扇模式（关闭 / 安静 / 智能 / 运动 / 自定义），Root 写入并回读。
   - **性能监控**：HUD 总开关、背景透明度（0%–80%）、8 个显示栏位、栏位布局与预览。
-- **全局快捷面板**：在游戏或其他 App 上方长按 BACK 呼出半透明全局面板（`QuickPanelActivity`）；单击 BACK 延迟 300ms 正常返回；双击 BACK 截图，保存到 `/sdcard/Pictures/Screenshots/DroidHand_*.png` 并加入相册（无障碍按键过滤服务）。
-- **性能监控 HUD**：8 项悬浮胶囊（FPS / CPU / GPU / 风速 / 内存 / 功耗 / 电池 / 时间）；CPU、GPU 合并显示「占用% 温度°C」；时间栏位离电显示「剩余 XhMMm」、充电显示「需充 XhMMm」、停充 / 满电显示「--」；功耗带正负号；旧配置 v1 / v2 / v3 自动迁移；竖屏 App 上方自动缩放适配、避开状态栏。
+- **Moonlight 串流**：
+  - **主页串流设备磁贴**：一台已配对主机 = 一块磁贴，与本地游戏同尺寸并排在本地游戏之后；在线显示树屋森林白天封面，离线自动切夜晚封面，主机名下方显示当前连接方式（`LOCAL` / `FRP` / `IPV6`）。在线按 A 直接进入 Desktop 串流；离线按 A 唤醒并显示倒计时与进度，上线后自动进入串流（B 取消）。
+  - **主机管理 / 串流设置**：Dock 手柄图标（宿主快速入口）→ 宿主总览 → Moonlight 主机管理；显示在线状态 / RTT / 当前运行应用 / Desktop AppId 识别状态，操作含打开 Moonlight 应用列表、刷新串流信息、打开 Moonlight（配对 / 管理主机）、在主页隐藏 / 显示主机、远程唤醒地址 / 密钥、测试远程唤醒；同时通过 mDNS 发现局域网里未配对的 Sunshine 主机。串流相关设置统一收进手柄入口，不再放在全局设置分组里。
+  - **远程唤醒**：支持把 Wake-on-LAN 交给局域网里的 NAS：掌机带 token 请求 HTTPS 接口 → frp → NAS 发魔术包 → 主机上线；未配置或失败时回退本机广播 WoL。
+  - **应用列表**：只用 `/applist` 解析该主机的 Desktop AppId（root 读取 Moonlight 缓存，或已配对证书 mTLS 直连 Sunshine 同步）；不下载 boxart、不生成封面、不维护每游戏隐藏/置顶/软件信息。
+  - **启动遮罩与 HUD**：点设备磁贴走系统级启动遮罩，等 Moonlight 串流页到前台（或停在 ShortcutTrampoline 1.2 秒兜底）后撤掉；加载遮罩与「关闭软件」确认框使用当前树屋封面。串流中 HUD 自动切换为 6 项（FPS / 码率 / 延迟 / 功耗 / 电池 / 时间），延迟在串流期间每 5 秒刷新。
+  - **串流内控制**：串流中按左背键 M1（BTN_C）发送 Steam 菜单键（BTN_MODE）；按右背键 M2（BTN_Z）呼出快速设置面板（多一行「退出串流」，同时保留亮度 / 音量 / 性能选项 / HUD 等）；BACK 保持游戏默认。退出串流会先调 Sunshine HTTPS `/cancel`（mTLS），随后立刻结束 Moonlight 并回到主页（防止自动重连）。
+- **全局快捷面板 / 背键**：RP6 右背键 M2（BTN_Z）开关半透明全局面板（`QuickPanelActivity`），左背键 M1（BTN_C）仅在 Moonlight 串流中发送 Steam 菜单键（BTN_MODE）；BACK 完全保持系统 / 游戏默认行为（无障碍按键过滤服务只处理这两个背键与串流状态识别）。
+- **性能监控 HUD**：8 项悬浮胶囊（FPS / CPU / GPU / 风速 / 内存 / 功耗 / 电池 / 时间）；Moonlight 串流中自动切为 6 项串流监控（FPS / 码率 / 延迟 / 功耗 / 电池 / 时间）；CPU、GPU 合并显示「占用% 温度°C」；时间栏位离电显示「剩余 XhMMm」、充电显示「需充 XhMMm」、停充 / 满电显示「--」；功耗带正负号；旧配置 v1 / v2 / v3 自动迁移；竖屏 App 上方自动缩放适配、避开状态栏。
 - **统一胶囊提示**：Toast / 截图提示统一为白色自适应胶囊（单行 / 两行，自动避让底部按键提示）。
 - **相册**：读取系统相册图片/视频，全屏查看、分享、删除。
 - **电源菜单**：休眠 / 重启 / 关机（Root 时通过 su 执行）。
 - **存档与数据**：软件信息里查看存档大小、备份到 `DroidHandSaves`、从最近备份还原；存储清理；配置导出/导入 zip。
 - **手柄按键测试**：显示手柄正面示意图并点亮当前按下的键。
-- **启动遮罩**：启动游戏时在宿主之上显示系统级悬浮遮罩（Root 时自动授予权限）。
+- **启动遮罩**：启动游戏 / 串流时在宿主之上显示系统级悬浮遮罩（Root 时自动授予权限），串流使用当前主机封面。
 - **自更新**：Dock「启动器更新」读取你在设置里手填的 `update.json` 地址，下载后校验 sha256；未填写时会提示未配置，可自行下载新版。
 - **游戏简介**：联网从 Steam 商店与百度/必应搜索抓取简介（可关闭）。
 
@@ -43,8 +51,9 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 - arm64-v8a
 - Root（Magisk / KernelSU / APatch）
 - 已安装任一支持的宿主 App
+- 可选：已安装 Moonlight（月光·阿西西版）并配对了一台 Sunshine / NVIDIA GameStream 主机（串流功能需要 Root 读取 Moonlight 数据；远程唤醒可配 NAS 接口）
 - 当前主要在 Retroid Pocket 6 上验证
-- 可选权限：通知（HUD 前台服务常驻通知）、悬浮窗（HUD / 启动遮罩 / 胶囊提示）、无障碍（全局 BACK 手势）、蓝牙（蓝牙二级页详情）
+- 可选权限：通知（HUD 前台服务常驻通知）、悬浮窗（HUD / 启动遮罩 / 胶囊提示）、无障碍（背键 M1/M2 与串流状态识别）、蓝牙（蓝牙二级页详情）、局域网（mDNS 发现 Sunshine 主机）
 
 ## 从源码构建
 
@@ -68,10 +77,10 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 │   ├── MainActivity.kt          入口 Activity（按键注入、HOME 监听、启动参数）
 │   ├── QuickPanelActivity.kt    全局快速设置面板（游戏 / 其他 App 上方半透明窗口）
 │   ├── PerfHudService.kt        性能监控悬浮 HUD 前台服务
-│   ├── ScreenshotAccessibilityService.kt  全局长按 / 双击 BACK 手势（无障碍按键过滤）
+│   ├── ScreenshotAccessibilityService.kt  全局背键（M1/M2）与前台串流状态识别（无障碍按键过滤）
 │   ├── UpdateHelperService.kt   自更新静默安装后的拉起助手（独立进程 :upd）
-│   ├── data/                    扫描/宿主/存储/启动/更新/音效/存档/HUD 配置与监控等数据层
-│   └── ui/                      Compose 界面（App.kt 为状态机与按键分发；QuickSettings.kt 快速设置；CapsuleNotify.kt 统一提示）
+│   ├── data/                    扫描/宿主/存储/启动/更新/音效/存档/HUD 配置与监控/Moonlight 串流等数据层
+│   └── ui/                      Compose 界面（App.kt 为状态机与按键分发；QuickSettings.kt 快速设置；MoonlightScreens.kt 主机管理；CapsuleNotify.kt 统一提示）
 ├── app/src/main/res/            资源（字体、音效、图标）
 ├── app/src/main/assets/         title-names.json、pinyin_initials.txt、licenses/
 ├── tools/make_sfx_own.py        内置音效合成脚本（原创，GPL-3.0）

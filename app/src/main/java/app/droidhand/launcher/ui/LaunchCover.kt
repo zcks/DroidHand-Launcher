@@ -30,10 +30,12 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import app.droidhand.launcher.data.ScanLog
 import app.droidhand.launcher.data.SessionGuard
+import app.droidhand.launcher.data.StreamState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -194,6 +196,57 @@ object LaunchCover {
                 try { proc?.destroy() } catch (_: Exception) {}
                 if (rootProc === proc) rootProc = null
             }
+        }
+    }
+
+    /**
+     * Moonlight 串流启动：等 com.limelight.Game 到前台后撤遮罩。
+     * 优先用无障碍窗口状态；无障碍没连接时退回 root dumpsys 轮询；超时也撤，免得挡住用户。
+     */
+    fun watchStream(ctx: Context, packages: List<String>, timeoutMs: Long = 15_000L) {
+        val gen = generation
+        watchJob?.cancel()
+        try { rootProc?.destroy() } catch (_: Exception) {}
+        rootProc = null
+        if (packages.isEmpty()) return
+        watchJob = scope.launch {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            var trampolineSince = 0L
+            while (isActive && System.currentTimeMillis() < deadline) {
+                val pkg = StreamState.foregroundPkg
+                val cls = StreamState.foregroundClass
+                val top = if (StreamState.accessibilityAlive) {
+                    StreamState.isMoonlightGame(packages)
+                } else {
+                    val out = SessionGuard.suOut(
+                        "dumpsys window 2>/dev/null | grep -m2 -E 'mCurrentFocus|mFocusedApp'", 1_500L
+                    ).orEmpty()
+                    packages.any { out.contains("$it/") } && out.contains("com.limelight.Game")
+                }
+                if (top) {
+                    // 让 Moonlight 自己的连接/首帧画面先出来一点，再撤封面。
+                    delay(450)
+                    main.post { if (generation == gen) dismissInternal() }
+                    return@launch
+                }
+                // Moonlight 弹出确认框 / 停在 ShortcutTrampoline 超过 1.2 秒：撤遮罩，别挡住它的提示。
+                val onTrampoline = if (StreamState.accessibilityAlive) {
+                    pkg in packages && cls?.contains("ShortcutTrampoline") == true
+                } else {
+                    false
+                }
+                if (onTrampoline) {
+                    if (trampolineSince == 0L) trampolineSince = System.currentTimeMillis()
+                    else if (System.currentTimeMillis() - trampolineSince > 1_200L) {
+                        main.post { if (generation == gen) dismissInternal() }
+                        return@launch
+                    }
+                } else {
+                    trampolineSince = 0L
+                }
+                delay(120)
+            }
+            main.post { if (generation == gen) dismissInternal() }
         }
     }
 

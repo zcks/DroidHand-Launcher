@@ -37,7 +37,7 @@ import java.io.File
  */
 @Composable
 fun CloseSoftwareDialog(
-    game: GameEntry?,
+    title: String?,
     cover: String?,
     index: Int,
     onPick: (Int) -> Unit,
@@ -72,12 +72,12 @@ fun CloseSoftwareDialog(
                     if (file != null && file.isFile) {
                         AsyncImage(
                             model = file,
-                            contentDescription = game?.name,
+                            contentDescription = title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.size(236.dp)
                         )
                     } else {
-                        Text(game?.name?.take(1) ?: "●", color = Color(0xFF8A8A8A), fontSize = 76.sp)
+                        Text(title?.take(1) ?: "●", color = Color(0xFF8A8A8A), fontSize = 76.sp)
                     }
                 }
                 Spacer(Modifier.width(48.dp))

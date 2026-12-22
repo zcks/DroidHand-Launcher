@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.wifi.WifiManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,14 +46,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -60,12 +65,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Offset as GeoOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import app.droidhand.launcher.R
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.Settings
 
@@ -87,6 +95,12 @@ sealed class HomeTile {
     data class App(val a: AppInfo) : HomeTile() {
         override val label: String get() = a.label
         override val key: String get() = a.key
+    }
+
+    /** 一台 Moonlight 主机 = 一块「串流设备磁贴」。 */
+    data class Stream(val host: MoonlightList.Host) : HomeTile() {
+        override val label: String get() = host.label
+        override val key: String get() = host.key
     }
 }
 
@@ -176,6 +190,13 @@ fun HomeScreen(
     val wRatio = pageW / 1920.dp
     val listState = rememberLazyListState()
     val focused = tiles.getOrNull(selected)
+    val focusedKey = when (val f = focused) {
+        is HomeTile.Game -> f.e.key
+        is HomeTile.App -> f.a.key
+        is HomeTile.Stream -> f.host.key
+        else -> null
+    }
+    val focusedStream = (focused as? HomeTile.Stream)?.host
 
     // 焦点移动时整行平滑滑过去（原来 scrollToItem 是一下跳到位的）。第一次进入不滑，
     // 直接落在选中项上，免得从第 0 张飞过来。
@@ -364,6 +385,20 @@ fun HomeScreen(
                     }
                 }
             }
+        } else if (focused is HomeTile.Stream) {
+            Row(
+                Modifier.offset(x = D.rowInset * wRatio + D.tile + 16.dp, y = badgeY),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(c.surface)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Text("Moonlight 串流", color = c.sub, fontSize = 19.sp)
+                }
+            }
         }
 
         if (tiles.isEmpty()) {
@@ -434,7 +469,16 @@ fun HomeScreen(
                                 cover = settings.covers[tile.a.key],
                                 selected = sel,
                                 onClick = { onSelect(i); onLaunch(tile) },
-                                fx = fx
+                                fx = fx,
+                                running = runningAlive && runningKey == tile.a.key,
+                                runningAvatar = runningAvatar,
+                                runningUserName = runningUserName,
+                            )
+                            is HomeTile.Stream -> HomeStreamTile(
+                                host = tile.host,
+                                selected = sel,
+                                onClick = { onSelect(i); onLaunch(tile) },
+                                fx = fx,
                             )
                         }
                     }
@@ -505,18 +549,189 @@ fun HomeScreen(
                         HintAction("▼", "返回卡片"),
                     )
                     else -> listOf(
-                        HintAction("+", "软件信息", onClick = onSoftwareInfo, enabled = tiles.isNotEmpty()),
+                        HintAction(
+                            "+",
+                            if (focusedStream != null) "主机管理" else "软件信息",
+                            onClick = onSoftwareInfo,
+                            enabled = tiles.isNotEmpty(),
+                        ),
                         HintAction("X", "关闭软件", onClick = onCloseSoftware),
                         HintAction(
                             "A",
-                            if (runningAlive && runningKey != null &&
-                                (focused as? HomeTile.Game)?.e?.key == runningKey) "继续游戏" else "开始游戏",
+                            when {
+                                focusedStream != null -> when {
+                                    focusedStream.waking -> "取消唤醒"
+                                    focusedStream.online -> "进入串流"
+                                    else -> "唤醒主机"
+                                }
+                                runningAlive && runningKey != null && focusedKey == runningKey -> "继续游戏"
+                                else -> "开始游戏"
+                            },
                             onClick = onStart,
                             enabled = tiles.isNotEmpty(),
                         ),
                     )
                 }
             )
+        }
+    }
+}
+
+/** 一台 Moonlight 主机的「串流设备磁贴」：在线 / 离线 / 唤醒中三态。 */
+@Composable
+private fun HomeStreamTile(
+    host: MoonlightList.Host,
+    selected: Boolean,
+    onClick: () -> Unit,
+    fx: Boolean = true,
+) {
+    val c = LocalDroidHand.current
+    val slot = D.tile
+    val box = (slot + D.tileRingGrow * 2) * D.tileFocusMax
+    val focus by animateFloatAsState(
+        if (selected) 1f else 0f,
+        tween(if (fx) D.tileAnimMs else 0, easing = FastOutSlowInEasing),
+        label = "streamTileFocus"
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(if (fx && pressed) 0.96f else 1f, tween(if (fx) 90 else 0), label = "streamTilePress")
+    val ringAlpha by animateFloatAsState(
+        if (selected) 1f else 0f,
+        tween(if (fx) 140 else 0),
+        label = "streamTileRing"
+    )
+    val scale = if (fx) (1f + (D.tileFocusMax - 1f) * focus) * press else 1f
+    val dayAlpha by animateFloatAsState(
+        if (host.online) 1f else 0f,
+        tween(if (fx) 500 else 0),
+        label = "streamDayNight"
+    )
+    var now by remember(host.waking, host.wakeDeadline) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(host.waking, host.wakeDeadline) {
+        while (host.waking) {
+            now = System.currentTimeMillis()
+            delay(500)
+        }
+    }
+    val statusText = when {
+        host.waking -> {
+            val left = ((host.wakeDeadline - now).coerceAtLeast(0L) / 1000L).toInt()
+            "正在唤醒 %02d:%02d".format(left / 60, left % 60)
+        }
+        host.online -> "在线" + (host.rttMs?.let { " · ${it} ms" } ?: "")
+        else -> "离线 · 按 A 唤醒"
+    }
+    val dotColor = when {
+        host.waking -> Color(0xFFF59E0B)
+        host.online -> Color(0xFF2DBE60)
+        else -> Color(0xFF9CA3AF)
+    }
+    val pillTextColor = when {
+        host.waking -> Color(0xFFFFE7B8)
+        host.online -> Color(0xFFE7FFEF)
+        else -> Color(0xFFE8ECFF)
+    }
+    Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
+        Box(Modifier.requiredSize(box), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(slot)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(slot)
+                        .clip(RoundedCornerShape(D.tileRadius))
+                        .clickable(interactionSource = interaction, indication = null) { onClick() },
+                ) {
+                    // 夜晚（离线）打底，在线时白天封面淡入：同一构图，在线=白天，离线=夜晚。
+                    Image(
+                        painter = painterResource(R.drawable.stream_cover_treehouse_night),
+                        contentDescription = host.label,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (dayAlpha > 0f) {
+                        Image(
+                            painter = painterResource(R.drawable.stream_cover_treehouse_day),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().alpha(dayAlpha)
+                        )
+                    }
+                    // 底部压暗，保证封面标题与状态小胶囊在任何画面上可读。
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.56f to Color.Transparent,
+                                    1f to Color(0xA0000000),
+                                )
+                            )
+                    )
+                    Column(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 24.dp, end = 170.dp, bottom = 22.dp)
+                    ) {
+                        Text(
+                            host.label,
+                            color = Color.White,
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (host.online) host.connectionKind ?: "ONLINE" else "TREEHOUSE",
+                            color = Color.White.copy(alpha = 0.82f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.4.sp,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 18.dp, bottom = 18.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (host.waking) Color(0xB03A2A10) else Color(0x9A050910))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
+                        Text(statusText, color = pillTextColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    if (host.waking && host.wakeDeadline > 0L) {
+                        val leftMs = (host.wakeDeadline - now).coerceIn(0L, 90_000L)
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .background(Color(0x55000000))
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth((1f - leftMs / 90_000f).coerceIn(0.02f, 1f))
+                                    .height(6.dp)
+                                    .background(Color(0xFFF59E0B))
+                            )
+                        }
+                    }
+                }
+                FocusRing(slot = slot, box = box, radius = D.tileRadius, alpha = ringAlpha)
+            }
         }
     }
 }
@@ -532,6 +747,9 @@ private fun HomeAppTile(
     selected: Boolean,
     onClick: () -> Unit,
     fx: Boolean = true,
+    running: Boolean = false,
+    runningAvatar: String? = null,
+    runningUserName: String = "",
 ) {
     val c = LocalDroidHand.current
     val slot = D.tile
@@ -604,6 +822,18 @@ private fun HomeAppTile(
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
+                    }
+                    // 串流游戏「正在游玩」徽标与本地游戏同一套。
+                    if (running) {
+                        if (selected) {
+                            RunningBadge(
+                                avatar = runningAvatar,
+                                name = runningUserName,
+                                modifier = Modifier.align(Alignment.BottomEnd)
+                            )
+                        } else {
+                            RunningMiniBadge(modifier = Modifier.align(Alignment.BottomEnd))
+                        }
                     }
                 }
                 // 焦点环画在卡片外侧（收细贴边），随卡片一起缩放。

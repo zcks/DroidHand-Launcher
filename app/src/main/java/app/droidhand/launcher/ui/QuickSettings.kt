@@ -111,6 +111,8 @@ object QuickItems {
     const val PERF = 5
     const val HUD = 6
     const val ALL = 7
+    /** 仅串流中出现在一级面板末尾：取消 Sunshine 会话并回到 DroidHand。 */
+    const val STREAM_EXIT = 8
 
     val rows: List<QuickRow> = listOf(
         QuickRow(BRIGHT, "亮度", QuickRowKind.SLIDER),
@@ -122,6 +124,10 @@ object QuickItems {
         QuickRow(HUD, "性能监控", QuickRowKind.SUBPAGE),
         QuickRow(ALL, "全部设置", QuickRowKind.ACTION),
     )
+    val streamRows: List<QuickRow> = rows + QuickRow(STREAM_EXIT, "退出串流", QuickRowKind.ACTION)
+
+    /** 串流时多一行「退出串流」，其余行序不变。 */
+    fun rowsFor(streaming: Boolean): List<QuickRow> = if (streaming) streamRows else rows
     val COUNT: Int get() = rows.size
     val labels: List<String> = rows.map { it.title }
 }
@@ -367,6 +373,8 @@ fun QuickSettings(
     onBleSubClose: () -> Unit = {},
     onBleToggle: (Boolean) -> Unit = {},
     onOpenBleSettings: () -> Unit = {},
+    /** Moonlight 串流中：一级面板追加「退出串流」行。 */
+    streaming: Boolean = false,
 ) {
     val c = LocalDroidHand.current
     val pal = remember(c) { qsPalette(c) }
@@ -517,6 +525,7 @@ fun QuickSettings(
                         angle = angle,
                         onPick = onPick,
                         onSlide = onSlide,
+                        streaming = streaming,
                     )
                 }
             }
@@ -529,6 +538,7 @@ fun QuickSettings(
                     else -> 0
                 },
                 mainId = index,
+                streaming = streaming,
             )
         }
     }
@@ -583,12 +593,12 @@ private fun HeaderBar(title: String, st: QuickState, pal: QsPalette, c: DroidHan
 
 /** 底部按键提示条：线 + 右对齐的「徽标 + 文案」。mode 0 一级 / 1 性能监控 / 2 性能选项 / 3 Wi-Fi·蓝牙。 */
 @Composable
-private fun Footer(pal: QsPalette, mode: Int, mainId: Int = 0) {
+private fun Footer(pal: QsPalette, mode: Int, mainId: Int = 0, streaming: Boolean = false) {
     val hints = when (mode) {
         1 -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(0, "切换"), QsHint(1, "返回"))
         2 -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(0, "切换档位"), QsHint(1, "返回"))
         3 -> listOf(QsHint(2, "选行"), QsHint(0, "切换/打开"), QsHint(1, "返回"))
-        else -> when (QuickItems.rows.getOrNull(mainId)?.kind) {
+        else -> when (QuickItems.rowsFor(streaming).getOrNull(mainId)?.kind) {
             QuickRowKind.SLIDER -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(1, "返回"))
             QuickRowKind.SWITCH -> listOf(QsHint(2, "选行"), QsHint(0, "切换"), QsHint(1, "返回"))
             else -> listOf(QsHint(2, "选行"), QsHint(0, "打开"), QsHint(1, "返回"))
@@ -727,12 +737,15 @@ private fun MainBody(
     angle: Float,
     onPick: (Int) -> Unit,
     onSlide: (Int, Int) -> Unit,
+    streaming: Boolean = false,
 ) {
+    val rows = QuickItems.rowsFor(streaming)
+    val rowH = if (streaming) 74.dp else ROW_H
     Column(
         Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(ROW_GAP)
     ) {
-        QuickItems.rows.forEach { row ->
+        rows.forEach { row ->
             val focused = index == row.id
             val value = when (row.id) {
                 QuickItems.BRIGHT -> st.brightness
@@ -749,6 +762,7 @@ private fun MainBody(
                 QuickItems.HUD -> if (st.perfHud) "已开启" else "关闭"
                 QuickItems.WIFI -> wifiStatusText(st.wifi, st.wifiDetail)
                 QuickItems.BLUETOOTH -> bleStatusText(st.bluetooth, st.bleDetail)
+                QuickItems.STREAM_EXIT -> "取消 PC 会话"
                 else -> null
             }
             val iconDim = when (row.id) {
@@ -757,7 +771,7 @@ private fun MainBody(
                 QuickItems.WIFI -> !st.wifi
                 else -> false
             }
-            RowCard(focused, pal, angle, onClick = { onPick(row.id) }) {
+            RowCard(focused, pal, angle, onClick = { onPick(row.id) }, height = rowH) {
                 Row(
                     Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -827,6 +841,7 @@ private fun RowIcon(id: Int, pal: QsPalette, dim: Boolean = false) {
             QuickItems.WIFI -> Glyph(Glyph.WIFI, tint, 40.dp, strokeWidth = 3.2.dp)
             QuickItems.PERF -> GaugeGlyph(tint, 36.dp)
             QuickItems.HUD -> MonitorGlyph(tint, 36.dp)
+            QuickItems.STREAM_EXIT -> Glyph(Glyph.POWER, tint, 36.dp, strokeWidth = 3.dp)
             else -> GridGlyph(tint, 34.dp)
         }
     }

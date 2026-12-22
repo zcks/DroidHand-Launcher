@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.droidhand.launcher.R
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.AppList
 import app.droidhand.launcher.data.AutoCovers
@@ -123,10 +124,12 @@ import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.byLetter
 import app.droidhand.launcher.data.kindOf
 import app.droidhand.launcher.data.libraryColumns
+import app.droidhand.launcher.data.libraryOrder
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.statsFor
 import app.droidhand.launcher.data.rekeyByTitleIds
 import app.droidhand.launcher.data.SteamList
+import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.StorageReport
 import app.droidhand.launcher.data.StorageUsage
@@ -149,7 +152,7 @@ import java.util.Locale
 /** 普通可变引用持有者：用于按键回调这类「组合期间刷新、回调里读取」的值，避免被 Compose 快照冻结。 */
 private class Ref<T>(var value: T? = null)
 
-enum class Page { HOME, LIBRARY, PIN, SETTINGS, ALBUM, DETAIL, PAD }
+enum class Page { HOME, LIBRARY, PIN, SETTINGS, ALBUM, DETAIL, PAD, HOSTS, MOONLIGHT }
 
 /** 缩放档位循环：85% → 90% → … → 115% → 回到 85%。 */
 private val SCALE_STEPS = floatArrayOf(0.85f, 0.9f, 0.95f, 1.0f, 1.05f, 1.1f, 1.15f)
@@ -434,6 +437,7 @@ private fun AppRoot(
     // P4-1：「正在游玩」徽标的数据源——哪张卡在跑（Store 里不消费的那份记录）和它是否还活着。
     val running by Store.running.collectAsState()
     val runAlive by Liveness.observed.collectAsState()
+    val mlHosts by MoonlightList.hosts.collectAsState()
 
     // 游戏介绍资料库启动初始化一次；解析 JSON 是 I/O，放后台跑。
     LaunchedEffect(Unit) {
@@ -466,6 +470,12 @@ private fun AppRoot(
     var setGroup by remember { mutableStateOf(0) }
     // Settings focus level: 0 = the group list on the left, 1 = the rows of that group on the right.
     var setLevel by remember { mutableStateOf(0) }
+    // Moonlight 主机管理页：0 = 左侧主机列表，1 = 右侧操作列表。
+    var moonHostIndex by remember { mutableStateOf(0) }
+    var moonFocus by remember { mutableStateOf(0) }
+    var moonActionIndex by remember { mutableStateOf(0) }
+    var hostHubIndex by remember { mutableStateOf(0) }
+    var moonBackToHosts by remember { mutableStateOf(true) }
 
     /** 手柄按键测试页：当前按住的键码 → true；lastPadKey 是最近按下的那个（显示用）。 */
     val padPressed = remember { mutableStateMapOf<Int, Boolean>() }
@@ -519,7 +529,7 @@ private fun AppRoot(
     var powerLevel by remember { mutableStateOf(0) }
     var powerIndex by remember { mutableStateOf(0) }
 
-    // 快速设置面板（触发：长按 HOME）。开关/滑条值全部来自系统真实状态（打开面板时读，
+    // 快速设置面板（触发：右背键 M2）。开关/滑条值全部来自系统真实状态（打开面板时读，
     // 每次改动后读回），改不动的项会 toast 提示；见 data/QuickSys.kt。
     var quickOpen by remember { mutableStateOf(false) }
     var quickIndex by remember { mutableStateOf(0) }
@@ -573,8 +583,6 @@ private fun AppRoot(
     // Activity 按键回调里读到的快照不可见，会让按键路由永远停在第一帧的闭包上
     // （表现为设置/用户等捕获的普通值全部陈旧）。用普通对象持有，读写立即可见。
     val handleKeyRef = remember { Ref<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>() }
-    // 长按 HOME 的回调同样走 ref 转一手：注册只做一次，真正逻辑每次重组刷新，避免捕获旧状态。
-    val homeLongPressRef = remember { Ref<() -> Unit>() }
     // 短按 HOME：退出快速设置。
     val homeShortPressRef = remember { Ref<() -> Unit>() }
     DisposableEffect(Unit) {
@@ -588,7 +596,6 @@ private fun AppRoot(
             }
         }
         KeyRouter.handler = mine
-        KeyRouter.homeLongPress = { homeLongPressRef.value?.invoke() }
         KeyRouter.homeShortPress = { homeShortPressRef.value?.invoke() }
         KeyRouter.armed = true
         KeyLog.write("ui install h=${System.identityHashCode(mine)}")
@@ -597,7 +604,6 @@ private fun AppRoot(
             KeyLog.write("ui dispose stillMine=$stillMine")
             if (stillMine) {
                 KeyRouter.handler = null
-                KeyRouter.homeLongPress = null
                 KeyRouter.homeShortPress = null
                 KeyRouter.openSettings = null
                 KeyRouter.armed = false
@@ -838,10 +844,11 @@ private fun AppRoot(
         libraryColumns(games, apps, settings)
     }
     val libItems = if (libTab == LibTab.GAMES) libColumns.first else libColumns.second
-    val shownLib = remember(libItems, libLetter, libSearch) {
+    val shownLib = remember(libItems, libTab, libLetter, libSearch) {
         val q = libSearch.trim()
-        if (q.isEmpty()) libItems.byLetter(libLetter)
+        val filtered = if (q.isEmpty()) libItems.byLetter(libLetter)
         else libItems.filter { it.matchesSearch(q) }
+        filtered.libraryOrder(libTab)
     }
     LaunchedEffect(libSearch) {
         libIndex = 0
@@ -855,30 +862,12 @@ private fun AppRoot(
     // added with 加入主页, in the order they were added. Games are on home by default — removing
     // one only hides it, so the row never collapses when the first pin arrives.
     // 1.0.286：按「最近游玩」排序（玩过的按 lastPlayed 新→旧在前，没玩过的保持扫描顺序在后）。
-    val homeTiles = remember(games, apps, settings.homePins, settings.homeHidden, settings.libHidden, settings.homeOrder, settings.lastPlayed, settings.playtime) {
-        val byKey = apps.associateBy { it.key }
-        val orderIndex = settings.homeOrder.withIndex().associate { it.value to it.index }
-        val gameTiles = games.filter { it.key !in settings.homeHidden && it.key !in settings.libHidden }
-            .sortedWith(
-                compareBy<GameEntry> { orderIndex[it.key] ?: Int.MAX_VALUE }
-                    .thenByDescending { if (orderIndex[it.key] == null) (settings.statsFor(it).second ?: Long.MIN_VALUE) else 0L }
-            )
-            .map { HomeTile.Game(it) }
-        gameTiles +
-            settings.homePins.filter { it !in settings.libHidden }
-                .mapNotNull { byKey[it] }.map { HomeTile.App(it) }
+    val homeTiles = remember(games, apps, mlHosts, settings.homePins, settings.homeHidden, settings.libHidden, settings.homeOrder, settings.lastPlayed, settings.playtime, settings.gameNames) {
+        computeHomeTiles(games, apps, settings, mlHosts)
     }
-    // 游玩统计：有累计时长或上次游玩记录的游戏，按累计时长倒序（同长按上次游玩新到旧）。
-    val statsList = remember(games, settings.playtime, settings.lastPlayed) {
-        games.map { g ->
-            val (ms, last) = settings.statsFor(g)
-            PlayStat(
-                name = g.name,
-                playedMs = ms,
-                lastMs = last,
-            )
-        }.filter { it.playedMs > 0L || it.lastMs != null }
-            .sortedWith(compareByDescending<PlayStat> { it.playedMs }.thenByDescending { it.lastMs ?: 0L })
+    // 游玩统计：有累计时长或上次游玩记录的游戏/串流游戏，按累计时长倒序（同长按上次游玩新到旧）。
+    val statsList = remember(games, apps, settings.playtime, settings.lastPlayed, settings.gameNames) {
+        computePlayStats(games, apps, settings)
     }
 
     // ---- 资料库批量管理：多选后加入主页 / 从主页隐藏 / 移出资料库（不删原文件） ----
@@ -903,14 +892,13 @@ private fun AppRoot(
         if (libSel.isEmpty()) return
         val keys = libSel
         val all = (libColumns.first + libColumns.second).associateBy { it.key }
-        val gameKeys = keys.filter { all[it] is LibItem.Game }.toSet()
-        val appKeys = keys.filter { all[it] is LibItem.App }.toSet()
+        val pinnedAppKeys = keys.filter { all[it] is LibItem.App }.toSet()
         Store.update { st ->
             val pins = st.homePins.toMutableList()
-            for (k in appKeys) if (k !in pins) pins.add(k)
+            for (k in pinnedAppKeys) if (k !in pins) pins.add(k)
             st.copy(
                 homePins = pins,
-                homeHidden = st.homeHidden.filter { it !in gameKeys },
+                homeHidden = st.homeHidden.filter { it !in pinnedAppKeys },
                 libHidden = st.libHidden.filter { it !in keys },
             )
         }
@@ -923,10 +911,13 @@ private fun AppRoot(
         if (libSel.isEmpty()) return
         val keys = libSel
         val all = (libColumns.first + libColumns.second).associateBy { it.key }
-        val gameKeys = keys.filter { all[it] is LibItem.Game }.toSet()
+        val hiddenKeys = keys.filter { k ->
+            val it = all[k]
+            it is LibItem.Game || (it is LibItem.App && it.a.isMoonlight)
+        }.toSet()
         Store.update { st ->
             st.copy(
-                homeHidden = (st.homeHidden + gameKeys).distinct(),
+                homeHidden = (st.homeHidden + hiddenKeys).distinct(),
                 homePins = st.homePins.filter { it !in keys },
             )
         }
@@ -989,7 +980,7 @@ private fun AppRoot(
         val all = (libColumns.first + libColumns.second).associateBy { it.key }
         val keys = libSel.filter { key ->
             val a = (all[key] as? LibItem.App)?.a
-            a != null && !a.isSteam
+            a != null && !a.isSteam && !a.isMoonlight
         }
         if (keys.isEmpty()) {
             toast(ctx, "选中项里没有可卸载的应用")
@@ -1050,7 +1041,27 @@ private fun AppRoot(
         SteamList.onArtReady = {
             scope.launch { apps = AppList.installed(ctx) }
         }
-        apps = AppList.installed(ctx)
+        // Moonlight 主机（配对数据 + Desktop AppId）需要 root 只读私有缓存，放 IO 线程。
+        withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
+        apps = withContext(Dispatchers.IO) { AppList.installed(ctx) }
+    }
+
+    // 列表变短时把光标收回到有效范围。
+    LaunchedEffect(mlHosts.size) {
+        if (moonHostIndex > mlHosts.lastIndex) moonHostIndex = mlHosts.lastIndex.coerceAtLeast(0)
+    }
+    LaunchedEffect(hosts.size) {
+        if (hostHubIndex > hosts.size) hostHubIndex = hosts.size.coerceAtLeast(0)
+    }
+
+    // 前台每 15 秒轻量探一次主机，处理 PC 开/关机但网络没变的情况；后台不探。
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000)
+            if (!UiIdle.foreground) continue
+            if (MoonlightList.hosts.value.isEmpty()) continue
+            withContext(Dispatchers.IO) { MoonlightList.probeHosts(ctx) }
+        }
     }
 
     // DroidDeck 每 30 秒刷一次「前端文件」目录（装游戏会加文件，删游戏会删文件）。
@@ -1204,6 +1215,8 @@ private fun AppRoot(
         if (settings.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, settings.coverBase)) {
             games = withCovers(scanned)
         }
+        // 从 Moonlight 回来 / 刚配对完 / 刚改过地址：自动刷新串流主机。
+        withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
     }
 
     // 1.0.289：网络恢复时自动补一次缺的封面（之前断网没拉到的封面，联网后不用等下次重扫）。
@@ -1211,6 +1224,11 @@ private fun AppRoot(
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
+                // 网络恢复：重新探测 Moonlight 主机（离线磁贴自动回来）。
+                scope.launch {
+                    delay(200)
+                    withContext(Dispatchers.IO) { MoonlightList.probeHosts(ctx) }
+                }
                 // 回调只注册一次，不能捕获首次组合时的 settings；每次读最新的 Store 状态。
                 val cur = Store.state.value
                 if (!cur.netCover) return
@@ -1226,6 +1244,13 @@ private fun AppRoot(
                         }
                         games = withCovers(scanned)
                     }
+                }
+            }
+
+            override fun onLost(network: android.net.Network) {
+                scope.launch {
+                    delay(200)
+                    withContext(Dispatchers.IO) { MoonlightList.probeHosts(ctx) }
                 }
             }
         }
@@ -1543,6 +1568,8 @@ private fun AppRoot(
             if (settings.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, settings.coverBase)) {
                 games = withCovers(scanned)
             }
+            withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
+            apps = withContext(Dispatchers.IO) { AppList.installed(ctx) }
             if (storageOpen) storageReport = StorageUsage.measure(ctx, games, effectiveRoots())
         }
     }
@@ -2057,6 +2084,110 @@ private fun AppRoot(
         }
     }
 
+    // ---- Moonlight 主机管理 ---------------------------------------------------
+    fun openHostsHub() {
+        hostHubIndex = hostHubIndex.coerceIn(0, hosts.size.coerceAtLeast(0))
+        page = Page.HOSTS
+        scope.launch { withContext(Dispatchers.IO) { MoonlightList.probeHosts(ctx) } }
+    }
+
+    fun openMoonlightHosts(fromHosts: Boolean = true, selectUuid: String? = null) {
+        sfx.play(Slot.CONFIRM)
+        moonBackToHosts = fromHosts
+        if (selectUuid != null) {
+            val idx = mlHosts.indexOfFirst { it.uuid == selectUuid }
+            if (idx >= 0) moonHostIndex = idx
+        }
+        moonHostIndex = moonHostIndex.coerceIn(0, (mlHosts.size - 1).coerceAtLeast(0))
+        moonFocus = 0
+        moonActionIndex = 0
+        page = Page.MOONLIGHT
+        scope.launch { withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) } }
+    }
+
+    fun moonActionsFor(host: MoonlightList.Host?): List<MoonlightAction> =
+        buildMoonlightActions(
+            host = host,
+            installed = MoonlightList.isInstalled(ctx),
+            homeHidden = host != null && host.key in settings.homeHidden,
+            remoteUrl = settings.remoteWakeUrl,
+            remoteToken = settings.remoteWakeToken,
+        )
+
+    fun runMoonlightAction(id: String) {
+        val host = mlHosts.getOrNull(moonHostIndex.coerceIn(0, (mlHosts.size - 1).coerceAtLeast(0)))
+        when (id) {
+            "open_lib" -> {
+                if (host == null) return
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { MoonlightList.openLibrary(ctx, host.uuid) }
+                    if (!ok) toast(ctx, "打不开 Moonlight 应用库（未安装或需要 Root）")
+                }
+            }
+            "refresh" -> {
+                val h = host
+                scope.launch {
+                    toast(ctx, withContext(Dispatchers.IO) { MoonlightList.syncOrRefresh(ctx, h) })
+                }
+            }
+            "open_app" -> {
+                if (!MoonlightList.openApp(ctx)) toast(ctx, "打不开 Moonlight")
+            }
+            "wake" -> {
+                val h = host ?: return
+                val url = settings.remoteWakeUrl
+                val token = settings.remoteWakeToken
+                scope.launch {
+                    val err = withContext(Dispatchers.IO) { MoonlightList.wakeHost(ctx, h.uuid, url, token) }
+                    toast(ctx, err ?: "正在唤醒 ${h.label}")
+                }
+            }
+            "rewake" -> {
+                val h = host ?: return
+                val url = settings.remoteWakeUrl
+                val token = settings.remoteWakeToken
+                scope.launch {
+                    val err = withContext(Dispatchers.IO) { MoonlightList.resendWake(ctx, h.uuid, url, token) }
+                    toast(ctx, err ?: "已重发唤醒包")
+                }
+            }
+            "cancel_wake" -> {
+                val h = host ?: return
+                MoonlightList.cancelWake(h.uuid)
+                toast(ctx, "已取消唤醒")
+            }
+            "toggle_home_host" -> {
+                val h = host ?: return
+                val hide = h.key !in settings.homeHidden
+                Store.update { st ->
+                    st.copy(homeHidden = if (hide) (st.homeHidden + h.key).distinct() else st.homeHidden - h.key)
+                }
+                toast(ctx, if (hide) "已从主页隐藏「${h.label}」" else "已在主页显示「${h.label}」")
+            }
+            "wake_url" -> {
+                renameDraft = settings.remoteWakeUrl
+                storeEditField = "ml_wake_url"
+                argsTargetKey = null
+                renameOpen = true
+            }
+            "wake_token" -> {
+                renameDraft = settings.remoteWakeToken
+                storeEditField = "ml_wake_token"
+                argsTargetKey = null
+                renameOpen = true
+            }
+            "test_wake" -> {
+                val h = host
+                scope.launch {
+                    val err = withContext(Dispatchers.IO) {
+                        MoonlightList.testRemoteWake(ctx, settings.remoteWakeUrl, settings.remoteWakeToken, h?.mac)
+                    }
+                    toast(ctx, err ?: "远程唤醒请求已发送")
+                }
+            }
+        }
+    }
+
     // 顶层弹层是否打开。与 handleKey 同一处判定，避免各处各写一遍漏掉新弹层。
     val modalUpNow = lockOpen || closeOpen || clearDataOpen || uninstallOpen || batchUninstallAsk || updOpen ||
         storageOpen || manualOpen || statsOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || quickOpen || renameOpen || pickOpen ||
@@ -2368,14 +2499,153 @@ private fun AppRoot(
         }
     }
 
+    /** 启动一个 AppInfo：普通应用直接打开；Moonlight 串流游戏走封面遮罩 + 启动等待。 */
+    fun launchApp(a: AppInfo) {
+        if (!a.isMoonlight) {
+            if (!AppList.launch(ctx, a.pkg)) toast(ctx, "打不开这个软件")
+            return
+        }
+        sfx.play(Slot.LAUNCH)
+        val cover = settings.covers[a.key] ?: a.artPath
+        val hostLabel = listOfNotNull("Moonlight", a.moonlightHostName?.takeIf { it.isNotBlank() })
+            .joinToString(" · ")
+        val state = LaunchOverlayState(a.label, cover, hostLabel, "按 B 关闭遮罩")
+        val spec = LaunchCoverSpec(
+            name = a.label,
+            cover = cover,
+            hostLabel = hostLabel,
+            cancelHint = state.cancelHint,
+            dark = settings.dark,
+            uiScale = settings.uiScale,
+            fontScale = settings.fontScale,
+        )
+        if (LaunchCover.show(ctx, spec, onCancel = { LaunchCover.dismiss() })) {
+            launchJob?.cancel()
+            launchJob = null
+            launchOverlay = null
+            launchJob = scope.launch {
+                delay(250)
+                launchJob = null
+                if (AppList.launch(ctx, a.pkg)) {
+                    recordMoonlightLaunch(a)
+                    LaunchCover.watchStream(ctx, listOf(a.moonlightPkg ?: "com.limelight.unofficialA"))
+                } else {
+                    LaunchCover.dismiss()
+                    showLaunchFail("启动失败", "打不开「${a.label}」：Moonlight 未安装或没有接住请求")
+                }
+            }
+            return
+        }
+        // 没有悬浮窗权限时回退到启动器自己的窗口内遮罩。
+        launchJob?.cancel()
+        launchOverlay = state
+        launchJob = scope.launch {
+            delay(300)
+            launchJob = null
+            if (AppList.launch(ctx, a.pkg)) {
+                recordMoonlightLaunch(a)
+            } else {
+                launchOverlay = null
+                showLaunchFail("启动失败", "打不开「${a.label}」：Moonlight 未安装或没有接住请求")
+            }
+        }
+    }
+
+    /** 启动一台 Moonlight 主机的 Desktop 串流（设备磁贴点击 / 唤醒后自动调用）。 */
+    fun launchStreamHost(host: MoonlightList.Host) {
+        sfx.play(Slot.LAUNCH)
+        // 加载页使用当前树屋封面（在线白天 / 离线夜晚），和主页磁贴保持一致。
+        val cover = streamCoverFile(ctx, host.online)
+        val state = LaunchOverlayState(host.label, cover, "Moonlight 串流", "按 B 关闭遮罩")
+        val spec = LaunchCoverSpec(
+            name = host.label,
+            cover = cover,
+            hostLabel = "Moonlight 串流",
+            cancelHint = state.cancelHint,
+            dark = settings.dark,
+            uiScale = settings.uiScale,
+            fontScale = settings.fontScale,
+        )
+        if (LaunchCover.show(ctx, spec, onCancel = { LaunchCover.dismiss() })) {
+            launchJob?.cancel()
+            launchJob = null
+            launchOverlay = null
+            launchJob = scope.launch {
+                delay(250)
+                launchJob = null
+                val (h, appId) = resolveDesktopApp(ctx, host)
+                if (appId == null) {
+                    LaunchCover.dismiss()
+                    showLaunchFail("找不到 Desktop 应用", "请到 主机管理 → 打开 Moonlight 应用列表，让 Moonlight 拉取一次应用列表后重试")
+                } else if (MoonlightList.launchDesktop(ctx, h, appId)) {
+                    LaunchCover.watchStream(ctx, listOf(MoonlightList.installedPackage(ctx) ?: "com.limelight.unofficialA"))
+                } else {
+                    LaunchCover.dismiss()
+                    showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")
+                }
+            }
+            return
+        }
+        // 没有悬浮窗权限时回退到启动器自己的窗口内遮罩。
+        launchJob?.cancel()
+        launchOverlay = state
+        launchJob = scope.launch {
+            delay(300)
+            launchJob = null
+            val (h, appId) = resolveDesktopApp(ctx, host)
+            if (appId == null) {
+                launchOverlay = null
+                showLaunchFail("找不到 Desktop 应用", "请到 主机管理 → 打开 Moonlight 应用列表，让 Moonlight 拉取一次应用列表后重试")
+            } else if (!MoonlightList.launchDesktop(ctx, h, appId)) {
+                launchOverlay = null
+                showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")
+            }
+        }
+    }
+
+    /** 串流设备磁贴：唤醒中 → 取消；在线 → 进串流；离线 → 唤醒并等上线自动串流。 */
+    fun activateStreamTile(host: MoonlightList.Host) {
+        if (host.waking) {
+            sfx.play(Slot.BACK)
+            MoonlightList.cancelWake(host.uuid)
+            toast(ctx, "已取消唤醒")
+            return
+        }
+        if (host.online) {
+            launchStreamHost(host)
+            return
+        }
+        sfx.play(Slot.CONFIRM)
+        val url = settings.remoteWakeUrl
+        val token = settings.remoteWakeToken
+        scope.launch {
+            val err = withContext(Dispatchers.IO) { MoonlightList.wakeHost(ctx, host.uuid, url, token) }
+            if (err != null) {
+                toast(ctx, err)
+                return@launch
+            }
+            toast(ctx, "正在唤醒 ${host.label}…")
+            while (true) {
+                delay(1000)
+                val h = MoonlightList.findHost(host.uuid) ?: break
+                if (h.online) {
+                    launchStreamHost(h)
+                    break
+                }
+                if (!h.waking) {
+                    h.wakeError?.let { toast(ctx, it) }
+                    break
+                }
+            }
+        }
+    }
+
     /** A/确认 starts whatever kind of tile is selected; both columns share the key. */
     fun launchItem(item: LibItem) {
         sfx.play(Slot.CONFIRM)
         when (item) {
             is LibItem.Game -> launch(item.e)
-            is LibItem.App -> {
-                if (!AppList.launch(ctx, item.a.pkg)) toast(ctx, "打不开这个软件")
-            }
+            is LibItem.App -> launchApp(item.a)
         }
     }
 
@@ -2405,8 +2675,8 @@ private fun AppRoot(
         menuIndex = 0
         when (item) {
             is LibItem.Game -> { menuGame = item.e; menuApp = null }
-            // Steam 游戏：和普通游戏同一套「软件信息」六栏面板（就地开，避免前向引用）
-            is LibItem.App -> if (item.a.isSteam) {
+            // Steam / Moonlight 串流游戏：和普通游戏同一套「软件信息」六栏面板（就地开，避免前向引用）
+            is LibItem.App -> if (item.a.isSteam || item.a.isMoonlight) {
                 infoApp = item.a
                 infoGame = null
                 infoLevel = 0
@@ -2431,7 +2701,10 @@ private fun AppRoot(
         val s = Store.state.value
         return when (item) {
             is LibItem.Game -> item.e.key !in s.homeHidden
-            is LibItem.App -> item.key in s.homePins
+            // Moonlight 串流游戏：必须手动加入主页；homeHidden 记录“用户主动从主页隐藏”。
+            is LibItem.App -> if (item.a.isMoonlight) {
+                item.key in s.homePins && item.key !in s.homeHidden && item.key !in s.libHidden
+            } else item.key in s.homePins
         }
     }
 
@@ -2444,8 +2717,20 @@ private fun AppRoot(
                 s.copy(homeHidden = if (hidden) s.homeHidden - item.e.key else s.homeHidden + item.e.key)
             }
             is LibItem.App -> Store.update { s ->
-                val pinned = item.key in s.homePins
-                s.copy(homePins = if (pinned) s.homePins - item.key else s.homePins + item.key)
+                if (item.a.isMoonlight) {
+                    val on = item.key in s.homePins && item.key !in s.homeHidden
+                    if (on) {
+                        s.copy(homePins = s.homePins - item.key, homeHidden = (s.homeHidden + item.key).distinct())
+                    } else {
+                        s.copy(
+                            homePins = if (item.key in s.homePins) s.homePins else s.homePins + item.key,
+                            homeHidden = s.homeHidden - item.key,
+                        )
+                    }
+                } else {
+                    val pinned = item.key in s.homePins
+                    s.copy(homePins = if (pinned) s.homePins - item.key else s.homePins + item.key)
+                }
             }
         }
         val now = isOnHome(item)
@@ -2532,7 +2817,7 @@ private fun AppRoot(
             when {
                 index == 0 -> {
                     menuApp = null
-                    if (!AppList.launch(ctx, a.pkg)) toast(ctx, "打不开这个软件")
+                    launchApp(a)
                 }
                 index == 1 -> {
                     menuApp = null
@@ -2671,7 +2956,7 @@ private fun AppRoot(
         infoLevel = 0
         infoMenu = 0
         infoRow = 0
-        queryAppSize(a.pkg)
+        if (!a.isSteam && !a.isMoonlight) queryAppSize(a.pkg)
     }
 
     /** A/确认 on a row of the app sheet. */
@@ -2680,7 +2965,7 @@ private fun AppRoot(
         sfx.play(Slot.CONFIRM)
         when (appInfoRows(infoMenu, a, isOnHome(LibItem.App(a)), ctx, appSize).getOrNull(index)?.id) {
             "open" -> {
-                if (!AppList.launch(ctx, a.pkg)) toast(ctx, "打不开这个软件")
+                launchApp(a)
             }
             "pin" -> toggleHome(LibItem.App(a))
             "cover" -> {
@@ -2716,6 +3001,10 @@ private fun AppRoot(
         uninstallOpen = false
         if (a.isSteam) {
             toast(ctx, "Steam 游戏由 DroidDeck 管理，请到 DroidDeck 里卸载")
+            return
+        }
+        if (a.isMoonlight) {
+            toast(ctx, "Moonlight 串流游戏由 Moonlight 管理，请在 Moonlight 里移除主机或应用")
             return
         }
         scope.launch {
@@ -2819,6 +3108,34 @@ private fun AppRoot(
         }
         Store.update { it.copy(coverBase = text) }
         toast(ctx, if (text.isEmpty()) "已清空封面源，仅用本地图标" else "封面源已保存，重新扫描后生效")
+    }
+
+    /** 保存远程唤醒地址（storeEditField == "ml_wake_url"）：留空则只走本机 WoL。 */
+    fun saveMlWakeUrl() {
+        sfx.play(Slot.CONFIRM)
+        renameOpen = false
+        storeEditField = ""
+        argsTargetKey = null
+        hideIme()
+        val text = renameDraft.trim()
+        if (text.isNotEmpty() && !text.startsWith("https://")) {
+            toast(ctx, "远程唤醒地址必须以 https:// 开头")
+            return
+        }
+        Store.update { it.copy(remoteWakeUrl = text) }
+        toast(ctx, if (text.isEmpty()) "已清空远程唤醒地址" else "远程唤醒地址已保存")
+    }
+
+    /** 保存远程唤醒密钥（storeEditField == "ml_wake_token"）。 */
+    fun saveMlWakeToken() {
+        sfx.play(Slot.CONFIRM)
+        renameOpen = false
+        storeEditField = ""
+        argsTargetKey = null
+        hideIme()
+        val text = renameDraft.trim()
+        Store.update { it.copy(remoteWakeToken = text) }
+        toast(ctx, if (text.isEmpty()) "已清空远程唤醒密钥" else "远程唤醒密钥已保存")
     }
 
     /** 重命名当前用户 / 新增用户（storeEditField == "user_rename" / "user_add"）。 */
@@ -2982,11 +3299,31 @@ private fun AppRoot(
         closeOpen = false
         scope.launch {
             val n = SessionGuard.installedHostPackages(ctx).size
-            if (SessionGuard.endAllHosts(ctx)) {
-                toast(ctx, if (n == 0) "没有检测到宿主/模拟器" else "已结束 $n 个宿主/模拟器进程")
-            } else {
-                toast(ctx, "结束失败：需要 root 权限")
+            val parts = ArrayList<String>()
+            if (n > 0) {
+                val ok = SessionGuard.endAllHosts(ctx)
+                parts.add(if (ok) "已结束 $n 个宿主/模拟器进程" else "结束宿主失败：需要 root 权限")
             }
+            // 主页 X 关闭软件：如果之前从 DroidHand 启动了 Moonlight 串流，且 Moonlight 进程还活着，
+            // 通过 Sunshine /cancel 退出 PC 上的 Steam 游戏；被 Android 清掉进程时不发 /cancel。
+            val qr = withContext(Dispatchers.IO) { MoonlightList.quitActiveStream(ctx) }
+            if (!qr.skipped) {
+                if (qr.ok) {
+                    parts.add("已退出 Steam 游戏")
+                    // 立刻结束 Moonlight：/cancel 之后 Moonlight 会自动重连、再次向 Sunshine 发起 launch，
+                    // 延迟结束会把刚退出的串流重新拉起来。
+                    val pkg = MoonlightList.installedPackage(ctx)
+                    if (pkg != null && !MoonlightList.hasActiveSession(ctx)) {
+                        SessionGuard.su("am force-stop $pkg")
+                    }
+                } else {
+                    qr.message?.let { parts.add(it) }
+                }
+            } else if (!qr.message.isNullOrBlank()) {
+                parts.add(qr.message!!)
+            }
+            if (parts.isEmpty()) parts.add("没有检测到正在运行的软件")
+            toast(ctx, parts.joinToString(" · "))
         }
     }
 
@@ -3145,11 +3482,7 @@ private fun AppRoot(
             }
             1 -> beginUpdateCheck()
             2 -> openAlbum()
-            3 -> {
-                page = Page.PAD
-                padPressed.clear()
-                lastPadKey = null
-            }
+            3 -> openHostsHub()
             4 -> { page = Page.SETTINGS; setLevel = 0; setIndex = 0 }
             5 -> {
                 powerOpen = true
@@ -3514,20 +3847,6 @@ private fun AppRoot(
     val keyConsumed = remember { mutableSetOf<Int>() }
     // 局部分发函数在下面赋值（局部函数不能前向引用，用 lambda 变量转一手）。
     var dispatchKey: ((KeyEvent) -> Boolean)? = null
-
-    // 长按 HOME（手柄外的硬/软 HOME 键）打开快速设置：只在前端前台时生效（1.0.286：在其他 App/游戏
-    // 里长按 HOME 回前端时不再顺手弹出快速设置）；前端所有界面（含弹层/锁屏/向导/启动遮罩）都可呼出。
-    homeLongPressRef.value = {
-        if (UiIdle.foreground && !quickOpen) {
-            // Compose AlertDialog 是独立窗口，会盖在页面内快速设置之上；呼出前先收起它们。
-            diagText = null
-            switchAsk = null
-            idleSaverOpen = false
-            // 改名输入框的输入法也是独立窗口，会挡住面板；一并收起。
-            hideIme()
-            openQuick()
-        }
-    }
 
     homeShortPressRef.value = {
         goHomeFromAnywhere()
@@ -4226,7 +4545,7 @@ private fun AppRoot(
         if (sheetGame != null || sheetApp != null) {
             val menuCount = if (sheetGame != null) {
                 infoMenus(isOnHome(LibItem.Game(sheetGame))).size
-            } else if (sheetApp?.isSteam == true) {
+            } else if (sheetApp?.isSteam == true || sheetApp?.isMoonlight == true) {
                 infoMenus(isOnHome(LibItem.App(sheetApp))).size
             } else APP_INFO_MENUS.size
             val sheetRows = if (sheetGame != null) {
@@ -4387,9 +4706,8 @@ private fun AppRoot(
                         okKey -> homeTilesLive.value.getOrNull(tileIndex)?.let { tile ->
                             when (tile) {
                                 is HomeTile.Game -> launch(tile.e)
-                                is HomeTile.App -> {
-                                    if (!AppList.launch(ctx, tile.a.pkg)) toast(ctx, "打不开这个软件")
-                                }
+                                is HomeTile.App -> launchApp(tile.a)
+                                is HomeTile.Stream -> activateStreamTile(tile.host)
                             }
                         }
                         // + opens this game's 软件信息 sheet; with nothing selected it does nothing.
@@ -4398,6 +4716,7 @@ private fun AppRoot(
                             when (it) {
                                 is HomeTile.Game -> openSoftwareInfo(it.e)
                                 is HomeTile.App -> openAppInfo(it.a)
+                                is HomeTile.Stream -> openMoonlightHosts(fromHosts = true, selectUuid = it.host.uuid)
                             }
                         }
                         yKey -> openUserPick()
@@ -4705,6 +5024,58 @@ private fun AppRoot(
                 true
             }
 
+            Page.HOSTS -> {
+                when {
+                    up -> hostHubIndex = (hostHubIndex - 1).coerceAtLeast(0)
+                    down -> hostHubIndex = (hostHubIndex + 1).coerceAtMost(hosts.size)
+                    okKey -> {
+                        if (hostHubIndex == 0) {
+                            openMoonlightHosts(fromHosts = true)
+                        } else {
+                            val h = hosts.getOrNull(hostHubIndex - 1)
+                            if (h != null) {
+                                sfx.play(Slot.CONFIRM)
+                                if (GameLauncher.openHome(ctx, h)) toast(ctx, "已打开 ${h.label}") else toast(ctx, "打不开 ${h.label}")
+                            }
+                        }
+                    }
+                    backKey -> page = Page.HOME
+                    else -> return false
+                }
+                true
+            }
+
+            Page.MOONLIGHT -> {
+                val actions = moonActionsFor(mlHosts.getOrNull(moonHostIndex.coerceIn(0, (mlHosts.size - 1).coerceAtLeast(0))))
+                if (moonFocus == 0) {
+                    when {
+                        up -> moonHostIndex = (moonHostIndex - 1).coerceAtLeast(0)
+                        down -> moonHostIndex = (moonHostIndex + 1).coerceAtMost((mlHosts.size - 1).coerceAtLeast(0))
+                        right || okKey -> {
+                            if (actions.isNotEmpty()) {
+                                moonFocus = 1
+                                moonActionIndex = 0
+                            }
+                        }
+                        backKey -> page = if (moonBackToHosts) Page.HOSTS else Page.SETTINGS
+                        else -> return false
+                    }
+                } else {
+                    val n = actions.size.coerceAtLeast(1)
+                    when {
+                        up -> moonActionIndex = (moonActionIndex - 1 + n) % n
+                        down -> moonActionIndex = (moonActionIndex + 1) % n
+                        left || backKey -> {
+                            moonFocus = 0
+                            moonActionIndex = 0
+                        }
+                        okKey -> actions.getOrNull(moonActionIndex)?.takeIf { it.enabled }?.let { runMoonlightAction(it.id) }
+                        else -> return false
+                    }
+                }
+                true
+            }
+
             Page.SETTINGS -> {
                 // Level 0: the left-hand category list is focused. Level 1: the rows on the right.
                 // 十字键左右在两栏之间切换；
@@ -4914,6 +5285,10 @@ private fun AppRoot(
         } else if (page == Page.PIN) {
             pinItem = null
             page = Page.LIBRARY
+        } else if (page == Page.MOONLIGHT) {
+            page = if (moonBackToHosts) Page.HOSTS else Page.SETTINGS
+        } else if (page == Page.HOSTS) {
+            page = Page.HOME
         } else if (page != Page.HOME) {
             page = Page.HOME
         }
@@ -4953,9 +5328,8 @@ private fun AppRoot(
                 onLaunch = { tile ->
                     when (tile) {
                         is HomeTile.Game -> launch(tile.e)
-                        is HomeTile.App -> {
-                            if (!AppList.launch(ctx, tile.a.pkg)) toast(ctx, "打不开这个软件")
-                        }
+                        is HomeTile.App -> launchApp(tile.a)
+                        is HomeTile.Stream -> activateStreamTile(tile.host)
                     }
                 },
                 onSwitchUser = { openUserPick() },
@@ -4978,6 +5352,7 @@ private fun AppRoot(
                     when (val tile = homeTiles.getOrNull(tileIndex)) {
                         is HomeTile.Game -> openSoftwareInfo(tile.e)
                         is HomeTile.App -> openAppInfo(tile.a)
+                        is HomeTile.Stream -> openMoonlightHosts(fromHosts = true, selectUuid = tile.host.uuid)
                         null -> {}
                     }
                 },
@@ -4989,9 +5364,8 @@ private fun AppRoot(
                 onStart = {
                     when (val tile = homeTiles.getOrNull(tileIndex)) {
                         is HomeTile.Game -> launch(tile.e)
-                        is HomeTile.App -> {
-                            if (!AppList.launch(ctx, tile.a.pkg)) toast(ctx, "打不开这个软件")
-                        }
+                        is HomeTile.App -> launchApp(tile.a)
+                        is HomeTile.Stream -> activateStreamTile(tile.host)
                         null -> {}
                     }
                 },
@@ -5137,6 +5511,52 @@ private fun AppRoot(
                 },
                 onMenuClose = { sfx.play(Slot.BACK); albumMenu = false },
             )
+
+            Page.HOSTS -> HostsHubScreen(
+                moonHosts = mlHosts,
+                localHosts = hosts,
+                moonInstalled = MoonlightList.isInstalled(ctx),
+                hiddenCount = 0,
+                selected = hostHubIndex.coerceIn(0, hosts.size.coerceAtLeast(0)),
+                onSelect = { hostHubIndex = it.coerceIn(0, hosts.size.coerceAtLeast(0)); sfx.play(Slot.MOVE) },
+                onOpenMoonlight = { openMoonlightHosts(fromHosts = true) },
+                onOpenLocal = { h ->
+                    sfx.play(Slot.CONFIRM)
+                    if (GameLauncher.openHome(ctx, h)) toast(ctx, "已打开 ${h.label}") else toast(ctx, "打不开 ${h.label}")
+                },
+                onBack = {
+                    sfx.play(Slot.BACK)
+                    page = Page.HOME
+                },
+            )
+
+            Page.MOONLIGHT -> {
+                val selHost = moonHostIndex.coerceIn(0, (mlHosts.size - 1).coerceAtLeast(0))
+                val actions = moonActionsFor(mlHosts.getOrNull(selHost))
+                MoonlightHostsScreen(
+                    hosts = mlHosts,
+                    selectedHost = selHost,
+                    focus = moonFocus,
+                    actionIndex = moonActionIndex.coerceIn(0, (actions.size - 1).coerceAtLeast(0)),
+                    actions = actions,
+                    installed = MoonlightList.isInstalled(ctx),
+                    loadError = MoonlightList.lastError,
+                    onSelectHost = {
+                        moonHostIndex = it
+                        moonFocus = 0
+                        moonActionIndex = 0
+                        sfx.play(Slot.MOVE)
+                    },
+                    onAction = { id ->
+                        sfx.play(Slot.CONFIRM)
+                        runMoonlightAction(id)
+                    },
+                    onBack = {
+                        sfx.play(Slot.BACK)
+                        page = if (moonBackToHosts) Page.HOSTS else Page.SETTINGS
+                    },
+                )
+            }
 
             Page.SETTINGS -> SettingsScreen(
                 groups = groups,
@@ -5299,10 +5719,22 @@ private fun AppRoot(
         }
 
         if (closeOpen) {
-            val g = (homeTiles.getOrNull(tileIndex) as? HomeTile.Game)?.e
+            val tile = homeTiles.getOrNull(tileIndex)
+            val closeTitle = when (tile) {
+                is HomeTile.Game -> tile.e.name
+                is HomeTile.App -> tile.a.label
+                is HomeTile.Stream -> tile.host.label
+                null -> null
+            }
+            val closeCover = when (tile) {
+                is HomeTile.Game -> settings.covers[tile.e.key] ?: tile.e.iconPath
+                is HomeTile.App -> settings.covers[tile.a.key] ?: tile.a.artPath
+                is HomeTile.Stream -> streamCoverFile(ctx, tile.host.online)
+                null -> null
+            }
             CloseSoftwareDialog(
-                game = g,
-                cover = g?.let { settings.covers[it.key] ?: it.iconPath },
+                title = closeTitle,
+                cover = closeCover,
                 index = closeIndex,
                 onPick = { i ->
                     closeIndex = i
@@ -5324,6 +5756,8 @@ private fun AppRoot(
                     storeEditField == "lib_search" -> "搜索资料库"
                     storeEditField == "update_url" -> "更新源地址"
                     storeEditField == "cover_base" -> "封面源地址"
+                    storeEditField == "ml_wake_url" -> "远程唤醒地址"
+                    storeEditField == "ml_wake_token" -> "远程唤醒密钥"
                     else -> "更改名称"
                 },
                 subtitle = when {
@@ -5341,6 +5775,10 @@ private fun AppRoot(
                         "填写 update.json 的完整 https 地址；留空 = 未配置更新源（Dock「启动器更新」会提示未配置，可自行下载新版）。"
                     storeEditField == "cover_base" ->
                         "填写封面源基址（以 / 结尾，按 <基址><标题ID>.jpg 取图）；留空 = 不联网下载标题封面，优先用本地容器图标（NUP/NX/明文 NSP·XCI）。"
+                    storeEditField == "ml_wake_url" ->
+                        "填写允许远程唤醒的 HTTPS 接口地址（可走 frp 到 NAS）；留空 = 只尝试本机局域网广播 WoL。"
+                    storeEditField == "ml_wake_token" ->
+                        "远程唤醒接口要求的访问密钥（请求头 X-DroidHand-Wake-Token）；留空 = 不携带。"
                     else ->
                         "主页游戏框和「我的游戏」都会同步使用新名字。"
                 },
@@ -5350,10 +5788,13 @@ private fun AppRoot(
                     storeEditField == "lib_search" -> 60
                     storeEditField == "update_url" -> 300
                     storeEditField == "cover_base" -> 300
+                    storeEditField == "ml_wake_url" -> 300
+                    storeEditField == "ml_wake_token" -> 200
                     else -> null
                 },
                 allowEmpty = storeEditField == "args" || storeEditField == "lib_search" ||
-                    storeEditField == "update_url" || storeEditField == "cover_base",
+                    storeEditField == "update_url" || storeEditField == "cover_base" ||
+                    storeEditField == "ml_wake_url" || storeEditField == "ml_wake_token",
                 onDraft = { v ->
                     renameDraft = v
                     if (storeEditField == "lib_search") libSearch = v
@@ -5363,6 +5804,8 @@ private fun AppRoot(
                         storeEditField == "args" -> saveGameArgs()
                         storeEditField == "update_url" -> saveUpdateUrl()
                         storeEditField == "cover_base" -> saveCoverBase()
+                        storeEditField == "ml_wake_url" -> saveMlWakeUrl()
+                        storeEditField == "ml_wake_token" -> saveMlWakeToken()
                         storeEditField == "user_rename" || storeEditField == "user_add" -> saveUserField()
                         storeEditField == "app_rename" -> saveAppRename()
                         storeEditField == "lib_search" -> {
@@ -5947,4 +6390,152 @@ private fun treeUriToPath(uri: Uri): String? = try {
     if (rel.isBlank()) base else base + "/" + rel.trimStart('/')
 } catch (e: Exception) {
     null
+}
+
+
+/** Moonlight 主机管理页右侧操作列表（放到顶层，避免 AppRoot 字节码继续膨胀）。 */
+private fun buildMoonlightActions(
+    host: MoonlightList.Host?,
+    installed: Boolean,
+    homeHidden: Boolean,
+    remoteUrl: String,
+    remoteToken: String,
+): List<MoonlightAction> {
+    val list = ArrayList<MoonlightAction>()
+    if (host != null) {
+        if (host.online) list.add(MoonlightAction("open_lib", "打开 Moonlight 应用列表"))
+        if (host.waking) {
+            list.add(MoonlightAction("rewake", "重发唤醒包"))
+            list.add(MoonlightAction("cancel_wake", "取消唤醒"))
+        } else if (!host.online) {
+            val canWake = host.mac != null
+            list.add(MoonlightAction("wake", "唤醒主机", if (canWake) null else "未记录 MAC", enabled = canWake))
+        }
+        list.add(
+            MoonlightAction(
+                "refresh", "刷新串流信息",
+                if (host.desktopAppId != null) "Desktop 已识别" else "解析 Desktop AppId",
+            )
+        )
+    }
+    if (installed) list.add(MoonlightAction("open_app", "打开 Moonlight（配对 / 管理主机）", "改地址 / 取消配对"))
+    if (host != null) {
+        list.add(
+            MoonlightAction(
+                "toggle_home_host",
+                if (homeHidden) "在主页显示这台主机" else "在主页隐藏这台主机",
+                if (homeHidden) "当前：隐藏" else "当前：显示",
+            )
+        )
+    }
+    list.add(
+        MoonlightAction(
+            "wake_url", "远程唤醒地址",
+            remoteUrl.ifBlank { "未设置" },
+        )
+    )
+    list.add(
+        MoonlightAction(
+            "wake_token", "远程唤醒密钥",
+            if (remoteToken.isBlank()) "未设置" else "已设置",
+        )
+    )
+    list.add(
+        MoonlightAction(
+            "test_wake", "测试远程唤醒",
+            if (remoteUrl.isBlank()) "需先填地址" else "向配置地址发送",
+            enabled = remoteUrl.isNotBlank(),
+        )
+    )
+    return list
+}
+
+/** 串流启动成功：记最近游玩 / 游玩时长起点 / 正在游玩状态。 */
+private fun recordMoonlightLaunch(a: AppInfo) {
+    Store.markPlayedKey(a.key)
+    Store.noteLaunch(a.key)
+    a.moonlightPkg?.let { p ->
+        Store.markRunning(a.key, listOf(p))
+        Liveness.launched()
+    }
+}
+
+/** 把树屋白天/夜晚封面资源落到缓存文件，供 LaunchCover / LaunchOverlay 当普通图片路径加载。 */
+private fun streamCoverFile(ctx: Context, online: Boolean): String? {
+    val name = if (online) "stream_cover_treehouse_day.png" else "stream_cover_treehouse_night.png"
+    val resId = if (online) R.drawable.stream_cover_treehouse_day else R.drawable.stream_cover_treehouse_night
+    val f = File(ctx.cacheDir, name)
+    if (f.isFile && f.length() > 0L) return f.absolutePath
+    return try {
+        ctx.resources.openRawResource(resId).use { input ->
+            f.outputStream().use { output -> input.copyTo(output) }
+        }
+        f.absolutePath
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/** 确保拿到主机的 Desktop AppId：没有缓存时先直连同步 /applist 再刷新主机列表。 */
+private suspend fun resolveDesktopApp(ctx: Context, host: MoonlightList.Host): Pair<MoonlightList.Host, Int?> {
+    var h = MoonlightList.findHost(host.uuid) ?: host
+    var appId = h.desktopAppId
+    if (appId == null) {
+        val synced = withContext(Dispatchers.IO) { MoonlightList.syncAppList(ctx, h.uuid) }
+        if (synced) withContext(Dispatchers.IO) { MoonlightList.refresh(ctx, preferHostUuid = h.uuid) }
+        h = MoonlightList.findHost(host.uuid) ?: h
+        appId = h.desktopAppId
+    }
+    return h to appId
+}
+
+/** 主页磁贴列表：本地游戏按最近游玩排序，手动钉在主页的应用/串流游戏排在后面并按最近游玩排。 */
+private fun computeHomeTiles(
+    games: List<GameEntry>,
+    apps: List<AppInfo>,
+    settings: Settings,
+    hosts: List<MoonlightList.Host>,
+): List<HomeTile> {
+    val renamedApps = apps.map { a ->
+        settings.gameNames[a.key]?.takeIf { it.isNotBlank() }?.let { a.copy(label = it) } ?: a
+    }
+    val byKey = renamedApps.associateBy { it.key }
+    val orderIndex = settings.homeOrder.withIndex().associate { it.value to it.index }
+    val gameTiles = games.filter { it.key !in settings.homeHidden && it.key !in settings.libHidden }
+        .sortedWith(
+            compareBy<GameEntry> { orderIndex[it.key] ?: (Int.MAX_VALUE) }
+                .thenByDescending { if (orderIndex[it.key] == null) (settings.statsFor(it).second ?: Long.MIN_VALUE) else 0L }
+        )
+        .map { HomeTile.Game(it) }
+    // 串流游戏默认只进资料库；主页只显示用户手动「加入主页 / 置顶」的项。
+    val pinned = settings.homePins
+        .filter { it !in settings.libHidden && it !in settings.homeHidden }
+        .mapNotNull { byKey[it] }
+        // 手动钉在主页的串流/安卓应用也跟本地游戏同口径：按最近游玩时间排，
+        // 时间相同的保持原来的钉选顺序（sortedByDescending 是稳定排序）。
+        .sortedByDescending { settings.lastPlayed[it.key] ?: 0L }
+        .map { HomeTile.App(it) }
+    // 一台 Moonlight 主机一块串流设备磁贴：排在本地游戏后面；主机管理里可隐藏这台主机。
+    val streamTiles = hosts
+        .filter { it.key !in settings.homeHidden }
+        .map { HomeTile.Stream(it) }
+    return gameTiles + streamTiles + pinned
+}
+
+/** 游玩统计列表：本地游戏 + 记录过游玩时长的应用/串流游戏。 */
+private fun computePlayStats(games: List<GameEntry>, apps: List<AppInfo>, settings: Settings): List<PlayStat> {
+    val out = ArrayList<PlayStat>()
+    for (g in games) {
+        val (ms, last) = settings.statsFor(g)
+        if (ms > 0L || last != null) out.add(PlayStat(g.name, ms, last))
+    }
+    for (a in apps) {
+        val ms = settings.playtime[a.key] ?: 0L
+        val last = settings.lastPlayed[a.key]
+        if (ms > 0L || last != null) {
+            val name = settings.gameNames[a.key]?.takeIf { it.isNotBlank() } ?: a.label
+            out.add(PlayStat(name, ms, last))
+        }
+    }
+    return out.sortedWith(compareByDescending<PlayStat> { it.playedMs }.thenByDescending { it.lastMs ?: 0L })
 }

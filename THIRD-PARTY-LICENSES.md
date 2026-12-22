@@ -29,7 +29,7 @@
 |---|---|---|
 | MiSans（`res/font/misans_{medium,demibold,bold}.ttf`） | MiSans 字体知识产权许可协议（原文见 `licenses/MiSans-License.txt`） | 默认界面字体；小米官方静态字体原件（Medium/Demibold/Bold），未修改；已在「关于」页注明使用了 MiSans 字体；该字体不适用本项目的 GPL-3.0 许可 |
 | 内置音效（`res/raw/sfx_*.wav`） | GPL-3.0（本项目原创） | 由 `tools/make_sfx_own.py` 纯正弦/包络合成 |
-| 底栏图标、锁屏图标、预置头像、手柄字标、应用图标 | GPL-3.0（本项目自绘 / 原创） | 代码内矢量绘制（`Components.kt`/`LockScreen.kt`/`Avatars.kt`/`ic_app.xml`）及自绘 PNG（`res/drawable-nodpi/dh_avatar_*.png`） |
+| 底栏图标、锁屏图标、预置头像、手柄字标、应用图标、串流设备树屋封面 | GPL-3.0（本项目自绘 / 原创） | 代码内矢量绘制（`Components.kt`/`LockScreen.kt`/`Avatars.kt`/`ic_app.xml`）及自绘 PNG（`res/drawable-nodpi/dh_avatar_*.png`、`stream_cover_treehouse_{day,night}.png`） |
 
 ## 数据文件
 

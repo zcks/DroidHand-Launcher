@@ -27,6 +27,8 @@ import app.droidhand.launcher.PerfHudService
 import app.droidhand.launcher.QuickPanelActivity
 import app.droidhand.launcher.isPanelKey
 import app.droidhand.launcher.data.HudConfig
+import app.droidhand.launcher.data.MoonlightList
+import app.droidhand.launcher.data.StreamState
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
@@ -54,6 +56,9 @@ private fun clockText(): String {
 fun GlobalQuickPanel(activity: QuickPanelActivity) {
     val ctx = LocalContext.current
     val settings by Store.state.collectAsState()
+    val fg by StreamState.foreground.collectAsState()
+    val streaming = StreamState.isMoonlightGame(fg.first, fg.second)
+    val quickCount = QuickItems.rowsFor(streaming).size
     val scope = rememberCoroutineScope()
     // 与启动器内面板共用同一套按键音效。
     val sfx = remember { Sfx(ctx) }
@@ -347,10 +352,22 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         }
     }
 
+    /** 串流中「退出串流」：取消 Sunshine 会话、结束 Moonlight、回到 DroidHand 主页。 */
+    fun exitStream() {
+        sfx.play(Slot.CONFIRM)
+        activity.closePanel()
+        MoonlightList.exitStreamAndReturn(ctx) { qr ->
+            val msg = if (qr.ok) {
+                if (qr.skipped) (qr.message ?: "已返回 DroidHand 主页") else "已退出串流"
+            } else qr.message ?: "退出串流失败"
+            CapsuleNotify.show(ctx, msg)
+        }
+    }
+
     fun activateQuick(i: Int) {
         sfx.play(Slot.CONFIRM)
         slideDir = 0
-        index = i.coerceIn(0, QuickItems.COUNT - 1)
+        index = i.coerceIn(0, quickCount - 1)
         when (i) {
             QuickItems.BRIGHT, QuickItems.VOLUME -> Unit
             QuickItems.FLIGHT -> toggleQuick(i, !flight)
@@ -381,6 +398,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
                 hudIndex = 0
             }
             QuickItems.ALL -> openLauncherSettings()
+            QuickItems.STREAM_EXIT -> exitStream()
         }
     }
 
@@ -553,12 +571,12 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             up -> {
                 sfx.play(Slot.MOVE)
                 slideDir = 0
-                index = (index - 1 + QuickItems.COUNT) % QuickItems.COUNT
+                index = (index - 1 + quickCount) % quickCount
             }
             down -> {
                 sfx.play(Slot.MOVE)
                 slideDir = 0
-                index = (index + 1) % QuickItems.COUNT
+                index = (index + 1) % quickCount
             }
             left || right -> Unit   // 亮度/音量行在上面已按「按住无级调节」处理
             ok -> activateQuick(index)
@@ -636,6 +654,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         onBleSubPick = { bleIndex = it },
         onBleSubClose = { bleSub = false },
         onBleToggle = { want -> toggleQuick(QuickItems.BLUETOOTH, want) },
+        streaming = streaming,
         onOpenBleSettings = {
             if (bleDetail.permissionOk) startSystemQuick(QuickItems.BLUETOOTH) else startAppPermissionSettings()
         },

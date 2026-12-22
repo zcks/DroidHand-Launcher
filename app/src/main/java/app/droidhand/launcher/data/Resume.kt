@@ -36,6 +36,19 @@ object Resume {
         return false
     }
 
+    /** 把指定包名里最近的任务提到前台（不投递新 intent）；Moonlight 长按 HOME 后回弹用。 */
+    fun bringPackageToFront(ctx: Context, packages: List<String>): Boolean {
+        for (pkg in packages) {
+            val id = taskIdOf(pkg) ?: continue
+            if (moveTask(ctx, id) && waitOnTop(pkg)) {
+                KeyLog.write("resume ok $pkg task=$id")
+                return true
+            }
+        }
+        KeyLog.write("resume miss ${packages.firstOrNull()} 没有可前置的任务")
+        return false
+    }
+
     /** The id of the most recent task owned by [pkg], read through root. */
     private fun taskIdOf(pkg: String): Int? {
         val out = SessionGuard.suOut("dumpsys activity activities 2>/dev/null | grep -E 'Task\\{'")

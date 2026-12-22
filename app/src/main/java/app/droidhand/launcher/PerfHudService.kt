@@ -244,7 +244,7 @@ private class HudView(
     sh: Int,
     private val onPositionSaved: (x: Int, y: Int, side: Int) -> Unit,
 ) : View(ctx) {
-    private data class Entry(val id: Int, val label: String, val value: String)
+    private data class Entry(val id: Int, val label: String, val value: String, val template: String)
 
     private val density = resources.displayMetrics.density
     /** 竖屏时系统状态栏高度：横条/竖条都要避开状态栏图标。 */
@@ -408,6 +408,13 @@ private class HudView(
     }
 
     private fun rebuildItems(): List<Entry> {
+        // 串流模式：只显示串流相关 6 项，位置/透明度/横竖条沿用现有 HUD 设置。
+        if (snap.streaming) {
+            val labels = arrayListOf("FPS", "码率", "延迟", "功耗", "电池", snap.remainLabel)
+            val values = listOf(snap.fps, snap.bitrate, snap.latency, snap.power, snap.battery, snap.remain)
+            val templates = listOf("120", "999.9 Mbps", "9999ms", "-99.9W", "100%", "12h34m")
+            return labels.indices.map { i -> Entry(100 + i, labels[i], values[i], templates[i]) }
+        }
         val values = listOf(
             snap.fps,
             joinValue(snap.cpu, snap.temp),
@@ -422,7 +429,8 @@ private class HudView(
         for (i in HudConfig.displayOrder) {
             if (HudConfig.hasItem(itemMask, i)) {
                 val label = if (i == 7) snap.remainLabel else HudConfig.itemLabels[i]
-                out.add(Entry(i, label, values[i]))
+                val template = HudConfig.itemTemplates.getOrElse(i) { values[i] }
+                out.add(Entry(i, label, values[i], template))
             }
         }
         return out
@@ -437,12 +445,10 @@ private class HudView(
     private fun barH() = 58f * scale
     private fun vRowH() = 40f * scale
 
-    /** 固定按最宽值估算宽度，避免读数每秒变化导致 HUD 宽度抖动；模板按栏位 id 取。 */
+    /** 固定按最宽值估算宽度，避免读数每秒变化导致 HUD 宽度抖动；模板已存进 Entry。 */
     private fun itemTextWidth(e: Entry): Float {
-        val tplLabel = if (e.id == 7) HudConfig.TIME_LABEL_NONE else HudConfig.itemLabels.getOrElse(e.id) { e.label }
-        val lw = maxOf(labelPaint.measureText(e.label), labelPaint.measureText(tplLabel))
-        val tpl = HudConfig.itemTemplates.getOrElse(e.id) { e.value }
-        val vw = maxOf(valuePaint.measureText(e.value), valuePaint.measureText(tpl))
+        val lw = labelPaint.measureText(e.label)
+        val vw = maxOf(valuePaint.measureText(e.value), valuePaint.measureText(e.template))
         return lw + kvGap() + vw
     }
 

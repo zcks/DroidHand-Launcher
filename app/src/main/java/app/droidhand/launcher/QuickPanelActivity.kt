@@ -38,7 +38,7 @@ fun isPanelKey(code: Int): Boolean =
         code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1
 
 /**
- * 全局快速设置面板（游戏 / 宿主 / 任意 App 上方，无障碍服务里长按 BACK ≥500ms 呼出）。
+ * 全局快速设置面板（游戏 / 宿主 / 任意 App 上方，按右背键 M2 = BTN_Z 呼出）。
  *
  * 半透明、抢焦点的独立 Activity（singleInstance，不进最近任务）：
  * - 背景透明，游戏画面仍可见；右侧滑入与启动器内同一套 Compose [app.droidhand.launcher.ui.QuickSettings]。
@@ -63,6 +63,13 @@ class QuickPanelActivity : ComponentActivity() {
         /** 只清掉自己装的 handler，避免旧组合的 onDispose 清掉新面板的处理。 */
         fun clearKeyHandler(handler: (KeyEvent) -> Boolean) {
             if (keyHandler === handler) keyHandler = null
+        }
+
+        /** 由无障碍服务 / 右背键关闭当前面板（没有面板时返回 false）。 */
+        fun closeCurrent(): Boolean {
+            val cur = current ?: return false
+            cur.window.decorView.post { cur.closePanel() }
+            return true
         }
 
         /** 从无障碍服务拉起面板；失败只记日志不抛。 */
@@ -133,7 +140,7 @@ class QuickPanelActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // 长按 BACK 呼出面板时按键还按着，系统随后生成的重复 DOWN 不能当成新的按键：
+        // 背键呼出面板时按键还按着，系统随后生成的重复 DOWN 不能当成新的按键：
         // 否则面板刚 onCreate 就被重复的 BACK 关掉（表现为「呼出闪退」）。
         // 滑条按住调节由面板自己的 ticker 驱动，也不依赖系统重复事件。
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 && isPanelKey(event.keyCode)) {

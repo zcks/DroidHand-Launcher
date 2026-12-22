@@ -229,24 +229,37 @@ private fun SoftwareCard(item: LibItem, cover: String? = null) {
                         }
                     }
                     is LibItem.App -> {
-                        val icon = try {
-                            item.a.icon?.toBitmap(256, 256)?.asImageBitmap()
-                        } catch (e: Exception) {
-                            null
-                        }
-                        // 卡片底下还有一条 56dp 的下拉条，图标只在上半区居中会整体偏高 28dp。
-                        // 补一段等高的上边距，图标就落在整张卡的正中。
-                        Box(
-                            Modifier.fillMaxSize().padding(top = 56.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (icon != null) {
-                                Image(icon, contentDescription = item.name, modifier = Modifier.size(220.dp))
-                            } else {
-                                Text(
-                                    item.name.take(1).uppercase(),
-                                    color = Ink, fontSize = 90.sp, fontWeight = FontWeight.Bold
-                                )
+                        val art = item.a.artPath?.let { File(it) }?.takeIf { it.isFile }
+                        if (art != null) {
+                            coil.compose.AsyncImage(
+                                model = art,
+                                contentDescription = item.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(14.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                            )
+                        } else {
+                            val icon = try {
+                                item.a.icon?.toBitmap(256, 256)?.asImageBitmap()
+                            } catch (e: Exception) {
+                                null
+                            }
+                            // 卡片底下还有一条 56dp 的下拉条，图标只在上半区居中会整体偏高 28dp。
+                            // 补一段等高的上边距，图标就落在整张卡的正中。
+                            Box(
+                                Modifier.fillMaxSize().padding(top = 56.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (icon != null) {
+                                    Image(icon, contentDescription = item.name, modifier = Modifier.size(220.dp))
+                                } else {
+                                    Text(
+                                        item.name.take(1).uppercase(),
+                                        color = Ink, fontSize = 90.sp, fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

@@ -19,22 +19,11 @@ object KeyRouter {
     var gate: ((KeyEvent) -> Boolean)? = null
 
     /**
-     * 呼出快速设置面板的回调（当前唯一入口：长按 HOME ≥500ms）。
-     */
-    @Volatile
-    var homeLongPress: (() -> Unit)? = null
-
-    /**
      * 短按 HOME（<500ms）的回调：按 HOME 退出快速设置。
      * 面板没开时前端忽略它，HOME 该回主页还是回主页（监听不吞系统事件）。
      */
     @Volatile
     var homeShortPress: (() -> Unit)? = null
-
-    /** 最近一次长按 HOME 的时间（elapsedRealtime）：系统长按 HOME 松手后也会发 HOME intent，
-     * onNewIntent 用它区分「长按呼出快速设置」和「短按回主页」，避免把刚打开的快速设置关掉。 */
-    @Volatile
-    var lastHomeLongAt: Long = 0L
 
     /** 全局快速设置面板里点「全部设置」：请求启动器前端跳到设置页（前端组合在时直接调用）。 */
     @Volatile

@@ -34,9 +34,10 @@ sealed class LibItem {
             return if (ch in 'A'..'Z') ch.toString() else "#"
         }
 
-    // Steam 游戏（DroidDeck）默认进「我的游戏」，安卓应用才进「安卓软件」；手动改过分类的以用户为准。
+    // Steam 游戏（DroidDeck）与 Moonlight 串流游戏默认进「我的游戏」，安卓应用才进「安卓软件」；
+    // 手动改过分类的以用户为准。
     val defaultKind: LibKind
-        get() = if (this is Game || (this is App && a.isSteam)) LibKind.GAME else LibKind.APP
+        get() = if (this is Game || (this is App && (a.isSteam || a.isMoonlight))) LibKind.GAME else LibKind.APP
 
     data class Game(val e: GameEntry) : LibItem() {
         override val key: String get() = e.key
@@ -49,7 +50,12 @@ sealed class LibItem {
         override val name: String get() = a.label
         val platform: Platform
             get() = if (a.isGame) Platform.ANDROID_GAME else Platform.ANDROID_APP
-        override val subtitle: String get() = if (a.isSteam) "Steam" else platform.label
+        override val subtitle: String get() = when {
+            a.isSteam -> "Steam"
+            a.isMoonlight -> listOfNotNull("Moonlight", a.moonlightHostName?.takeIf { it.isNotBlank() })
+                .joinToString(" · ")
+            else -> platform.label
+        }
     }
 }
 
@@ -76,7 +82,7 @@ fun nextLibSort(mode: Int): Int = (mode + 1) % LIB_SORT_COUNT
 /** 排序主键：游戏按宿主标签，应用按平台标签（安卓游戏 / 安卓软件）。 */
 private fun sortKey(item: LibItem, settings: Settings): String = when (item) {
     is LibItem.Game -> settings.hostOf(item.e).label
-    is LibItem.App -> item.platform.label
+    is LibItem.App -> if (item.a.isMoonlight) "Moonlight" else item.platform.label
 }
 
 private fun sortItems(items: List<LibItem>, settings: Settings): List<LibItem> {
@@ -119,6 +125,16 @@ fun libraryColumns(
         if (settings.kindOf(item) == LibKind.GAME) mine.add(item) else android.add(item)
     }
     return sortItems(mine, settings) to sortItems(android, settings)
+}
+
+/**
+ * 资料库「我的游戏」的展示顺序：本地游戏在前、Moonlight 串流游戏在后；
+ * 视图与键盘选中列表必须用同一个顺序，避免光标和磁贴对不上。
+ */
+fun List<LibItem>.libraryOrder(tab: LibTab): List<LibItem> {
+    if (tab != LibTab.GAMES) return this
+    val (moon, local) = partition { it is LibItem.App && it.a.isMoonlight }
+    return local + moon
 }
 
 /** null = 全部, then A-Z, then "#" for everything else. */

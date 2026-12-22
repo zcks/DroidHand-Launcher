@@ -122,6 +122,10 @@ data class Settings(
     val sfxConfirm: String? = null,
     val sfxBack: String? = null,
     val sfxOn: Boolean = true,
+    /** 远程唤醒接口地址（HTTPS，可走 frp 到 NAS）；留空只走本机 WoL。 */
+    val remoteWakeUrl: String = "",
+    /** 远程唤醒请求携带的 token（X-DroidHand-Wake-Token）。 */
+    val remoteWakeToken: String = "",
     /** 联网获取封面：扫描/刷新后自动补封面缓存；关掉后不自动联网下载（仍可手动选本地封面图片）。 */
     val netCover: Boolean = true,
     /** 联网获取游戏简介：打开游戏信息时自动查简介；关掉后不自动联网（手动获取仍可用）。 */
@@ -394,6 +398,8 @@ object Store {
             sfxConfirm = sp.getString("sfxConfirm", null),
             sfxBack = sp.getString("sfxBack", null),
             sfxOn = sp.getBoolean("sfxOn", true),
+            remoteWakeUrl = sp.getString("remoteWakeUrl", "") ?: "",
+            remoteWakeToken = sp.getString("remoteWakeToken", "") ?: "",
             netCover = sp.getBoolean("netCover", true),
             netIntro = sp.getBoolean("netIntro", true),
             updateUrl = sp.getString("updateUrl", "") ?: "",
@@ -451,6 +457,8 @@ object Store {
             .putString("sfxConfirm", next.sfxConfirm)
             .putString("sfxBack", next.sfxBack)
             .putBoolean("sfxOn", next.sfxOn)
+            .putString("remoteWakeUrl", next.remoteWakeUrl)
+            .putString("remoteWakeToken", next.remoteWakeToken)
             .putBoolean("netCover", next.netCover)
             .putBoolean("netIntro", next.netIntro)
             .putString("updateUrl", next.updateUrl)
@@ -486,8 +494,11 @@ object Store {
         ed.apply()
     }
 
-    fun markPlayed(entry: GameEntry) = update {
-        it.copy(lastPlayed = it.lastPlayed + (entry.key to System.currentTimeMillis()))
+    fun markPlayed(entry: GameEntry) = markPlayedKey(entry.key)
+
+    /** 通用「最近游玩」记录：本地游戏与 Moonlight 串流游戏共用同一张 lastPlayed 表。 */
+    fun markPlayedKey(key: String) = update {
+        it.copy(lastPlayed = it.lastPlayed + (key to System.currentTimeMillis()))
     }
 
     /**

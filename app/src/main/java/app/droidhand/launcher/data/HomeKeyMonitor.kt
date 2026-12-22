@@ -13,15 +13,13 @@ import java.io.InputStreamReader
  * 仅在用户主动触发过 root 功能、已有授权缓存时才起 `su -c "getevent -t"` 子进程读取输入事件；
  * 松手时量按住时长——<500ms 判为短按，回调前端关闭面板。
  *
- * 1.0.282 起快速设置只保留「长按 HOME」这一个入口（0 键与长按空白处已移除）。
+ * 现在长按 HOME 不再呼出快速设置（已改为右背键 M2）；这里只负责 HOME 松手时关闭快速设置 / 回前端主页。
  *
  * 1.0.233 修复：`getevent -t` 的输出每行带时间戳前缀（`[  1234.567890] /dev/input/...`），
  * 1.0.231 的正则锚定了行首 `/dev/input`，所以一条都匹配不上（诊断页「已解析按键事件 0 次」）。
  * 现在改成不锚行首的搜索式匹配。
  */
 object HomeKeyMonitor {
-    private const val HOLD_MS = 500L
-
     /** 视为 HOME 的 EV_KEY 键码：KEY_HOME / KEY_HOMEPAGE(0xAC) / BTN_MODE(0x13C，掌机常把 Mode 映射成 HOME)。 */
     private val HOME_CODES = setOf(0x0066, 0x00AC, 0x013C)
 
@@ -37,26 +35,6 @@ object HomeKeyMonitor {
     private var worker: Thread? = null
     @Volatile private var proc: Process? = null
     @Volatile private var onShort: (() -> Unit)? = null
-    @Volatile private var onLong: (() -> Unit)? = null
-    @Volatile private var downAt = 0L
-    @Volatile private var longFired = false
-
-    /** 按住满 HOLD_MS 时在主线程触发（不用等松手）。只在前端前台时触发（1.0.286）。 */
-    private val longRunnable = Runnable {
-        val d = downAt
-        if (d > 0L && !longFired) {
-            if (!UiIdle.foreground) {
-                // 其他 App/游戏在前台：不呼出快速设置，也不记 lastHomeLongAt，
-                // 松手后系统 HOME intent 正常回前端（不会顺手弹出快速设置）。
-                KeyLog.write("home monitor: HOME held ${SystemClock.elapsedRealtime() - d}ms ignored (background)")
-                return@Runnable
-            }
-            longFired = true
-            KeyRouter.lastHomeLongAt = SystemClock.uptimeMillis()
-            KeyLog.write("home monitor: HOME held ${SystemClock.elapsedRealtime() - d}ms -> open quick")
-            onLong?.invoke()
-        }
-    }
 
     @Volatile var started = false
         private set
@@ -65,8 +43,7 @@ object HomeKeyMonitor {
      * 幂等：已在运行只更新回调；线程意外死掉或已 stop 时重新拉起。
      * 1.0.283：MainActivity 在 onResume 也会调它，任何回到前台都能把失联的监听救回来。
      */
-    fun start(onLongPress: () -> Unit, onShortPress: () -> Unit) {
-        onLong = onLongPress
+    fun start(onShortPress: () -> Unit) {
         onShort = onShortPress
         synchronized(lock) {
             if (running && worker?.isAlive == true) return
@@ -137,32 +114,15 @@ object HomeKeyMonitor {
         val code = m.groupValues[2].toInt(16)
         val value = m.groupValues[3].toInt(16)
         if (code !in HOME_CODES) return
+        // SteamGuide 注入的 BTN_MODE 不是用户按 HOME，不要让长按逻辑再触发一次。
+        if (code == 0x013c && SystemClock.uptimeMillis() < SteamGuide.injectingUntil) return
 
-        val now = SystemClock.elapsedRealtime()
+        // 长按 HOME 不再呼出快速设置；HOME 松手只用来关闭快速设置 / 回前端主页。
         if (value == 1) {
-            if (downAt == 0L) {
-                downAt = now
-                longFired = false
-                main.removeCallbacks(longRunnable)
-                main.postDelayed(longRunnable, HOLD_MS)
-                KeyLog.write("home monitor: DOWN 0x%04x".format(code))
-            }
-        } else if (value == 0 && downAt > 0L) {
-            main.removeCallbacks(longRunnable)
-            val held = now - downAt
-            if (longFired) {
-                // 松手时系统会补发 HOME intent：刷新时间戳，让 onNewIntent 跳过 reset，快速设置保持打开。
-                KeyRouter.lastHomeLongAt = SystemClock.uptimeMillis()
-                KeyLog.write("home monitor: HOME released after long ${held}ms")
-            } else if (held >= HOLD_MS) {
-                // 前台判断在 longRunnable 里已经按后台忽略；这里不再当短按去调 onShort。
-                KeyLog.write("home monitor: HOME released after ignored long ${held}ms")
-            } else {
-                KeyLog.write("home monitor: HOME tapped ${held}ms -> home/close quick")
-                main.post { onShort?.invoke() }
-            }
-            downAt = 0L
-            longFired = false
+            KeyLog.write("home monitor: DOWN 0x%04x".format(code))
+        } else if (value == 0) {
+            KeyLog.write("home monitor: HOME up -> home/close quick")
+            main.post { onShort?.invoke() }
         }
     }
 }
