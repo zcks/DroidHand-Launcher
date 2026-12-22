@@ -1959,7 +1959,7 @@ private fun PerfBody(
                 )
             }
             Text(
-                "写入后回读系统真实值；没有 root 权限时无法切换。",
+                "写入后回读系统真实值；需要开启并授权 Root 增强才能切换。",
                 color = pal.sub,
                 fontSize = 20.sp,
                 lineHeight = 29.sp

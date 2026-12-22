@@ -60,6 +60,11 @@ data class Settings(
      * （设置 →「回到前端时结束模拟器」）。开着它时「正在游玩」徽标只闪一下就消失。
      */
     val autoKillHost: Boolean = false,
+    /**
+     * Root 增强开关：开启且获得 su 授权时启用休眠/电源、Wi-Fi 直控、性能风扇、HUD、Moonlight 主机读取等；
+     * 关闭后完全不调用 su，自动使用基础功能。
+     */
+    val rootEnhance: Boolean = true,
     val covers: Map<String, String> = emptyMap(),
     val hostOverride: Map<String, String> = emptyMap(),
     /** 每宿主的启动参数串（--es/--ez/--ei/--el/--eb 写法），keyed by 宿主 id。 */
@@ -366,6 +371,7 @@ object Store {
             roots = readList("roots"),
             autoScanHosts = sp.getBoolean("autoScanHosts", true),
             autoKillHost = sp.getBoolean("autoKillHost", false),
+            rootEnhance = sp.getBoolean("rootEnhance", true),
             covers = readMap("covers"),
             hostOverride = readMap("hostOverride"),
             kindOverride = readMap("kindOverride"),
@@ -429,17 +435,20 @@ object Store {
             s = s.copy(roots = extraRoots)
             writeList("roots", extraRoots)
         }
+        RootEnhance.setEnabled(s.rootEnhance)
         state.value = s
         running.value = runningOrNull()
     }
 
     fun update(block: (Settings) -> Settings) {
         val next = block(state.value)
+        RootEnhance.setEnabled(next.rootEnhance)
         state.value = next
         val ed = sp.edit()
         ed
             .putBoolean("autoScanHosts", next.autoScanHosts)
             .putBoolean("autoKillHost", next.autoKillHost)
+            .putBoolean("rootEnhance", next.rootEnhance)
             .putBoolean("dark", next.dark)
             .putFloat("uiScale", next.uiScale)
             .putFloat("fontScale", next.fontScale)

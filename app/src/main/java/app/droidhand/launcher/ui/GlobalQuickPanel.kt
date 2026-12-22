@@ -30,6 +30,8 @@ import app.droidhand.launcher.data.HudConfig
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.StreamState
 import app.droidhand.launcher.data.QuickSys
+import app.droidhand.launcher.data.RootCapability
+import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.WifiDetail
@@ -56,6 +58,12 @@ private fun clockText(): String {
 fun GlobalQuickPanel(activity: QuickPanelActivity) {
     val ctx = LocalContext.current
     val settings by Store.state.collectAsState()
+    val rootStatus by RootEnhance.status.collectAsState()
+    LaunchedEffect(Unit) {
+        if (RootEnhance.enabled && RootEnhance.cached() == null) {
+            withContext(Dispatchers.IO) { RootEnhance.available() }
+        }
+    }
     val fg by StreamState.foreground.collectAsState()
     val streaming = StreamState.isMoonlightGame(fg.first, fg.second)
     val quickCount = QuickItems.rowsFor(streaming).size
@@ -215,7 +223,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         scope.launch {
             val ok = QuickSys.setPerfMode(ctx, nv)
             sync()
-            if (!ok) toast("性能模式：没能切换（需要 root 权限）")
+            if (!ok) toast("性能模式：没能切换（${RootCapability.requirement()}）")
         }
     }
 
@@ -225,7 +233,29 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         scope.launch {
             val ok = QuickSys.setFanMode(ctx, nv)
             sync()
-            if (!ok) toast("风扇模式：没能切换（需要 root 权限）")
+            if (!ok) toast("风扇模式：没能切换（${RootCapability.requirement()}）")
+        }
+    }
+
+    /** 性能 HUD 开关：需要 Root 增强；未开启/未授权时给引导，不假装打开。 */
+    fun setPerfHud(want: Boolean) {
+        if (!want) {
+            Store.update { it.copy(perfHud = false) }
+            PerfHudService.stop(ctx)
+            return
+        }
+        if (!RootEnhance.enabled) {
+            toast("性能 HUD：${RootCapability.requirement()}")
+            return
+        }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { RootEnhance.active() }
+            if (!ok) {
+                toast("性能 HUD：${RootCapability.requirement()}")
+                return@launch
+            }
+            Store.update { it.copy(perfHud = true) }
+            PerfHudService.start(ctx)
         }
     }
 
@@ -299,7 +329,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
                     delay(180)
                     val ok = QuickSys.persistBrightness(activity, v)
                     if (ok) QuickSys.clearWindowBrightness(activity)
-                    else toast("亮度：没有系统写入权限（需要 root 或「修改系统设置」）")
+                    else toast("亮度：没有系统写入权限（需要 Root 增强或「修改系统设置」）")
                 }
             }
             QuickItems.VOLUME -> {
@@ -546,11 +576,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
                 ok -> {
                     sfx.play(Slot.CONFIRM)
                     when {
-                        hudIndex == QuickHud.PERF_ROW -> {
-                            val want = !settings.perfHud
-                            Store.update { it.copy(perfHud = want) }
-                            if (want) PerfHudService.start(ctx) else PerfHudService.stop(ctx)
-                        }
+                        hudIndex == QuickHud.PERF_ROW -> setPerfHud(!settings.perfHud)
                         hudIndex == QuickHud.ALPHA_ROW -> Unit
                         hudIndex == QuickHud.LAYOUT_ROW -> setHudLayout(layoutNow + 1)
                         hudIndex in QuickHud.ITEM_BASE until QuickHud.LAYOUT_ROW -> {
@@ -610,7 +636,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             flight = flight,
             bluetooth = bluetooth,
             wifi = wifi,
-            perfHud = settings.perfHud,
+            perfHud = settings.perfHud && rootStatus == RootEnhance.Status.GRANTED,
             hudAlpha = settings.perfHudAlpha,
             hudItems = settings.perfHudItems,
             hudLayout = settings.perfHudLayout,
@@ -627,10 +653,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         onHudSubPick = { hudIndex = it },
         onHudSubClose = { hudSub = false },
         onHudAlpha = { setHudAlpha(it) },
-        onHudPerf = { want ->
-            Store.update { it.copy(perfHud = want) }
-            if (want) PerfHudService.start(ctx) else PerfHudService.stop(ctx)
-        },
+        onHudPerf = { want -> setPerfHud(want) },
         onHudItem = { id, wantOn ->
             val cur = HudConfig.effectiveMask(settings.perfHudItems)
             if (HudConfig.hasItem(cur, id) != wantOn) toggleHudItem(id)

@@ -120,6 +120,14 @@ object MoonlightList {
     private val _hosts = MutableStateFlow<List<Host>>(emptyList())
     val hosts: StateFlow<List<Host>> = _hosts
 
+    /** 清空内存里的主机列表并给出提示（关闭 Root 增强/未授权时用；不删任何 Moonlight 数据）。 */
+    fun clearHosts(reason: String? = null) {
+        if (_hosts.value.isNotEmpty()) _hosts.value = emptyList()
+        appNames.clear()
+        hostCerts = emptyMap()
+        lastError = reason
+    }
+
     fun findHost(uuid: String?): Host? = _hosts.value.firstOrNull { it.uuid == uuid }
 
     fun isInstalled(ctx: Context): Boolean = hostPkg(ctx) != null
@@ -145,11 +153,19 @@ object MoonlightList {
      * preferHostUuid：刚直连同步过的主机优先用 DroidHand 自己的缓存。
      */
     suspend fun refresh(ctx: Context, preferHostUuid: String? = null): Boolean = withContext(Dispatchers.IO) {
+        if (!RootEnhance.enabled) {
+            clearHosts("需要开启 Root 增强（设置 → 系统与高级）后读取 Moonlight 主机")
+            return@withContext false
+        }
         val pkg = hostPkg(ctx)
         if (pkg == null) {
             if (_hosts.value.isNotEmpty()) _hosts.value = emptyList()
             appNames.clear()
             lastError = null
+            return@withContext false
+        }
+        if (!RootEnhance.active()) {
+            clearHosts("需要 Root 授权（设置 → 系统与高级 → Root 授权状态）后读取 Moonlight 主机")
             return@withContext false
         }
         var dataRoot: String? = null
@@ -164,7 +180,7 @@ object MoonlightList {
         }
         val root = dataRoot
         if (root == null || dbBytes == null) {
-            lastError = "读取 Moonlight 数据失败：需要 Root 权限，或 Moonlight 还没有配对数据"
+            lastError = "读取 Moonlight 数据失败：需要 Root 授权，或 Moonlight 还没有配对数据"
             Log.w(TAG, "read $DB_NAME failed")
             return@withContext false
         }
@@ -223,6 +239,10 @@ object MoonlightList {
                     wakeError = prev?.wakeError,
                 )
             )
+        }
+        if (!RootEnhance.enabled) {
+            clearHosts("需要开启 Root 增强（设置 → 系统与高级）后读取 Moonlight 主机")
+            return@withContext false
         }
         val sortedHosts = nextHosts.sortedWith(compareBy({ it.name.lowercase() }, { it.uuid }))
         _hosts.value = sortedHosts
@@ -463,6 +483,9 @@ object MoonlightList {
             clearRunningState()
             return@withContext QuitResult(true, skipped = true)
         }
+        if (!RootEnhance.active()) {
+            return@withContext QuitResult(false, "退出串流：${RootCapability.requirement()}")
+        }
         val pids = SessionGuard.suOut("pidof ${sq(pkg)}", 2_000L)?.trim().orEmpty()
         if (pids.isEmpty()) {
             sp.edit().clear().apply()
@@ -499,7 +522,7 @@ object MoonlightList {
             return@withContext QuitResult(true, "PC 上没有正在运行的串流", skipped = true)
         }
         val creds = readClientCreds(pkg)
-            ?: return@withContext QuitResult(false, "读取 Moonlight 客户端证书失败（需要 Root）")
+            ?: return@withContext QuitResult(false, "读取 Moonlight 客户端证书失败（需要 Root 增强）")
         val factory = try {
             buildMutualTls(creds.first, creds.second, serverCertDer)
         } catch (e: Exception) {
@@ -614,7 +637,7 @@ object MoonlightList {
         val target = picked.first
         val httpsPort = picked.second.httpsPort
         val creds = readClientCreds(pkg) ?: run {
-            lastError = "读取 Moonlight 客户端证书失败（需要 Root）"
+            lastError = "读取 Moonlight 客户端证书失败（需要 Root 增强）"
             return@withContext false
         }
         val factory = try {
@@ -1057,6 +1080,7 @@ object MoonlightList {
         suBytes(cmd, timeoutMs)?.toString(Charsets.UTF_8)
 
     private fun suBytes(cmd: String, timeoutMs: Long): ByteArray? {
+        if (!RootEnhance.enabled || !RootEnhance.active()) return null
         val bins = arrayOf("su", "/system/bin/su", "/product/bin/su")
         for (bin in bins) {
             for (args in listOf(arrayOf(bin, "-t", "0", "-c", cmd), arrayOf(bin, "-c", cmd))) {

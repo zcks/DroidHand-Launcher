@@ -53,6 +53,7 @@ import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.FrontendExport
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.LibItem
+import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
 import java.io.File
 import java.text.SimpleDateFormat
@@ -694,6 +695,7 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
     val installed = pi?.let {
         SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(it.firstInstallTime))
     } ?: "未知"
+    val rootReady = RootEnhance.uiReady()
     return when (menu) {
         0 -> listOf(
             InfoRow("open", "打开软件"),
@@ -707,11 +709,15 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
             InfoRow("cover", "更换封面", "从相册选图"),
             InfoRow("cover_clear", "恢复应用图标", "清除自定义封面"),
         )
-        else -> listOf(
-            InfoRow("size", "软件大小", size ?: "计算中…"),
-            InfoRow("data", "清除数据"),
-            InfoRow("uninstall", "卸载软件", "系统弹窗确认"),
-        )
+        else -> buildList {
+            add(InfoRow("size", "软件大小", size ?: "计算中…"))
+            if (rootReady) {
+                add(InfoRow("data", "清除数据"))
+                add(InfoRow("uninstall", "卸载软件", "系统弹窗确认"))
+            } else {
+                add(InfoRow("root_only", "清除数据 / 卸载软件", "需要 Root 增强", off = true))
+            }
+        }
     }
 }
 

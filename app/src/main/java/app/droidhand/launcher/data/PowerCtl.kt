@@ -22,8 +22,11 @@ object PowerCtl {
         val res = su("input keyevent 26")
         if (res.ok) {
             Result.success(Unit)
+        } else if (app.droidhand.launcher.ScreenshotAccessibilityService.lockScreen()) {
+            // 基础模式兜底：无障碍服务在线时用系统锁屏动作（Android 9+ 公开 API）。
+            Result.success(Unit)
         } else {
-            // Fallback: the hidden PowerManager.goToSleep, if this build lets us call it.
+            // 最后尝试隐藏 API PowerManager.goToSleep（部分 ROM 允许）。
             try {
                 val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
                 val m = PowerManager::class.java.getMethod(
@@ -32,7 +35,8 @@ object PowerCtl {
                 m.invoke(pm, System.currentTimeMillis())
                 Result.success(Unit)
             } catch (e: Exception) {
-                Result.failure(Exception(RootCapability.friendly(res.output.ifBlank { e.message }, "休眠")))
+                val base = RootCapability.friendly(res.output.ifBlank { e.message }, "休眠")
+                Result.failure(Exception("$base 也可在系统设置里开启 DroidHand 无障碍服务后锁屏休眠。"))
             }
         }
     }
@@ -51,12 +55,11 @@ object PowerCtl {
 
     private data class Shell(val ok: Boolean, val output: String)
 
-    private fun su(command: String): Shell = try {
-        val p = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
-        val out = p.inputStream.bufferedReader().use { it.readText() }.trim()
-        val err = p.errorStream.bufferedReader().use { it.readText() }.trim()
-        p.waitFor()
-        Shell(p.exitValue() == 0, out.ifBlank { err })
+    private fun su(command: String): Shell = if (!RootEnhance.active()) {
+        Shell(false, "")
+    } else try {
+        val out = RootEnhance.suOut(command, 30_000L)
+        Shell(out != null, out.orEmpty())
     } catch (e: Exception) {
         Shell(false, e.message ?: "")
     }

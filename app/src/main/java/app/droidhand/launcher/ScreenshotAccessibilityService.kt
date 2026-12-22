@@ -18,8 +18,24 @@ import app.droidhand.launcher.data.StreamState
  */
 class ScreenshotAccessibilityService : AccessibilityService() {
 
+    companion object {
+        @Volatile
+        private var instance: ScreenshotAccessibilityService? = null
+
+        /** 基础模式休眠兜底：无障碍服务在线时调用系统锁屏；成功返回 true。 */
+        fun lockScreen(): Boolean {
+            val s = instance ?: return false
+            return try {
+                s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         try {
             serviceInfo = serviceInfo?.apply {
                 flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
@@ -43,11 +59,13 @@ class ScreenshotAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         StreamState.accessibilityAlive = false
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        if (instance === this) instance = null
         StreamState.accessibilityAlive = false
         return super.onUnbind(intent)
     }

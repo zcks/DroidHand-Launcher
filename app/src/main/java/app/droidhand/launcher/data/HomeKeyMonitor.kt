@@ -45,6 +45,11 @@ object HomeKeyMonitor {
      */
     fun start(onShortPress: () -> Unit) {
         onShort = onShortPress
+        // 关闭 Root 增强或已确认未授权时不要起监听线程（避免无意义地反复等待 su）。
+        if (!RootEnhance.enabled || QuickSys.hasRootCached() == false) {
+            stop()
+            return
+        }
         synchronized(lock) {
             if (running && worker?.isAlive == true) return
             running = true
@@ -70,7 +75,7 @@ object HomeKeyMonitor {
         var backoff = 1500L
         while (running && gen == generation) {
             // 只复用此前用户主动触发 root 功能时得到的缓存，不在启动时主动请求授权。
-            if (QuickSys.hasRootCached() == true) {
+            if (RootEnhance.activeCached()) {
                 var p: Process? = null
                 try {
                     val np = ProcessBuilder("su", "-c", "getevent -t").redirectErrorStream(true).start()

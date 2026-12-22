@@ -18,6 +18,8 @@ object SteamGuide {
         private set
 
     fun sendSteamMenuKey() {
+        // 基础模式 / 未授权时不注入 evdev；不阻塞无障碍主线程，先看缓存。
+        if (!RootEnhance.enabled || RootEnhance.cached() == false) return
         injectingUntil = SystemClock.uptimeMillis() + 900L
         val script = "E=; for d in /sys/class/input/event*; do n=\$(cat \"\$d/device/name\" 2>/dev/null); " +
             "case \"\$n\" in *Touch*|*touch*|*Headphone*|*Headset*|*Keyboard*|*keyboard*) continue;; " +
@@ -27,6 +29,10 @@ object SteamGuide {
             "sendevent \"\$E\" 1 316 0; sendevent \"\$E\" 0 0 0"
         Thread({
             try {
+                if (!RootEnhance.active()) {
+                    injectingUntil = 0L
+                    return@Thread
+                }
                 val p = Runtime.getRuntime().exec(arrayOf("su", "-c", script))
                 p.waitFor()
                 try { p.destroy() } catch (_: Throwable) {}

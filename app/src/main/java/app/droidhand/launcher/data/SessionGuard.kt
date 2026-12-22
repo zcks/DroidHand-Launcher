@@ -199,26 +199,38 @@ object SessionGuard {
     }
 
     /** Temporary diagnostics: run one command and return exit code + both streams verbatim. */
-    fun suDetail(command: String): String? = try {
-        val p = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
-        val out = p.inputStream.bufferedReader().readText()
-        val err = p.errorStream.bufferedReader().readText()
-        val code = p.waitFor()
-        "exit=$code out=[${out.take(60)}] err=[${err.take(60)}]"
-    } catch (e: Exception) {
-        "throw: ${e.message}"
+    fun suDetail(command: String): String? {
+        if (!RootEnhance.active()) return null
+        return try {
+            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
+            val out = p.inputStream.bufferedReader().readText()
+            val err = p.errorStream.bufferedReader().readText()
+            val code = p.waitFor()
+            "exit=$code out=[${out.take(60)}] err=[${err.take(60)}]"
+        } catch (e: Exception) {
+            "throw: ${e.message}"
+        }
     }
 
     /** Shared with the manual "clear background" action so both use the same root path. */
     fun su(command: String): Boolean = suOut(command) != null
 
     /**
+     * 业务侧统一入口：先过 [RootEnhance] 开关/授权门禁；关闭增强或未授权时返回 null，
+     * 绝不启动 su。底层实现见 [suOutRaw]。
+     */
+    fun suOut(command: String, timeoutMillis: Long = 8_000L): String? =
+        RootEnhance.suOut(command, timeoutMillis)
+
+    /**
+     * 真正执行 su 的底层实现，只给 [RootEnhance] 探测/授权使用；业务代码请走 [suOut]。
+     *
      * Run one root command and return its stdout, or null when it failed / was denied / took too
      * long. Every step is bounded: a hung `su` must never leave the 数据管理 size row on
      * 「计算中…」 forever. Streams are drained on worker threads — reading them inline would
      * deadlock when one pipe fills while we wait on the other.
      */
-    fun suOut(command: String, timeoutMillis: Long = 8_000L): String? {
+    fun suOutRaw(command: String, timeoutMillis: Long = 8_000L): String? {
         // KernelSU exposes `su` on the app's PATH; some builds only resolve the absolute path.
         for (bin in arrayOf("su", "/system/bin/su")) {
             val p = try {

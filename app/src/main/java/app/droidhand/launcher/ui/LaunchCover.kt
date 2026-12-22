@@ -29,6 +29,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import app.droidhand.launcher.data.ScanLog
+import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.StreamState
 import kotlinx.coroutines.CoroutineScope
@@ -272,6 +273,7 @@ object LaunchCover {
     }
 
     private fun execSu(script: String): Process? {
+        if (!RootEnhance.active()) return null
         for (bin in arrayOf("su", "/system/bin/su")) {
             try {
                 return Runtime.getRuntime().exec(arrayOf(bin, "-c", script))

@@ -126,37 +126,22 @@ object QuickSys {
         runCatching { Settings.System.canWrite(ctx) }.getOrDefault(false)
 
     /**
-     * 本机能不能拿到 root。只在第一次调用时问一次，之后缓存：非 root 机器上后续所有写操作
-     * 都直接失败返回，不会每条命令都去 spawn 一个不存在的 `su` 白等 8 秒。
+     * 本机能不能拿到 root（并已开启 Root 增强）。实际状态统一由 [RootEnhance] 管理：
+     * 关闭增强时直接返回 false，不 spawn su；开启后只在第一次探测并缓存结果。
      */
-    fun hasRoot(): Boolean {
-        rootState.get()?.let { return it }
-        val ok = SessionGuard.suOut("id -u")?.trim() == "0"
-        rootState.set(ok)
-        return ok
-    }
+    fun hasRoot(): Boolean = RootEnhance.available()
 
-    /** 清掉缓存重新探测（Root 门禁的「重新检测」用：授权后不用重启 App）。 */
-    fun recheckRoot(): Boolean {
-        rootState.set(null)
-        return hasRoot()
-    }
+    /** 清掉缓存重新探测（设置页「检测」/ 授权后刷新用）。 */
+    fun recheckRoot(): Boolean = RootEnhance.recheck()
 
     /**
      * 主动发起 Root 授权请求：给用户留足在 KernelSU/Magisk 弹框里点「允许」的时间（30s），
-     * 成功/失败都会更新缓存。与 hasRoot 的 8s 普通探测分开。
+     * 成功/失败都会更新缓存。关闭 Root 增强时不会请求。
      */
-    fun requestRoot(): Boolean {
-        rootState.set(null)
-        val ok = SessionGuard.suOut("id -u", 30_000L)?.trim() == "0"
-        rootState.set(ok)
-        return ok
-    }
+    fun requestRoot(): Boolean = RootEnhance.request()
 
-    private val rootState = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
-
-    /** 只看缓存：null=还没探过（不要在 UI 主线程序列里为它主动跑 `su`）。 */
-    fun hasRootCached(): Boolean? = rootState.get()
+    /** 只看缓存：null=还没探过；关闭增强或已确认不可用返回 false。 */
+    fun hasRootCached(): Boolean? = RootEnhance.cached()
 
     // ── 读状态 ────────────────────────────────────────────────────────────
 
@@ -197,7 +182,7 @@ object QuickSys {
     fun readWifiDetail(ctx: Context): WifiDetail {
         val enabled = isWifiOn(ctx)
         if (!enabled) return WifiDetail(enabled = false)
-        if (!hasRoot()) return WifiDetail(enabled = true, error = "需要 root 权限读取连接详情")
+        if (!hasRoot()) return WifiDetail(enabled = true, error = "需要 Root 增强读取连接详情")
         val out = su("cmd wifi status; echo '===DHSEP==='; cmd wifi list-networks")
             ?: return WifiDetail(enabled = true, error = "读取 Wi-Fi 状态失败")
         val parts = out.split("===DHSEP===")

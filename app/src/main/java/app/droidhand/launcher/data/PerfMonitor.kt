@@ -290,6 +290,7 @@ object PerfMonitor {
     }
 
     private fun execSu(script: String): Process? {
+        if (!RootEnhance.active()) return null
         for (bin in arrayOf("su", "/system/bin/su")) {
             try {
                 return Runtime.getRuntime().exec(arrayOf(bin, "-c", script))

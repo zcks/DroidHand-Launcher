@@ -41,6 +41,7 @@ import app.droidhand.launcher.data.Family
 import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.QuickSys
+import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.statsFor
@@ -117,6 +118,7 @@ fun settingsGroups(
     hosts: List<Host> = emptyList(),
     versionLabel: String = "",
     games: List<GameEntry> = emptyList(),
+    rootStatus: RootEnhance.Status = RootEnhance.status.value,
 ): List<SettingsGroup> = buildList {
     // 1. 显示与主题
     add(
@@ -146,7 +148,7 @@ fun settingsGroups(
                 add(SettingRow(
                     "sleep_timer", "自动熄屏",
                     if (s.sleepTimerMin <= 0) "关" else "${s.sleepTimerMin} 分钟", "sleep_timer",
-                    hint = "无操作后自动休眠（需要 Root）；设为「关」不启用",
+                    hint = "无操作后自动休眠（需要 Root 增强）；设为「关」不启用",
                 ))
                 add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
                 add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
@@ -292,8 +294,25 @@ fun settingsGroups(
         SettingsGroup(
             "about", "系统与高级",
             buildList {
+                add(SettingRow(
+                    "root_enhance", "Root 增强",
+                    if (s.rootEnhance) "开" else "关", "root_enhance",
+                    hint = "开启并授权后启用休眠、Wi-Fi 直控、HUD、Moonlight 等增强；关闭后不调用 su",
+                    section = "Root 增强",
+                ))
+                add(SettingRow(
+                    "root_permission", "Root 授权状态",
+                    when {
+                        !s.rootEnhance -> "未开启 · 基础模式"
+                        rootStatus == RootEnhance.Status.GRANTED -> "已授权 · 增强已启用"
+                        rootStatus == RootEnhance.Status.DENIED -> "未授权 · 基础模式"
+                        else -> "检测中 · 按 A 请求"
+                    },
+                    "root_permission",
+                    hint = "按 A 向 Root 管理器请求授权并重新检测；未授权自动使用基础模式",
+                ))
+                add(SettingRow("root_check", "Root 能力自检", "检测", "root_check", hint = "查看当前 Root 增强状态与基础模式说明"))
                 add(SettingRow("pad_test", "通用手柄测试", "打开测试页", "pad_test", section = "设备测试"))
-                add(SettingRow("root_check", "Root 能力自检", "检测", "root_check", hint = "检测 su 是否可用（休眠 / 重启 / 关机依赖 Root）"))
                 add(SettingRow(
                     "update_url", "更新源地址",
                     s.updateUrl.ifBlank { "未配置" },

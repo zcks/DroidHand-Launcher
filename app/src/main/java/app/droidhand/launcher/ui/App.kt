@@ -89,6 +89,8 @@ import app.droidhand.launcher.data.PadAxes
 import app.droidhand.launcher.data.Nup
 import app.droidhand.launcher.data.PowerCtl
 import app.droidhand.launcher.data.RootCapability
+import app.droidhand.launcher.data.RootEnhance
+import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.WifiDetail
 import app.droidhand.launcher.data.BleDetail
@@ -229,196 +231,16 @@ fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false) {
             // 页面可用的设计宽（dp）：屏宽 px ÷ 实际 density。16:9 下是 1920，
             // 超宽屏（2400×1080）下是 2400——页面据此把左右边距按比例放大，内容铺满。
             val pageW = (widthPx / (scale * settings.uiScale)).dp
-            // Root 硬门禁：非 root / 未授权设备停在门禁页，不组合 AppRoot（不扫描、不进主页）。
+            // 不再使用 Root 硬门禁：没有 Root / 关闭增强时直接进入基础模式。
             Box(Modifier.fillMaxSize().background(LocalDroidHand.current.bg)) {
                 CompositionLocalProvider(
                     LocalPageWidth provides pageW,
                     app.droidhand.launcher.ui.LocalGlassOn provides settings.glassOn,
                 ) {
-                    RootGate(activity) {
-                        AppRoot(activity, settings, pageState, sfx, skipInitialLock)
-                    }
+                    AppRoot(activity, settings, pageState, sfx, skipInitialLock)
                 }
             }
         }
-    }
-}
-
-private enum class RootPhase { CHECKING, REQUESTING, PASSED, BLOCKED }
-
-/**
- * Root 硬门禁：启动先探测 `su -c id -u`，返回 0 才放行。
- * 检测中/未通过时整页接管（不组合 AppRoot），提供「请求 Root 权限」「重新检测」「退出」。
- */
-@Composable
-private fun RootGate(activity: Activity, content: @Composable () -> Unit) {
-    val ctx = LocalContext.current
-    val cached = QuickSys.hasRootCached()
-    var phase by remember {
-        mutableStateOf(
-            when (cached) {
-                true -> RootPhase.PASSED
-                false -> RootPhase.BLOCKED
-                null -> RootPhase.CHECKING
-            }
-        )
-    }
-    var checkSeq by remember { mutableStateOf(0) }
-    var requestMode by remember { mutableStateOf(false) }
-    var denied by remember { mutableStateOf(false) }
-    LaunchedEffect(checkSeq) {
-        if (checkSeq == 0 && QuickSys.hasRootCached() != null) return@LaunchedEffect
-        val requesting = requestMode
-        phase = if (requesting) RootPhase.REQUESTING else RootPhase.CHECKING
-        if (requesting) denied = false
-        val ok = withContext(Dispatchers.IO) {
-            when {
-                requesting -> QuickSys.requestRoot()
-                checkSeq == 0 -> QuickSys.hasRoot()
-                else -> QuickSys.recheckRoot()
-            }
-        }
-        if (ok) {
-            denied = false
-            phase = RootPhase.PASSED
-        } else {
-            if (requesting) denied = true
-            phase = RootPhase.BLOCKED
-        }
-    }
-
-    fun retry() {
-        if (phase == RootPhase.BLOCKED) {
-            requestMode = false
-            checkSeq += 1
-        }
-    }
-    fun requestRootNow() {
-        if (phase == RootPhase.BLOCKED) {
-            requestMode = true
-            checkSeq += 1
-        }
-    }
-    fun exit() {
-        try {
-            activity.finishAndRemoveTask()
-        } catch (_: Throwable) {
-            activity.finish()
-        }
-    }
-
-    // 门禁未通过时接管全部按键：A/Enter 请求 Root，B/Back 退出；其余吞掉。
-    DisposableEffect(phase) {
-        if (phase == RootPhase.PASSED) {
-            onDispose {}
-        } else {
-            val h: (android.view.KeyEvent) -> Boolean = { ev ->
-                if (ev.action == android.view.KeyEvent.ACTION_DOWN) {
-                    when (ev.keyCode) {
-                        android.view.KeyEvent.KEYCODE_ENTER,
-                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                        android.view.KeyEvent.KEYCODE_BUTTON_A,
-                        android.view.KeyEvent.KEYCODE_SPACE -> if (phase == RootPhase.BLOCKED) requestRootNow()
-                        android.view.KeyEvent.KEYCODE_BACK,
-                        android.view.KeyEvent.KEYCODE_BUTTON_B,
-                        android.view.KeyEvent.KEYCODE_B,
-                        android.view.KeyEvent.KEYCODE_ESCAPE -> exit()
-                    }
-                }
-                true
-            }
-            KeyRouter.gate = h
-            onDispose { if (KeyRouter.gate === h) KeyRouter.gate = null }
-        }
-    }
-
-    if (phase == RootPhase.PASSED) {
-        content()
-        return
-    }
-
-    val c = LocalDroidHand.current
-    val busy = phase == RootPhase.CHECKING || phase == RootPhase.REQUESTING
-    Box(Modifier.fillMaxSize().background(c.bg), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 260.dp),
-        ) {
-            Text(
-                when (phase) {
-                    RootPhase.CHECKING -> "正在检测 Root 权限…"
-                    RootPhase.REQUESTING -> "正在请求 Root 权限…"
-                    else -> "需要 Root 权限"
-                },
-                color = c.text,
-                fontSize = 48.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(36.dp))
-            Text(
-                when (phase) {
-                    RootPhase.CHECKING ->
-                        "正在检查本机是否具备 Root（su）权限，请稍候。\n如果弹出 Root 授权框，请选择「允许」。"
-                    RootPhase.REQUESTING ->
-                        "已向 Root 管理器（KernelSU / Magisk / APatch）发起授权请求。\n请在弹出的授权框中点「允许」，授权完成后会自动进入。"
-                    else ->
-                        "本版本仅支持已 Root 的设备（Magisk / KernelSU / APatch）。\n未 Root、未授权本应用或检测超时的设备无法进入启动器。\n\n" +
-                            (if (denied) "上一次请求未通过（被拒绝或等待超时）。\n\n" else "") +
-                            "请点「请求 Root 权限」在管理器中允许本应用，或允许后点「重新检测」。"
-                },
-                color = c.sub,
-                fontSize = 26.sp,
-                lineHeight = 38.sp,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(48.dp))
-            if (busy) {
-                CircularProgressIndicator(color = c.text, strokeWidth = 5.dp, modifier = Modifier.width(56.dp).height(56.dp))
-                if (phase == RootPhase.REQUESTING) {
-                    Spacer(Modifier.height(28.dp))
-                    Text(
-                        "请在弹出的授权框里点「允许」；按 B 退出",
-                        color = c.sub,
-                        fontSize = 19.sp,
-                    )
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(30.dp)) {
-                    RootGateButton("请求 Root 权限", primary = true, onClick = { requestRootNow() })
-                    RootGateButton("重新检测", primary = false, onClick = { retry() })
-                    RootGateButton("退出", primary = false, onClick = { exit() })
-                }
-                Spacer(Modifier.height(28.dp))
-                Text(
-                    "A / 触屏：请求 Root 权限    B：退出",
-                    color = c.sub,
-                    fontSize = 19.sp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RootGateButton(text: String, primary: Boolean, onClick: () -> Unit) {
-    val c = LocalDroidHand.current
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        Modifier
-            .clip(shape)
-            .background(if (primary) c.accent else c.surface)
-            .border(2.dp, if (primary) c.accent else c.divider, shape)
-            .clickable { onClick() }
-            .padding(horizontal = 64.dp, vertical = 24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            color = if (primary) c.bg else c.text,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Medium,
-        )
     }
 }
 
@@ -438,10 +260,27 @@ private fun AppRoot(
     val running by Store.running.collectAsState()
     val runAlive by Liveness.observed.collectAsState()
     val mlHosts by MoonlightList.hosts.collectAsState()
+    val rootStatus by RootEnhance.status.collectAsState()
+
+    // Root 增强：启动时若开关开着，在后台探测一次 su（不阻塞界面）；关闭时完全不调用 su。
+    // 运行中切换开关由设置页 handler 负责请求授权/清理状态，这里不再重复探测。
+    LaunchedEffect(Unit) {
+        if (settings.rootEnhance) {
+            withContext(Dispatchers.IO) { RootEnhance.available() }
+        }
+    }
+    // HOME 旁路监听依赖 root getevent：只在已授权时启动，关闭增强/未授权时停掉。
+    LaunchedEffect(rootStatus) {
+        if (rootStatus == RootEnhance.Status.GRANTED) {
+            HomeKeyMonitor.start { KeyRouter.homeShortPress?.invoke() }
+        } else {
+            HomeKeyMonitor.stop()
+        }
+    }
 
     // 游戏介绍资料库启动初始化一次；解析 JSON 是 I/O，放后台跑。
     LaunchedEffect(Unit) {
-        // 过 Root 门禁后才做启动遮罩的悬浮窗授权。
+        // 有 Root 增强且已授权时自动打开启动遮罩的悬浮窗权限；没有则走窗口内遮罩兜底。
         LaunchCover.ensurePermission(ctx)
         withContext(Dispatchers.IO) { GameIntro.init(ctx) }
     }
@@ -828,8 +667,8 @@ private fun AppRoot(
     }
     // Steam 封面后台下载受「联网获取封面」控制。
     SteamList.netEnabled = settings.netCover
-    val groups = remember(settings, hosts, versionLabel, games, allFiles) {
-        settingsGroups(settings, hosts, versionLabel, games)
+    val groups = remember(settings, hosts, versionLabel, games, allFiles, rootStatus) {
+        settingsGroups(settings, hosts, versionLabel, games, rootStatus)
     }
     val rows = groups.getOrNull(setGroup)?.rows.orEmpty()
     LaunchedEffect(setGroup, rows.size) {
@@ -997,6 +836,11 @@ private fun AppRoot(
         val all = (libColumns.first + libColumns.second).associateBy { it.key }
         val targets = keys.mapNotNull { (all[it] as? LibItem.App)?.a }
         if (targets.isEmpty()) return
+        if (!RootEnhance.uiReady()) {
+            toast(ctx, "卸载软件：${RootCapability.requirement()}")
+            exitLibSelect()
+            return
+        }
         sfx.play(Slot.CONFIRM)
         scope.launch {
             var ok = 0
@@ -1027,7 +871,7 @@ private fun AppRoot(
                 ctx,
                 when {
                     failed == 0 -> "已卸载 $ok 个应用"
-                    ok == 0 -> "卸载失败：需要 root 授权"
+                    ok == 0 -> "卸载失败：${RootCapability.requirement()}"
                     else -> "已卸载 $ok 个，$failed 个失败"
                 }
             )
@@ -1328,9 +1172,9 @@ private fun AppRoot(
     LaunchedEffect(tileIndex, homeTiles) {
         homeTiles.getOrNull(tileIndex)?.let { selectedHomeKey = it.key }
     }
-    LaunchedEffect(settings, hosts, setGroup, shownLib, apps, games, allFiles) {
+    LaunchedEffect(settings, hosts, setGroup, shownLib, apps, games, allFiles, rootStatus) {
         settingsLive.value = settings
-        val g = settingsGroups(settings, hosts, versionLabel, games)
+        val g = settingsGroups(settings, hosts, versionLabel, games, rootStatus)
         groupsLive.value = g
         rowsLive.value = g.getOrNull(setGroup)?.rows.orEmpty()
         shownLibLive.value = shownLib
@@ -2121,7 +1965,7 @@ private fun AppRoot(
                 if (host == null) return
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { MoonlightList.openLibrary(ctx, host.uuid) }
-                    if (!ok) toast(ctx, "打不开 Moonlight 应用库（未安装或需要 Root）")
+                    if (!ok) toast(ctx, "打不开 Moonlight 应用库（未安装、未配对或需要 Root 增强）")
                 }
             }
             "refresh" -> {
@@ -2302,9 +2146,54 @@ private fun AppRoot(
                 Store.update { it.copy(sleepTimerMin = next) }
                 toast(ctx, if (next == 0) "已关闭自动熄屏" else "无操作 ${next} 分钟后自动熄屏")
             }
+            "root_enhance" -> {
+                val on = !settings.rootEnhance
+                Store.update { it.copy(rootEnhance = on) }
+                if (!on) {
+                    PerfHudService.stop(ctx)
+                    HomeKeyMonitor.stop()
+                    MoonlightList.clearHosts("需要开启 Root 增强（设置 → 系统与高级）后读取 Moonlight 主机")
+                    toast(ctx, "已关闭 Root 增强：仅使用基础功能，不再调用 su")
+                } else {
+                    toast(ctx, "已开启 Root 增强：正在请求 Root 授权，请在系统弹窗中允许…")
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { RootEnhance.request() }
+                        if (ok) {
+                            withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
+                            HomeKeyMonitor.start { KeyRouter.homeShortPress?.invoke() }
+                            toast(ctx, "Root 增强已启用")
+                        } else {
+                            toast(ctx, "未获得 Root 授权，继续使用基础模式")
+                        }
+                    }
+                }
+            }
+            "root_permission" -> {
+                if (!settings.rootEnhance) {
+                    toast(ctx, "请先开启 Root 增强，再请求 Root 授权")
+                } else {
+                    toast(ctx, "正在请求 Root 授权，请在系统弹窗中允许…")
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { RootEnhance.request() }
+                        if (ok) {
+                            withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
+                            HomeKeyMonitor.start { KeyRouter.homeShortPress?.invoke() }
+                            toast(ctx, "Root 已授权，增强功能已启用")
+                        } else {
+                            toast(ctx, "未获得 Root 授权，继续使用基础模式")
+                        }
+                    }
+                }
+            }
             "root_check" -> {
                 diagTitle = "Root 能力自检"
-                diagText = RootCapability.diagnose()
+                scope.launch {
+                    val text = withContext(Dispatchers.IO) {
+                        if (settings.rootEnhance) RootEnhance.recheck()
+                        RootCapability.diagnose()
+                    }
+                    diagText = text
+                }
             }
             "font" -> openPick("font")
             "font_clear" -> {
@@ -2894,14 +2783,16 @@ private fun AppRoot(
             val out = withContext(Dispatchers.IO) {
                 statsSize(pkg)
                     ?: run {
-                        SessionGuard.su("cmd appops set ${ctx.packageName} android:get_usage_stats allow")
-                        statsSize(pkg)
+                        if (!RootEnhance.uiReady()) null else {
+                            SessionGuard.su("cmd appops set ${ctx.packageName} android:get_usage_stats allow")
+                            statsSize(pkg)
+                        }
                     }
                     ?: SessionGuard.suOut("du -sk /data/data/$pkg 2>/dev/null")
                     ?: SessionGuard.suOut("du -sk /data/data/$pkg")
             }
             appSize = when {
-                out == null -> "无权限读取（需要 Root）"
+                out == null -> "无权限读取（需 Root 增强）"
                 else -> out
             }
         }
@@ -2983,13 +2874,22 @@ private fun AppRoot(
                 renameOpen = true
             }
             "data" -> {
-                clearDataOpen = true
-                clearDataIndex = 0 // 取消 starts focused: the wipe must never be one A press away
+                if (!RootEnhance.uiReady()) {
+                    toast(ctx, "清除数据：${RootCapability.requirement()}")
+                } else {
+                    clearDataOpen = true
+                    clearDataIndex = 0 // 取消 starts focused: the wipe must never be one A press away
+                }
             }
             "uninstall" -> {
-                uninstallOpen = true
-                uninstallIndex = 0 // 取消 starts focused
+                if (!RootEnhance.uiReady()) {
+                    toast(ctx, "卸载软件：${RootCapability.requirement()}")
+                } else {
+                    uninstallOpen = true
+                    uninstallIndex = 0 // 取消 starts focused
+                }
             }
+            "root_only" -> toast(ctx, "清除数据 / 卸载软件：${RootCapability.requirement()}")
             else -> Unit
         }
     }
@@ -3007,10 +2907,14 @@ private fun AppRoot(
             toast(ctx, "Moonlight 串流游戏由 Moonlight 管理，请在 Moonlight 里移除主机或应用")
             return
         }
+        if (!RootEnhance.uiReady()) {
+            toast(ctx, "卸载软件：${RootCapability.requirement()}")
+            return
+        }
         scope.launch {
             val ok = withContext(Dispatchers.IO) { SessionGuard.su("pm uninstall --user 0 ${a.pkg}") }
             if (!ok) {
-                toast(ctx, "卸载失败：需要 root 授权")
+                toast(ctx, "卸载失败：${RootCapability.requirement()}")
                 return@launch
             }
             // The package is gone: rescan the drawer, drop it from the home row, close the sheet.
@@ -3302,7 +3206,7 @@ private fun AppRoot(
             val parts = ArrayList<String>()
             if (n > 0) {
                 val ok = SessionGuard.endAllHosts(ctx)
-                parts.add(if (ok) "已结束 $n 个宿主/模拟器进程" else "结束宿主失败：需要 root 权限")
+                parts.add(if (ok) "已结束 $n 个宿主/模拟器进程" else "结束宿主失败：${RootCapability.requirement()}")
             }
             // 主页 X 关闭软件：如果之前从 DroidHand 启动了 Moonlight 串流，且 Moonlight 进程还活着，
             // 通过 Sunshine /cancel 退出 PC 上的 Steam 游戏；被 Android 清掉进程时不发 /cancel。
@@ -3332,6 +3236,10 @@ private fun AppRoot(
         sfx.play(Slot.CONFIRM)
         val a = infoApp ?: return
         clearDataOpen = false
+        if (!RootEnhance.uiReady()) {
+            toast(ctx, "清除数据：${RootCapability.requirement()}")
+            return
+        }
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 // 清除数据前先保护存档：备份名字含 save 的文件和外部数据目录，
@@ -3354,7 +3262,7 @@ private fun AppRoot(
                 }
                 cleared
             }
-            toast(ctx, if (ok) "已清除「${a.label}」的数据（存档已保护）" else "清除失败：需要 root 授权")
+            toast(ctx, if (ok) "已清除「${a.label}」的数据（存档已保护）" else "清除失败：${RootCapability.requirement()}")
             if (ok) queryAppSize(a.pkg)
         }
     }
@@ -3493,14 +3401,39 @@ private fun AppRoot(
         }
     }
 
-    /** 性能监控 HUD 前台服务启停（跟随设置）。 */
+    /** 性能监控 HUD 前台服务启停（跟随设置；仅 Root 增强已授权时启动）。 */
     fun applyPerfHud(on: Boolean, c: Context) {
-        if (on) PerfHudService.start(c) else PerfHudService.stop(c)
+        if (on && RootEnhance.activeCached()) PerfHudService.start(c) else PerfHudService.stop(c)
     }
 
-    // 启动/设置变化时同步 HUD 服务的启停。
-    LaunchedEffect(settings.perfHud) {
-        applyPerfHud(settings.perfHud, ctx)
+    // 启动/设置变化时同步 HUD 服务的启停；关闭 Root 增强或未授权时自动停掉。
+    LaunchedEffect(settings.perfHud, settings.rootEnhance, rootStatus) {
+        applyPerfHud(
+            settings.perfHud && settings.rootEnhance && rootStatus == RootEnhance.Status.GRANTED,
+            ctx,
+        )
+    }
+
+    /** 快速设置里开关性能 HUD：先确认 Root 增强可用，未授权时给引导而不是假装打开。 */
+    fun setPerfHud(want: Boolean) {
+        if (!want) {
+            Store.update { it.copy(perfHud = false) }
+            applyPerfHud(false, ctx)
+            return
+        }
+        if (!RootEnhance.enabled) {
+            toast(ctx, "性能 HUD：${RootCapability.requirement()}")
+            return
+        }
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { RootEnhance.active() }
+            if (!ok) {
+                toast(ctx, "性能 HUD：${RootCapability.requirement()}")
+                return@launch
+            }
+            Store.update { it.copy(perfHud = true) }
+            applyPerfHud(true, ctx)
+        }
     }
 
     /** 二级页：HUD 透明度 / 栏位 / 布局；写 Store 后 HUD 服务实时跟随。 */
@@ -3610,7 +3543,7 @@ private fun AppRoot(
         scope.launch {
             val ok = QuickSys.setPerfMode(ctx, nv)
             syncQuick()
-            if (!ok) toast(ctx, "性能模式：没能切换（需要 root 权限）")
+            if (!ok) toast(ctx, "性能模式：没能切换（${RootCapability.requirement()}）")
         }
     }
 
@@ -3620,7 +3553,7 @@ private fun AppRoot(
         scope.launch {
             val ok = QuickSys.setFanMode(ctx, nv)
             syncQuick()
-            if (!ok) toast(ctx, "风扇模式：没能切换（需要 root 权限）")
+            if (!ok) toast(ctx, "风扇模式：没能切换（${RootCapability.requirement()}）")
         }
     }
 
@@ -4035,11 +3968,7 @@ private fun AppRoot(
                         else -> Unit
                     }
                     quickOk -> when {
-                        quickHudIndex == QuickHud.PERF_ROW -> {
-                            val want = !settings.perfHud
-                            Store.update { it.copy(perfHud = want) }
-                            applyPerfHud(want, ctx)
-                        }
+                        quickHudIndex == QuickHud.PERF_ROW -> setPerfHud(!settings.perfHud)
                         quickHudIndex == QuickHud.ALPHA_ROW -> Unit
                         quickHudIndex == QuickHud.LAYOUT_ROW -> setHudLayout(layoutNow + 1)
                         quickHudIndex in QuickHud.ITEM_BASE until QuickHud.LAYOUT_ROW -> {
@@ -6145,7 +6074,7 @@ private fun AppRoot(
                 flight = quickFlight,
                 bluetooth = quickBluetooth,
                 wifi = quickWifi,
-                perfHud = settings.perfHud,
+                perfHud = settings.perfHud && settings.rootEnhance && rootStatus == RootEnhance.Status.GRANTED,
                 hudAlpha = settings.perfHudAlpha,
                 hudItems = settings.perfHudItems,
                 hudLayout = settings.perfHudLayout,
@@ -6161,10 +6090,7 @@ private fun AppRoot(
             onHudSubPick = { quickHudIndex = it },
             onHudSubClose = { quickHudSub = false },
             onHudAlpha = { setHudAlpha(it) },
-            onHudPerf = { want ->
-                Store.update { it.copy(perfHud = want) }
-                applyPerfHud(want, ctx)
-            },
+            onHudPerf = { want -> setPerfHud(want) },
             onHudItem = { id, wantOn ->
                 val cur = HudConfig.effectiveMask(settings.perfHudItems)
                 if (HudConfig.hasItem(cur, id) != wantOn) toggleHudItem(id)

@@ -210,6 +210,8 @@ object Updater {
      * 3. 退出码走 stdout 的 `RC=<n>`，失败时 app 读到 RC=1 后回退系统安装器。
      */
     suspend fun installSilent(ctx: Context, file: File): Boolean = withContext(Dispatchers.IO) {
+        // 关闭 Root 增强/未授权时不调用 su，直接回退系统安装器。
+        if (!RootEnhance.active()) return@withContext false
         // 静默安装只负责「装」；装成功后主进程退出、由 :upd 进程里的助手 am start 拉起。
         val cmd = "pm install -r --dont-kill \"${file.absolutePath}\" >/dev/null 2>&1; rc=\$?; echo RC=\$rc"
         for (bin in arrayOf("su", "/system/bin/su")) {
