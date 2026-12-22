@@ -248,7 +248,7 @@ fun LibraryScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         if (q.isNotEmpty()) "没有找到匹配「$q」的项目"
-                else if (letter == null) if (tab == LibTab.APPS) "没有可显示的安卓软件" else "这个列表是空的：把游戏放进共享目录 DroidHand 对应宿主的子目录。"
+                else if (letter == null) if (tab == LibTab.APPS) "没有可显示的安卓软件" else "这个列表是空的：把游戏放进共享目录 DroidHand（可自建子目录）。"
                         else "这个字母下没有软件",
                         color = c.sub,
                         fontSize = 26.sp

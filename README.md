@@ -4,7 +4,7 @@
 
 # DroidHand Launcher
 
-> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.4.0**
+> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.4.1**
 
 DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴桌面，点开磁贴时把游戏文件或标题 ID 交给对应宿主启动；也支持接入 Moonlight（月光·阿西西版），把已配对的 PC 主机作为主页串流设备磁贴，一键串流 PC 游戏。
 **它不模拟游戏、不内置游戏、不提供 ROM、密钥或系统固件**；游戏由用户自行安装的宿主应用运行，本启动器只负责界面与启动编排。
@@ -30,14 +30,15 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 ## 功能特性
 
 - **主页**：本地游戏磁贴 + 每台已配对 Moonlight 主机的「串流设备磁贴」（1920×1080 设计空间，1dp=1 设计像素）、选中环、底部 Dock 6 键（全部游戏 / 启动器更新 / 相册 / 手柄 / 设置 / 电源）、最近游玩排序、主页手动排序、发现新游戏提示。
-- **游戏启动**：扫描共享目录 `DroidHand` 下按宿主分的子目录；自动从 NUP/NX/NSP/XCI 元数据（明文包免密钥：NUP/NX 容器、明文 NSP/XCI 读 NACP 标题、版本、发行商、图标与包清单；零售加密包退回文件名/标题 ID）读取中文标题、版本、发行商；可手动指定宿主、填写启动参数、指定封面、改名、隐藏/移出资料库。
+- **游戏启动**：扫描共享目录 `DroidHand`（含子目录）；自动从 NUP/NX/NSP/XCI 元数据（明文包免密钥：NUP/NX 容器、明文 NSP/XCI 读 NACP 标题、版本、发行商、图标与包清单；零售加密包退回文件名/标题 ID）读取中文标题、版本、发行商；可手动指定宿主、填写启动参数、指定封面、改名、隐藏/移出资料库。
 - **宿主支持**：
   - **Peanuts Native**（`dev.nxnative.android.peanuts`）
   - **Banana Native**（`dev.bananative.android`）
   - **DroidDeck**（`com.droiddeck.launcher`，Steam / PC 游戏；测试较少）
   - **Moonlight 串流**（月光·阿西西版 `com.limelight.unofficialA`，兼容 `com.limelight`：读取已配对主机与 applist，每台主机在主页显示一块「串流设备磁贴」，支持在线 / 离线白天夜晚双封面与 LOCAL / FRP / IPV6 连接方式提示；需开启并授权 Root 增强后只读 Moonlight 私有数据）
   - **模拟器宿主**：Eden、Suyu、Lemon、Sudachi、yuzu、Kenji-NX、Skyline、Strato（按各自公开的 Activity / Intent 接口启动）
-- **共享目录**：`/storage/emulated/0/DroidHand/<宿主>/`（如 `DroidHand/Peanuts`、`DroidHand/Banana`），启动器自动创建；在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
+  - 以上为**完整支持列表**，除上述宿主 / 模拟器外不支持其他模拟器或自定义宿主。
+- **共享目录**：`/storage/emulated/0/DroidHand/`，启动器自动创建 Peanuts / Banana / DroidDeck 三个共享宿主子目录；模拟器宿主不再预建空子目录（游戏统一扫描 DroidHand 根目录，可直接放入或自建子目录），Moonlight 串流不创建游戏子目录。在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
 - **资料库**：我的游戏 / 安卓软件两栏、搜索与拼音首字母定位、排序、批量选择、游戏选项菜单。
 - **封面**：按优先级 用户自设封面 → 手填封面源 → 本地容器图标（NUP/NX/明文 NSP·XCI）→ Steam 公开接口（PC 游戏）→ 默认占位。**不内置任何更新源或封面源地址**，均在 设置 → 联网与隐私 / 系统与高级 里手动填写；留空则只用本地图标 / 不检查更新。
 - **设置**：深色主题、界面玻璃效果、主页动效、锁屏设置（锁屏齿轮 / 亮屏弹出锁屏）、空闲屏保 / 自动熄屏（均可设为「关」）、界面/字体缩放、内置 MiSans 字体（可自选本地字体）。

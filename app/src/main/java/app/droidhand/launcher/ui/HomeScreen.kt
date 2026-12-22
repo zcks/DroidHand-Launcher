@@ -411,7 +411,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "把游戏放进共享目录 DroidHand 下对应宿主的子目录（如 DroidHand/Peanuts），会自动显示",
+                    "把游戏放进共享目录 DroidHand（如 DroidHand/Peanuts，也可自建子目录），会自动显示",
                     color = c.sub,
                     fontSize = 24.sp
                 )

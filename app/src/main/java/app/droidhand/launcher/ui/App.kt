@@ -2236,7 +2236,7 @@ private fun AppRoot(
             "add_root" -> openPick("tree")
             "allfiles" -> openAllFilesPage(ctx)
             "rescan" -> rescan()
-            "shared_dir" -> toast(ctx, "共享游戏目录：${SharedGames.DIR}（各模拟器把游戏目录设到对应宿主子目录）")
+            "shared_dir" -> toast(ctx, "共享游戏目录：${SharedGames.DIR}（Peanuts / Banana / DroidDeck 自动建子目录；其他游戏可直接放入或自建目录）")
             "autokill" -> {
                 val on = !settings.autoKillHost
                 Store.update { it.copy(autoKillHost = on) }

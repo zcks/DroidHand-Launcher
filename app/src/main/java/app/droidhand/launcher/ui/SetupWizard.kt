@@ -108,7 +108,7 @@ private fun WelcomeStep(sel: Int, onPick: (Int) -> Unit) {
     val lines = listOf(
         "把装在模拟器宿主里的游戏，集中成一张磁贴桌面，按 A 直接启动。",
         "启动器本身不运行游戏，也不改动游戏文件；游戏由你装好的宿主（Peanuts Native、Banana Native 等）实际运行。",
-        "游戏文件统一放在共享目录 DroidHand（按宿主分子目录）；封面、简介、游玩时长都记在本机，可随时卸载。",
+        "游戏文件统一放在共享目录 DroidHand（可自建子目录）；封面、简介、游玩时长都记在本机，可随时卸载。",
     )
     Column(Modifier.fillMaxWidth()) {
         lines.forEachIndexed { i, line ->
@@ -210,7 +210,7 @@ private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
     val c = LocalDroidHand.current
     val items = listOf(
         "先安装并打开一次宿主（如 Peanuts Native、Banana Native）——启动器只负责把游戏交给它启动。",
-        "在模拟器宿主里把游戏目录设到 DroidHand 下对应宿主的子目录（如 DroidHand/Peanuts），启动器会自动识别。",
+        "把游戏放进共享目录 DroidHand（如 DroidHand/Peanuts，也可自建子目录），启动器会自动识别。",
         "回到主页，用十字键选游戏、按 A 开始；在资料库按 Y 可换封面、指定宿主。",
         "完整说明随时可看：设置 → 使用说明 → 使用说明书。",
     )
