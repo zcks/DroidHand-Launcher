@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon-1024.png" width="120" alt="DroidHand 图标">
+</p>
+
 # DroidHand Launcher
 
 > 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.3.0**
@@ -6,6 +10,21 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 **它不模拟游戏、不内置游戏、不提供 ROM、密钥或系统固件**；游戏由用户自行安装的宿主应用运行，本启动器只负责界面与启动编排。
 
 本版本面向已 Root 的设备（休眠 / 重启 / 关机、系统级启动遮罩等能力需要 Root：Magisk / KernelSU / APatch；未授权时会被 Root 门禁拦截）。
+
+## 欢迎加入 DroidHand 社区
+
+欢迎使用 **DroidHand Launcher**！这是一个面向 Android 掌机的开源游戏前端启动器，支持本地宿主游戏与 Moonlight 串流。
+
+使用中遇到问题、想交流宿主适配 / 手柄与背键配置 / 串流玩法，或者单纯来打个招呼，都欢迎加入官方 QQ 群：
+
+**DroidHand 官方 QQ 群：1138547151**
+
+<p>
+  <img src="docs/qq-group.png" width="340" alt="DroidHand 官方 QQ 群二维码">
+</p>
+
+- 反馈问题时请尽量附上设备型号、系统版本、宿主版本和复现步骤；
+- 也可以直接在 GitHub Issues 提交问题或建议，欢迎提交 PR。
 
 ## 功能特性
 
