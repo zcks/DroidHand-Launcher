@@ -1538,7 +1538,7 @@ private fun AppRoot(
         // family will do, and only when nothing at all is installed is there a real problem.
         val base = Host.fallbackFor(ctx, wanted)
         if (base == null) {
-            showLaunchFail("没有可用的宿主", "这台机器上没有安装能运行 ${e.format.label} 游戏的模拟器/宿主。请先安装 ${wanted.label} 或其他模拟器，再回来启动。")
+            showLaunchFail("没有可用的宿主", "这台机器上没有安装能运行 ${e.format.label} 游戏的宿主。请先安装 ${wanted.label} 或其他支持的宿主，再回来启动。")
             ScanLog.write(ctx, "launch", "launch SKIP ${e.name.replace('\n', ' ')} | reason=没有安装任何宿主（${e.format.label}）")
             return null
         }
@@ -1605,7 +1605,7 @@ private fun AppRoot(
         switchAsk = null
         scope.launch {
             val host = hostFor(target) ?: return@launch
-            // 花生一类的模拟器同一时刻只跑一个游戏：先把上一局的进程结束、并等它真的
+            // 宿主同一时刻通常只跑一个游戏：先把上一局的进程结束、并等它真的
             // 从 /proc 里消失，否则 am start 只会把旧的那一局顶回前台，新游戏起不来。
             val prev = Store.runningOrNull()
             if (prev != null && prev.key != target.key) {
@@ -2240,7 +2240,7 @@ private fun AppRoot(
             "autokill" -> {
                 val on = !settings.autoKillHost
                 Store.update { it.copy(autoKillHost = on) }
-                toast(ctx, if (on) "已开启：回到前端时结束模拟器" else "已关闭：模拟器会留在后台")
+                toast(ctx, if (on) "已开启：回到前端时结束宿主" else "已关闭：宿主会留在后台")
             }
             "version" -> toast(ctx, versionLabel)
             "pad_test" -> {
@@ -2273,7 +2273,7 @@ private fun AppRoot(
                 // P4-1：用户亲手清了后台，徽标必须立刻消失（SessionGuard.stop 里也会清一次）。
                 Store.clearRunning()
                 Liveness.observed.value = false
-                toast(ctx, if (n == 0) "没有检测到宿主/模拟器" else "正在结束 $n 个宿主/模拟器进程")
+                toast(ctx, if (n == 0) "没有检测到宿主" else "正在结束 $n 个宿主进程")
             }
             "emus" -> {
                 hosts = Host.installed(ctx, fresh = true)
@@ -3206,7 +3206,7 @@ private fun AppRoot(
             val parts = ArrayList<String>()
             if (n > 0) {
                 val ok = SessionGuard.endAllHosts(ctx)
-                parts.add(if (ok) "已结束 $n 个宿主/模拟器进程" else "结束宿主失败：${RootCapability.requirement()}")
+                parts.add(if (ok) "已结束 $n 个宿主进程" else "结束宿主失败：${RootCapability.requirement()}")
             }
             // 主页 X 关闭软件：如果之前从 DroidHand 启动了 Moonlight 串流，且 Moonlight 进程还活着，
             // 通过 Sunshine /cancel 退出 PC 上的 Steam 游戏；被 Android 清掉进程时不发 /cancel。
@@ -3243,7 +3243,7 @@ private fun AppRoot(
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 // 清除数据前先保护存档：备份名字含 save 的文件和外部数据目录，
-                // pm clear 后再放回去（模拟器存档通常在 sdcard/Android/data/<pkg> 或 files/*save*）
+                // pm clear 后再放回去（宿主存档通常在 sdcard/Android/data/<pkg> 或 files/*save*）
                 val base = "/data/data/${a.pkg}"
                 val ext = "/sdcard/Android/data/${a.pkg}"
                 val bak = "/data/local/tmp/droidhand_save_" + a.pkg.replace('.', '_')

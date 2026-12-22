@@ -739,7 +739,7 @@ fun HostsHubScreen(
                 Spacer(Modifier.width(10.dp))
                 Text("本地游戏宿主", color = c.text, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(12.dp))
-                Text("模拟器与前端宿主 · 点击打开宿主主页", color = c.sub, fontSize = 19.sp)
+                Text("前端宿主 · 点击打开宿主主页", color = c.sub, fontSize = 19.sp)
             }
             Spacer(Modifier.height(16.dp))
             if (localHosts.isEmpty()) {

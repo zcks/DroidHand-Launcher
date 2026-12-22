@@ -11,9 +11,8 @@ import java.io.File
 /**
  * The one thing this app exists for: hand a game file to whatever app can actually run it.
  *
- * Banana and Peanuts are frontends and take `--es game <path>`. The yuzu family (Eden, Suyu,
- * Lemon, Sudachi, yuzu) takes a content URI as the intent's data with a read grant; the Ryujinx one
- * (Kenji-NX) takes the same URI in a `bootPath` extra.
+ * 当前支持的 Banana / Peanuts 是原生前端，直接接收 `--es game <path>`。
+ * （旧的 content URI / bootPath 启动路径保留为通用兼容代码，但不再有模拟器宿主接入。）
  */
 object GameLauncher {
 
@@ -116,8 +115,7 @@ object GameLauncher {
     }
 
     /**
-     * Everything but the frontends reads the game through a content URI. Our own provider serves it,
-     * so no SAF folder grant is needed; the emulator gets a one-shot read permission on it.
+     * 旧版模拟器宿主的 content URI 启动路径（目前没有宿主使用，保留作通用兼容代码）。
      */
     private fun launchUri(ctx: Context, entry: GameEntry, host: Host, extras: List<Args.Extra>): Boolean {
         val uri = uriFor(ctx, entry.path)

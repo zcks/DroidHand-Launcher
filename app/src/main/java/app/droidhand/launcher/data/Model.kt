@@ -1,15 +1,13 @@
 package app.droidhand.launcher.data
 
 /**
- * How a game file reaches an emulator. The yuzu family (Eden, Suyu, Lemon, Sudachi, yuzu)
- * takes a content URI on its `EmulationActivity`; Ryujinx-based Android apps (Kenji-NX) take the
- * same URI in a string extra; Banana/Peanuts, which are frontends rather than emulators, take a
- * plain path in `game`.
+ * How a game file reaches a host. 目前支持的原生前端宿主 Banana/Peanuts 直接接收明文路径。
+ * （旧的 content URI / bootPath 交接方式保留枚举兼容，但不再有对应宿主。）
  */
 enum class Handoff { URI_DATA, URI_EXTRA, PATH_EXTRA }
 
-/** Which line of emulators an app comes from: it changes how a game is handed over. */
-enum class Family { NATIVE, YUZU, RYUJINX, SKYLINE }
+/** Host family: 目前只保留原生前端宿主。 */
+enum class Family { NATIVE }
 
 /**
  * One thing a game can be started in: package names, the activity that runs a game, the action
@@ -19,13 +17,13 @@ data class Host(
     val id: String,
     val label: String,
     val short: String,
-    /** Published package names, best first: several flavours of one emulator exist. */
+    /** Published package names, best first: several flavours of one host may exist. */
     val packages: List<String>,
     val activity: String,
     val action: String,
     val extra: String? = null,
     val handoff: Handoff = Handoff.URI_DATA,
-    val family: Family = Family.YUZU,
+    val family: Family = Family.NATIVE,
     /** The app's own home screen, for the "go and press Prepare" detour. */
     val home: String,
     /** Older builds published a differently named entry point. */
@@ -49,8 +47,9 @@ data class Host(
 
     companion object {
         /**
-         * 前端宿主而非模拟器：接收 `--es game <路径>`，由宿主自己准备游戏。
+         * 原生前端宿主：接收 `--es game <路径>`，由宿主自己准备游戏。
          * Banana 处理二代转储，Peanuts 处理一代转储。
+         * 未测试的模拟器宿主已从支持列表中移除。
          */
         val BANANA = Host(
             id = "banana",
@@ -83,98 +82,7 @@ data class Host(
             titleIdExtra = "title_id",
         )
 
-        private const val YUZU_EMULATION = "org.yuzu.yuzu_emu.activities.EmulationActivity"
-        private const val NFC = "android.nfc.action.TECH_DISCOVERED"
-
-        val EDEN = Host(
-            id = "eden",
-            label = "Eden",
-            short = "EDN",
-            packages = listOf(
-                "dev.eden.eden_emulator", "dev.eden.eden_emulator.nightly", "dev.legacy.eden_emulator",
-            ),
-            activity = YUZU_EMULATION,
-            action = NFC,
-            home = "org.yuzu.yuzu_emu.ui.main.MainActivity",
-        )
-
-        val SUYU = Host(
-            id = "suyu",
-            label = "Suyu",
-            short = "SUY",
-            packages = listOf("org.suyu.suyu_emu", "org.suyu.suyu_legacy"),
-            activity = YUZU_EMULATION,
-            action = NFC,
-            home = "org.yuzu.yuzu_emu.ui.main.MainActivity",
-        )
-
-        val LEMON = Host(
-            id = "lemon",
-            label = "Lemon",
-            short = "LEM",
-            packages = listOf("dev.lemon.lemon_emulator", "dev.lemon.lemon_emulator.lite", "dev.legacy.lemon_emulator"),
-            activity = "dev.lemon.lemon_emu.activities.EmulationActivity",
-            action = NFC,
-            home = "dev.lemon.lemon_emu.ui.main.MainActivity",
-        )
-
-        val SUDACHI = Host(
-            id = "sudachi",
-            label = "Sudachi",
-            short = "SUD",
-            packages = listOf("org.sudachi.sudachi_emu", "org.sudachi.sudachi_emu.ea"),
-            activity = "org.sudachi.sudachi_emu.activities.EmulationActivity",
-            action = NFC,
-            home = "org.sudachi.sudachi_emu.ui.main.MainActivity",
-        )
-
-        val YUZU = Host(
-            id = "yuzu",
-            label = "yuzu",
-            short = "YZU",
-            packages = listOf("org.yuzu.yuzu_emu", "org.yuzu.yuzu_emu.ea"),
-            activity = YUZU_EMULATION,
-            action = NFC,
-            home = "org.yuzu.yuzu_emu.ui.main.MainActivity",
-        )
-
-        /** Ryujinx on Android: the game goes in a `bootPath` extra, not in the intent's data. */
-        val KENJI = Host(
-            id = "kenjinx",
-            label = "Kenji-NX",
-            short = "KNJ",
-            packages = listOf("org.kenjinx.android"),
-            activity = "org.kenjinx.android.MainActivity",
-            action = "org.kenjinx.android.LAUNCH_GAME",
-            extra = "bootPath",
-            handoff = Handoff.URI_EXTRA,
-            family = Family.RYUJINX,
-            home = "org.kenjinx.android.MainActivity",
-        )
-
-        val SKYLINE = Host(
-            id = "skyline",
-            label = "Skyline",
-            short = "SKY",
-            packages = listOf("skyline.emu"),
-            activity = "emu.skyline.EmulationActivity",
-            action = "android.intent.action.VIEW",
-            family = Family.SKYLINE,
-            home = "emu.skyline.MainActivity",
-        )
-
-        val STRATO = Host(
-            id = "strato",
-            label = "Strato",
-            short = "STR",
-            packages = listOf("org.stratoemu.strato", "org.stratoemu.strato.dev"),
-            activity = "org.stratoemu.strato.EmulationActivity",
-            action = "android.intent.action.VIEW",
-            family = Family.SKYLINE,
-            home = "org.stratoemu.strato.MainActivity",
-        )
-
-        val ALL = listOf(BANANA, PEANUTS, EDEN, SUYU, LEMON, SUDACHI, YUZU, KENJI, SKYLINE, STRATO)
+        val ALL = listOf(BANANA, PEANUTS)
 
         /**
          * 未指定宿主时的默认归属：二代标题 ID 以 04 开头，一代以 01 开头；
@@ -230,7 +138,6 @@ data class Host(
             val have = installed(ctx)
             if (have.isEmpty()) return null
             if (have.any { it.id == wanted.id }) return have.first { it.id == wanted.id }
-            // Same family first: a yuzu fork behaves like the one the game was picked for.
             return have.firstOrNull { it.family == wanted.family } ?: have.first()
         }
     }

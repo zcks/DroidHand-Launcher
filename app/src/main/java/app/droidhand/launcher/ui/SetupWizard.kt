@@ -106,7 +106,7 @@ private fun WizardHeader(step: Int) {
 private fun WelcomeStep(sel: Int, onPick: (Int) -> Unit) {
     val c = LocalDroidHand.current
     val lines = listOf(
-        "把装在模拟器宿主里的游戏，集中成一张磁贴桌面，按 A 直接启动。",
+        "把装在宿主 App 里的游戏，集中成一张磁贴桌面，按 A 直接启动。",
         "启动器本身不运行游戏，也不改动游戏文件；游戏由你装好的宿主（Peanuts Native、Banana Native 等）实际运行。",
         "游戏文件统一放在共享目录 DroidHand（可自建子目录）；封面、简介、游玩时长都记在本机，可随时卸载。",
     )

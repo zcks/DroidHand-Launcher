@@ -45,30 +45,16 @@ enum class Support(val label: String) {
 /**
  * 宿主 × 文件形态的能力表。
  *
- * 依据：NUP 是 Banana/Peanuts 原生前端的自有格式，确定支持；yuzu 系与 Ryujinx 系
- * （Kenji-NX）读不了压缩转储；Eden 加了分块压缩支持（`.xcz` 的默认压缩方式，`.nsz` 的
- * 单流/分块两种无法从文件名区分，故按未知放行）；其余家系（Sudachi、Lemon、
- * Skyline、Strato、原生前端对压缩/容器）没有可靠依据，一律未知放行——宁可让宿主自己
- * 报错，也不替用户武断拦下一个可能跑得起来的游戏。
+ * 目前支持的宿主只有 Peanuts Native / Banana Native：NUP 是其自有格式，确定支持；
+ * NSP/XCI/文件夹放行；压缩转储与 NX 没有可靠依据，按未知放行，交给宿主自己判断。
  */
 object Caps {
 
     fun support(host: Host, format: DumpFormat): Support = when (format) {
         DumpFormat.NSP, DumpFormat.XCI, DumpFormat.FOLDER -> Support.YES
-        DumpFormat.NUP -> when (host.family) {
-            Family.NATIVE -> Support.YES
-            else -> Support.UNKNOWN
-        }
+        DumpFormat.NUP -> if (host.family == Family.NATIVE) Support.YES else Support.UNKNOWN
         DumpFormat.NX -> Support.UNKNOWN
-        DumpFormat.XCZ -> when (host.id) {
-            "eden" -> Support.YES
-            "yuzu", "suyu", "kenjinx" -> Support.NO
-            else -> Support.UNKNOWN
-        }
-        DumpFormat.NSZ -> when (host.id) {
-            "yuzu", "suyu", "kenjinx" -> Support.NO
-            else -> Support.UNKNOWN
-        }
+        DumpFormat.XCZ, DumpFormat.NSZ -> Support.UNKNOWN
     }
 
     /** 这个游戏在该宿主上能不能启动（未知也算能，交给宿主自己判断）。 */

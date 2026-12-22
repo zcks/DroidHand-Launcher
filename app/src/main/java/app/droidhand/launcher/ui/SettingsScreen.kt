@@ -227,13 +227,13 @@ fun settingsGroups(
                 )
                 add(
                     SettingRow(
-                        "autokill", "回到前端时结束模拟器", if (s.autoKillHost) "开" else "关", "autokill",
+                        "autokill", "回到前端时结束宿主", if (s.autoKillHost) "开" else "关", "autokill",
                         hint = "关着时「正在游玩」徽标才能留在卡片上",
                     )
                 )
                 add(SettingRow(
                     "kill_now", "立即结束残留进程", "清理一次", "kill_now",
-                    hint = "马上结束残留的宿主/模拟器进程",
+                    hint = "马上结束残留的宿主进程",
                 ))
                 // 1.0.292：按当前游戏列表统计，同一标题的多条旧路径记录合并（避免移动文件后重复计数）。
                 val statsPerGame = games.map { it to s.statsFor(it) }
