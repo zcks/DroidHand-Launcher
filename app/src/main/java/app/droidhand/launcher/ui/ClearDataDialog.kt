@@ -32,9 +32,9 @@ import androidx.core.graphics.drawable.toBitmap
 import app.droidhand.launcher.data.AppInfo
 
 /**
- * 数据管理 → 清除数据. This wipes the app's entire data directory (`pm clear`), which for an
- * emulator means every save, setting and login inside it. The 取消 button starts focused — a
- * destructive action must never be one accidental A press away.
+ * 数据管理 → 清除数据. 清除前会先备份 external 数据目录与 files 下的 *save* 文件，`pm clear` 后再还原，
+ * 但尽力而为、不保证全部存档都能保留；清除的是设置与登录状态。取消按钮默认聚焦——
+ * 破坏性操作不能一次 A 误触。
  */
 @Composable
 fun ClearDataDialog(
@@ -82,10 +82,10 @@ fun ClearDataDialog(
                 }
                 Spacer(Modifier.width(48.dp))
                 Column {
-                    Text("注意：将清除本软件的全部数据。", color = warn, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+                    Text("注意：将清除本软件的设置与登录状态。", color = warn, fontSize = 30.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        "「${app?.label ?: "此软件"}」的存档、设置和登录状态都会被删除，此操作无法恢复。",
+                        "「${app?.label ?: "此软件"}」的设置和登录状态会被清除；清除前会尽力备份并还原文件名匹配 *save* 的存档，但不保证全部存档都能保留。此操作无法恢复。",
                         color = sub,
                         fontSize = 25.sp,
                         lineHeight = 36.sp

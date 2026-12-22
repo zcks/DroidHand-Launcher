@@ -30,15 +30,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import app.droidhand.launcher.data.User
-import java.io.File
 
 /**
  * 用户页：底部弹层，「由哪位遊玩軟體呢？」式用户选择。
@@ -177,7 +174,6 @@ private fun UserSlot(
     // 选中放大到 200（含环），普通 176；过渡跟主页卡片同一条时间轴（轻量版 160ms）。
     val size by animateDpAsState(if (selected) 200.dp else 176.dp, tween(160), label = "userAvatar")
     val inner = if (selected) 186.dp else 176.dp
-    val file = user.avatar?.let { File(it) }
 
     Column(
         Modifier.width(212.dp).clickable(interactionSource = noRipple, indication = null) { onClick() },
@@ -207,21 +203,12 @@ private fun UserSlot(
                         .background(c.surface),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (file != null && file.isFile) {
-                        AsyncImage(
-                            model = file,
-                            contentDescription = user.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                        )
-                    } else {
-                        Text(
-                            user.name.take(1),
-                            color = c.text,
-                            fontSize = 72.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                    // AvatarImage 同时支持 preset:01..12 自绘头像、本地图片文件与未设置时的剪影。
+                    AvatarImage(
+                        avatar = user.avatar,
+                        name = user.name,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape),
+                    )
                 }
             }
         }

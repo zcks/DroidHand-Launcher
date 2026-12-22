@@ -27,8 +27,9 @@
 
 ### Moonlight（月光·阿西西版）/ Sunshine 串流互操作
 
-- 关系：`MoonlightList.kt` / `MoonlightDiscovery.kt` 通过 root 只读读取 Moonlight 的 `computers4.db` 与 `applist` 缓存，
-  并用已配对客户端证书调用 Sunshine / NVIDIA GameStream 的公开 HTTPS 接口（`/serverinfo`、`/applist`、`/cancel`）与 Wake-on-LAN（含经用户自配 NAS 的远程唤醒）；
+- 关系：`MoonlightList.kt` 通过 root 只读读取 Moonlight 的 `computers4.db` 与 `applist` 缓存，
+  用 HTTP `/serverinfo` 探测主机，并用已配对客户端证书调用 Sunshine / NVIDIA GameStream 的公开 HTTPS 接口（`/applist`、`/cancel`）与 Wake-on-LAN（含经用户自配 HTTPS 服务的远程唤醒）；
+  `MoonlightDiscovery.kt` 通过系统 `NsdManager` 做 mDNS（`_nvstream._tcp`）发现，不读取 Moonlight 数据；
   仅做互操作，不修改宿主数据、不复制其代码，也不包含 Moonlight 或 Sunshine 的源码、二进制或素材。
   Moonlight 与 Sunshine 为各自作者的开源项目（GPL-3.0），与本项目无隶属关系。
 
@@ -36,7 +37,7 @@
 
 - 来源：小米官方 MiSans 字体包（静态字体 Medium / Demibold / Bold）
 - 许可：《MiSans 字体知识产权许可协议》（中文/英文全文见 `licenses/MiSans-License.txt`，并随 APK 打入 `assets/licenses/MiSans-License.txt`）
-- 版权：Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+- 版权：Copyright © 2020-2025 Beijing Xiaomi Mobile Software Co., Ltd. All Rights Reserved.
 - 使用方式：`app/src/main/res/font/misans_{medium,demibold,bold}.ttf` 为**未修改**的小米官方 MiSans 静态字体原件
   （Medium / Demibold / Bold）。作为 DroidHand 默认界面字体：正文用 Medium（对应 Normal/常规字重），
   强调用 Demibold，粗体/标题用 Bold。按协议要求在「关于」弹层内注明了「本软件使用了 MiSans 字体」，
@@ -63,5 +64,5 @@
 
 ## 外部服务
 
-- 自更新（`Updater.kt`）与标题封面（`AutoCovers.kt`）**不内置任何服务器地址**，均由用户在设置里手动填写；留空则不联网。
+- 自更新（`Updater.kt`）与标题封面源（`AutoCovers.kt`）**不内置任何服务器地址**，均由用户在设置里手动填写；留空则不发起对应的更新检查 / 标题封面请求。
 - 游戏介绍抓取使用第三方公开接口（Steam 商店 API、必应/百度搜索）；Steam 游戏封面使用 Steam 公开图片 CDN。使用需遵守对应站点条款。

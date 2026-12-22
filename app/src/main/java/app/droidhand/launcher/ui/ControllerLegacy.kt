@@ -173,54 +173,6 @@ fun ControllerLegacy(pressed: Set<Int>, lastCode: Int?, onExit: () -> Unit = {})
 
                         // ---- 肩键：贴着机身上下两角的圆角弧线 ----
                         // L2/R2 走圆角"外侧"（比机身圆角更大的半径），L/R 走"内侧"（更小的半径）。
-                        /**
-                         * 肩键：圆头的弧形按键，**一侧边缘正好压在机身轮廓上**。
-                         * 用"圆头描边"画，两端就是半圆，摸起来是圆润的；压住轮廓那侧之后
-                         * 再把机身轮廓补描一遍，接缝就只有一条线。
-                         */
-                        fun shoulderArc(
-                            cx: Float, cy: Float, edgeRadius: Float, thickness: Float,
-                            start: Float, sweep: Float, codes: List<Int>, label: String,
-                            labelFrac: Float,
-                        ) {
-                            val on = lit(codes)
-                            // edgeRadius 是贴合轮廓的那条边；中心线往回退半个线宽
-                            val center = if (edgeRadius > 150f) edgeRadius + thickness / 2f
-                            else edgeRadius - thickness / 2f
-                            val outer = center + thickness / 2f + sw2
-                            val tl = Offset(cx - outer, cy - outer)
-                            val sz = Size(outer * 2f, outer * 2f)
-                            drawArc(ink, start, sweep, false, tl, sz, style = Stroke(thickness + sw2 * 2f, cap = StrokeCap.Round))
-                            drawArc(
-                                if (on) ink else paper, start, sweep, false, tl, sz,
-                                style = Stroke(thickness, cap = StrokeCap.Round)
-                            )
-                            // 标签压在弧带中间
-                            val mid = start + sweep * labelFrac
-                            val rad = Math.toRadians(mid.toDouble())
-                            val pos = Offset(
-                                cx + (center * kotlin.math.cos(rad)).toFloat(),
-                                cy + (center * kotlin.math.sin(rad)).toFloat()
-                            )
-                            val laid = tm.measure(
-                                AnnotatedString(label),
-                                TextStyle(
-                                    color = if (on) paper else ink, fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            )
-                            drawRoundRect(
-                                if (on) ink else paper,
-                                Offset(pos.x - laid.size.width / 2f - 7f, pos.y - laid.size.height / 2f - 3f),
-                                Size(laid.size.width + 14f, laid.size.height + 6f),
-                                CornerRadius(7f)
-                            )
-                            drawText(
-                                laid,
-                                topLeft = Offset(pos.x - laid.size.width / 2f, pos.y - laid.size.height / 2f)
-                            )
-                        }
-                        val bodyR = 150f
                         // 左上角圆心 (150,270)、右上角圆心 (1450,270)；只贴上半段圆弧
                         // 半径按"贴着机身轮廓"算：外侧带的内沿离轮廓 4、内侧带的外沿离轮廓 4
                         // L2/R2 压在外沿、L/R 压在内沿；两端圆头

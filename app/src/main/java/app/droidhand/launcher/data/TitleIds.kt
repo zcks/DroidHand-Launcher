@@ -48,9 +48,11 @@ object TitleIds {
     /** 名字是否只是 16 位标题 ID（没有可读标题时用）。 */
     fun looksLikeTitleId(name: String): Boolean = Regex(TID).matches(name.trim())
 
-    private fun loadedIndex(assets: AssetManager): Map<String, String> =
-        index ?: synchronized(this) {
-            index ?: runCatching {
+    private fun loadedIndex(assets: AssetManager): Map<String, String> {
+        index?.let { return it }
+        synchronized(this) {
+            index?.let { return it }
+            val loaded = runCatching {
                 val map = HashMap<String, String>(32768)
                 for ((rawKey, tid) in readPairs(assets)) {
                     val base = normalize(rawKey)
@@ -59,11 +61,16 @@ object TitleIds {
                 }
                 map
             }.getOrNull() ?: emptyMap()
+            index = loaded
+            return loaded
         }
+    }
 
-    private fun loadedNames(assets: AssetManager): Map<String, String> =
-        names ?: synchronized(this) {
-            names ?: runCatching {
+    private fun loadedNames(assets: AssetManager): Map<String, String> {
+        names?.let { return it }
+        synchronized(this) {
+            names?.let { return it }
+            val loaded = runCatching {
                 val map = HashMap<String, String>(24576)
                 for ((rawKey, tid) in readPairs(assets)) {
                     val disp = displayName(rawKey) ?: continue
@@ -71,7 +78,10 @@ object TitleIds {
                 }
                 map
             }.getOrNull() ?: emptyMap()
+            names = loaded
+            return loaded
         }
+    }
 
     private fun readPairs(assets: AssetManager): List<Pair<String, String>> {
         val obj = JSONObject(

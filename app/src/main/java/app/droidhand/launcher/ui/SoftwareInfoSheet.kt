@@ -122,16 +122,19 @@ fun infoRows(
             InfoRow("backup", "备份到本机", "DroidHandSaves"),
             InfoRow("restore", "从备份还原", if (saveHasBackup) "最近一次" else "无备份", off = !saveHasBackup),
         )
-        5 -> listOf(
-            InfoRow(
+        5 -> buildList {
+            add(InfoRow(
                 "home_toggle",
                 if (onHome) "从主页移除" else "添加到主页",
                 if (onHome) "仍保留在「全部游戏」" else "放回主页游戏栏"
-            ),
-            InfoRow("order_top", "移到最前"),
-            InfoRow("order_up", "上移"),
-            InfoRow("order_down", "下移"),
-        )
+            ))
+            // 不在主页时没有排序意义，直接不显示排序行。
+            if (onHome) {
+                add(InfoRow("order_top", "移到最前"))
+                add(InfoRow("order_up", "上移"))
+                add(InfoRow("order_down", "下移"))
+            }
+        }
         else -> listOf(
             InfoRow("points", "点数方案", "本版本不支持", off = true),
             InfoRow("eshop", "在线搜索游戏资料"),
@@ -470,9 +473,8 @@ private fun SheetKeyHint(
 }
 
 /**
- * 输入弹层：标题在左上，草稿居中带底线，下半屏是手柄键盘面板。
- * 按键全在 handleKey 的键盘导航块里处理（方向键移动、A 按键、B 退格、X 退出、
- * Y 空格、OK/换行确认），触摸也可以直接点键盘上的键。
+ * 输入弹层：标题在左上，草稿居中带底线；使用系统输入法直接输入，输入法「完成」键保存。
+ * 触屏底部有「取消 / 保存」按钮，并做空名与长度校验（键盘确认同样受 valid 约束）。
  */
 @Composable
 fun RenameDialog(
@@ -539,7 +541,7 @@ fun RenameDialog(
                             imeAction = androidx.compose.ui.text.input.ImeAction.Done
                         ),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                            onDone = { onSave?.invoke() }
+                            onDone = { if (valid) onSave?.invoke() }
                         ),
                         textStyle = androidx.compose.ui.text.TextStyle(
                             color = Color.White,
@@ -563,7 +565,7 @@ fun RenameDialog(
                         )
                     }
                     Spacer(Modifier.height(28.dp))
-                    // 触屏没有手柄确定键：把「取消 / 保存」做成可见按钮，并做空名与长度校验。
+                    // 触屏可见的「取消 / 保存」按钮，并做空名与长度校验。
                     Row(
                         Modifier.width(830.dp),
                         horizontalArrangement = Arrangement.End,
@@ -609,18 +611,17 @@ fun RenameDialog(
                         )
                     }
                 }
-                // 原来这里是手柄键盘的位置；现在弹的是系统输入法，留白收小，
-                // 让输入行贴近键盘上沿（不然草稿会被 IME 盖住）。
+                // 弹的是系统输入法，留白收小，让输入行贴近键盘上沿（不然草稿会被 IME 盖住）。
                 Spacer(Modifier.weight(0.45f))
             }
         }
     }
 }
 
-/** Categories of the app sheet: an Android app is simpler than a ROM, two groups are enough. */
+/** 软件信息弹层栏目：软件信息 / 数据管理 / 封面。 */
 val APP_INFO_MENUS = listOf("软件信息", "数据管理", "封面")
 
-/** The right-hand rows of the app sheet, indexed like [infoRows]. [size] is the du-read footprint. */
+/** 软件信息弹层的右栏行，索引方式与 [infoRows] 一致；[size] 是已统计的占用文本（可为空）。 */
 fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: String? = null): List<InfoRow> {
     // Moonlight 串流游戏：和 Steam 游戏共用六栏布局，信息来自 Moonlight 的配对主机。
     if (a.isMoonlight) {
@@ -667,7 +668,7 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
                 InfoRow("pkg", "DroidDeck id", a.steamId ?: "-"),
             )
             1 -> listOf(
-                InfoRow("open", "更新游戏", "在 DroidDeck / Steam 里更新"),
+                InfoRow("update", "更新游戏", "在 DroidDeck / Steam 里更新"),
                 InfoRow("version", "版本", "由 DroidDeck 管理"),
             )
             2 -> listOf(
@@ -699,7 +700,7 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
     return when (menu) {
         0 -> listOf(
             InfoRow("open", "打开软件"),
-            InfoRow("name", "软件名称", a.label),
+            InfoRow("rename", "软件名称", a.label),
             InfoRow("version", "版本", ver),
             InfoRow("pkg", "包名", a.pkg),
             InfoRow("pin", "加入主页", if (onHome) "已添加" else "未添加"),
@@ -713,7 +714,7 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
             add(InfoRow("size", "软件大小", size ?: "计算中…"))
             if (rootReady) {
                 add(InfoRow("data", "清除数据"))
-                add(InfoRow("uninstall", "卸载软件", "系统弹窗确认"))
+                add(InfoRow("uninstall", "卸载软件", "确认后直接卸载（Root）"))
             } else {
                 add(InfoRow("root_only", "清除数据 / 卸载软件", "需要 Root 增强", off = true))
             }

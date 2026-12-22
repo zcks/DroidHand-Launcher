@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -167,8 +168,15 @@ fun MoonlightHostsScreen(
     val anyWaking = hosts.any { it.waking }
     LaunchedEffect(anyWaking) {
         while (anyWaking) {
-            delay(500)
+            // 先刷新再等待：进入唤醒后的首 500ms 也显示当前时间/进度。
             now = System.currentTimeMillis()
+            delay(500)
+        }
+    }
+    val hostListState = rememberLazyListState()
+    LaunchedEffect(selectedHost, hosts.size) {
+        if (hosts.isNotEmpty()) {
+            hostListState.animateScrollToItem(selectedHost.coerceIn(0, hosts.lastIndex))
         }
     }
 
@@ -188,7 +196,8 @@ fun MoonlightHostsScreen(
                 }
                 Spacer(Modifier.height(22.dp))
                 LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f),
+                    state = hostListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     if (hosts.isEmpty()) {
@@ -252,8 +261,10 @@ fun MoonlightHostsScreen(
                             if (h.waking && h.wakeDeadline > 0L) {
                                 Spacer(Modifier.height(8.dp))
                                 val left = ((h.wakeDeadline - now).coerceAtLeast(0L) / 1000L).toInt()
+                                val leftMs = (h.wakeDeadline - now).coerceIn(0L, 90_000L)
+                                val progress = (1f - leftMs / 90_000f).coerceIn(0f, 1f)
                                 Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(c.divider)) {
-                                    Box(Modifier.fillMaxWidth(0.35f).height(7.dp).background(MlAmber))
+                                    Box(Modifier.fillMaxWidth(progress).height(7.dp).background(MlAmber))
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text("剩余 %02d:%02d".format(left / 60, left % 60), color = MlAmber, fontSize = 16.sp)
@@ -312,7 +323,10 @@ fun MoonlightHostsScreen(
                             )
                         }
                         Spacer(Modifier.height(24.dp))
-                        ActionList(actions, actionIndex, focus == 1, c, blue, onAction)
+                        ActionList(
+                            actions, actionIndex, focus == 1, c, blue, onAction,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
                     }
                 } else {
                     Row(Modifier.fillMaxSize()) {
@@ -439,7 +453,10 @@ fun MoonlightHostsScreen(
                             Spacer(Modifier.height(18.dp))
                             Text("操作", color = c.text, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(8.dp))
-                            ActionList(actions, actionIndex, focus == 1, c, blue, onAction)
+                            ActionList(
+                                actions, actionIndex, focus == 1, c, blue, onAction,
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                            )
                         }
                     }
                 }
@@ -485,8 +502,15 @@ private fun ActionList(
     c: DroidHandColors,
     blue: Color,
     onAction: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(actionIndex, actions.size) {
+        if (actions.isNotEmpty()) {
+            listState.animateScrollToItem(actionIndex.coerceIn(0, actions.lastIndex))
+        }
+    }
+    LazyColumn(modifier = modifier, state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(actions) { i, a ->
             val on = focused && i == actionIndex
             Row(
@@ -517,136 +541,6 @@ private fun ActionList(
 }
 
 /**
- * Moonlight 串流 · 已隐藏管理：只列用户主动隐藏（homeHidden / libHidden）的串流应用；
- * 主机离线临时隐藏不在这里，上线自动恢复。
- */
-@Composable
-fun MoonlightHiddenScreen(
-    apps: List<AppInfo>,
-    selected: Int,
-    homeHidden: Set<String>,
-    libHidden: Set<String>,
-    onSelect: (Int) -> Unit,
-    onRestoreHome: (AppInfo) -> Unit,
-    onRestoreAll: (AppInfo) -> Unit,
-    onBack: () -> Unit,
-) {
-    val c = LocalDroidHand.current
-    val blue = c.name
-    Column(Modifier.fillMaxSize().background(c.bg)) {
-        BackHeader("已隐藏的串流游戏", "只管理用户主动隐藏的项；主机离线临时隐藏由上线自动恢复", onBack)
-        Spacer(Modifier.height(14.dp))
-        Row(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 70.dp),
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
-        ) {
-            LazyColumn(
-                Modifier.weight(1f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (apps.isEmpty()) {
-                    item {
-                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface).padding(26.dp)) {
-                            Text("没有用户隐藏的串流游戏", color = c.sub, fontSize = 22.sp)
-                        }
-                    }
-                }
-                itemsIndexed(apps) { i, a ->
-                    val inLib = a.key in libHidden
-                    val inHome = a.key in homeHidden
-                    val sel = i == selected
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(144.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(c.surface)
-                            .then(if (sel) Modifier.border(3.dp, blue, RoundedCornerShape(22.dp)) else Modifier)
-                            .clickable { onSelect(i) }
-                            .padding(horizontal = 22.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val art = a.artPath?.let { File(it) }?.takeIf { it.isFile }
-                        Box(
-                            Modifier.size(96.dp, 108.dp).clip(RoundedCornerShape(14.dp)).background(c.bg.copy(alpha = 0.6f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (art != null) {
-                                AsyncImage(
-                                    model = art, contentDescription = a.label,
-                                    contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Text(a.label.take(1).uppercase(), color = c.sub, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Spacer(Modifier.width(20.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(a.label, color = c.text, fontSize = 27.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (inHome) Tag("主页隐藏", blue, blue.copy(alpha = 0.12f))
-                                if (inLib) Tag("已移出资料库", MlAmber, MlAmber.copy(alpha = 0.12f))
-                                if (!inLib) Tag("资料库仍显示", c.sub, c.divider.copy(alpha = 0.45f))
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                if (inLib) "主页和资料库都不显示；缓存、封面、改名数据保留" else "只从主页移除；仍可在资料库找到并恢复",
-                                color = c.sub, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        val label = if (inLib) "恢复全部显示" else "恢复到主页"
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(blue)
-                                .clickable { if (inLib) onRestoreAll(a) else onRestoreHome(a) }
-                                .padding(horizontal = 18.dp, vertical = 11.dp),
-                        ) {
-                            Text(label, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-            // 规则说明
-            Box(
-                Modifier.width(470.dp).fillMaxHeight().clip(RoundedCornerShape(26.dp)).background(c.surface).padding(30.dp)
-            ) {
-                Column {
-                    Text("隐藏规则", color = c.text, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("两级用户隐藏与主机离线临时隐藏分开，互不覆盖", color = c.sub, fontSize = 19.sp)
-                    Spacer(Modifier.height(20.dp))
-                    RuleBlock(blue, "仅主页隐藏（持久）", "写入 homeHidden，按 app:moonlight:<UUID>:<AppId> 记录；主页不显示，但资料库仍保留。主机离线/上线、重启都不释放。", c)
-                    Spacer(Modifier.height(14.dp))
-                    RuleBlock(MlAmber, "移出资料库（持久）", "同时写入 libHidden：主页和资料库都不显示，但缓存、封面、改名数据保留；只能在这里手动恢复。", c)
-                    Spacer(Modifier.height(14.dp))
-                    RuleBlock(c.sub, "主机离线隐藏（临时）", "不在这里列出，也不写用户设置；主机上线或网络恢复后自动回来。", c)
-                }
-            }
-        }
-        HintBar("DroidHand · 已隐藏的串流游戏", listOf("A" to "恢复", "B" to "返回"))
-    }
-}
-
-@Composable
-private fun RuleBlock(dot: Color, title: String, body: String, c: DroidHandColors) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.bg.copy(alpha = 0.5f)).padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.width(8.dp))
-            Text(title, color = c.text, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(body, color = c.sub, fontSize = 18.sp, lineHeight = 26.sp)
-    }
-}
-
-
-/**
  * 宿主总览（一级页）：Dock 手柄图标进入这里。
  * 串流宿主 Moonlight 点进二级主机管理；本地宿主显示安装状态，点击打开宿主主页。
  */
@@ -655,7 +549,6 @@ fun HostsHubScreen(
     moonHosts: List<MoonlightList.Host>,
     localHosts: List<LocalHost>,
     moonInstalled: Boolean,
-    hiddenCount: Int,
     selected: Int,
     onSelect: (Int) -> Unit,
     onOpenMoonlight: () -> Unit,
@@ -664,8 +557,9 @@ fun HostsHubScreen(
 ) {
     val c = LocalDroidHand.current
     val blue = c.name
-    val onlineCount = moonHosts.count { it.online }
-    val offlineCount = moonHosts.size - onlineCount
+    val wakingCount = moonHosts.count { it.waking }
+    val onlineCount = moonHosts.count { !it.waking && it.online }
+    val offlineCount = moonHosts.count { !it.waking && !it.online }
     val desktopCount = moonHosts.count { it.desktopAppId != null }
     val scroll = rememberScrollState()
 
@@ -720,6 +614,7 @@ fun HostsHubScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (moonHosts.isNotEmpty()) {
                             Tag("$onlineCount 台在线", Color(0xFF16803D), Color(0xFFE3F7EA))
+                            if (wakingCount > 0) Tag("$wakingCount 台唤醒中", MlAmber, MlAmber.copy(alpha = 0.14f))
                             if (offlineCount > 0) Tag("$offlineCount 台离线", c.sub, c.divider.copy(alpha = 0.5f))
                         }
                         if (desktopCount > 0) Tag("$desktopCount 台 Desktop 已识别", c.sub, c.divider.copy(alpha = 0.4f))

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -65,16 +67,17 @@ data class LaunchOverlayState(
  */
 @Composable
 fun LaunchOverlayHost(state: LaunchOverlayState?, onCancel: () -> Unit) {
-    // 淡出期间还要有内容可画，所以最后一份非空状态留到动画结束。
+    // 淡出期间还要有内容可画，所以最后一份非空状态留到动画结束；
+    // 不在组合期直接写 State，改在 SideEffect 里同步。
     var last by remember { mutableStateOf<LaunchOverlayState?>(null) }
-    state?.let { last = it }
+    val shown = state ?: last
+    SideEffect { if (state != null) last = state }
     AnimatedVisibility(
         visible = state != null,
         enter = fadeIn(tween(90)) + scaleIn(initialScale = 0.96f, animationSpec = tween(160)),
         exit = fadeOut(tween(220)),
     ) {
-        val s = last
-        if (s != null) LaunchOverlay(s, onCancel)
+        if (shown != null) LaunchOverlay(shown, onCancel)
     }
 }
 
@@ -125,9 +128,17 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
                 fontSize = 40.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(14.dp))
-            Text("正在启动 · ${state.hostLabel}", color = c.sub, fontSize = 22.sp)
+            Text(
+                "正在启动 · ${state.hostLabel}",
+                color = c.sub,
+                fontSize = 22.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Spacer(Modifier.height(48.dp))
             SweepBar(sweep)
             Spacer(Modifier.height(44.dp))

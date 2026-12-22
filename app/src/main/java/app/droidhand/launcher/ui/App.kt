@@ -120,7 +120,6 @@ import app.droidhand.launcher.data.LibKind
 import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.Resume
 import app.droidhand.launcher.data.LibTab
-import app.droidhand.launcher.data.FrontendExport
 import app.droidhand.launcher.data.Library
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.byLetter
@@ -278,15 +277,15 @@ private fun AppRoot(
         }
     }
 
-    // 游戏介绍资料库启动初始化一次；解析 JSON 是 I/O，放后台跑。
+    // 有 Root 增强且已授权时自动打开启动遮罩的悬浮窗权限；没有则走窗口内遮罩兜底。
     LaunchedEffect(Unit) {
-        // 有 Root 增强且已授权时自动打开启动遮罩的悬浮窗权限；没有则走窗口内遮罩兜底。
         LaunchCover.ensurePermission(ctx)
-        withContext(Dispatchers.IO) { GameIntro.init(ctx) }
     }
 
     var games by remember { mutableStateOf<List<GameEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    /** 扫描代次：后发起的扫描完成时丢弃更早扫描的结果，避免旧列表/旧封面覆盖新结果。 */
+    val scanSeq = remember { java.util.concurrent.atomic.AtomicInteger(0) }
     var allFiles by remember { mutableStateOf(Environment.isExternalStorageManager()) }
 
     var zone by remember { mutableStateOf(Zone.TILES) }
@@ -303,6 +302,7 @@ private fun AppRoot(
     var libSel by remember { mutableStateOf(emptySet<String>()) }
     /** 批量卸载确认框：打开时用所选 App 的 key 列表。 */
     var batchUninstallAsk by remember { mutableStateOf(false) }
+    var batchUninstallSel by remember { mutableStateOf(0) }
     var rescanRef: (() -> Unit)? = null
     var batchUninstallKeys by remember { mutableStateOf(emptyList<String>()) }
     var setIndex by remember { mutableStateOf(0) }
@@ -314,7 +314,7 @@ private fun AppRoot(
     var moonFocus by remember { mutableStateOf(0) }
     var moonActionIndex by remember { mutableStateOf(0) }
     var hostHubIndex by remember { mutableStateOf(0) }
-    var moonBackToHosts by remember { mutableStateOf(true) }
+    var moonBackPage by remember { mutableStateOf(Page.HOSTS) }
 
     /** 手柄按键测试页：当前按住的键码 → true；lastPadKey 是最近按下的那个（显示用）。 */
     val padPressed = remember { mutableStateMapOf<Int, Boolean>() }
@@ -368,7 +368,7 @@ private fun AppRoot(
     var powerLevel by remember { mutableStateOf(0) }
     var powerIndex by remember { mutableStateOf(0) }
 
-    // 快速设置面板（触发：右背键 M2）。开关/滑条值全部来自系统真实状态（打开面板时读，
+    // 旧版应用内快速设置面板状态（当前入口已由 GlobalQuickPanel 承担，保留字段兼容旧分支）。
     // 每次改动后读回），改不动的项会 toast 提示；见 data/QuickSys.kt。
     var quickOpen by remember { mutableStateOf(false) }
     var quickIndex by remember { mutableStateOf(0) }
@@ -452,6 +452,7 @@ private fun AppRoot(
     var showAbout by remember { mutableStateOf(false) }
     // 换游戏确认：正在玩的游戏名 → 要启动的那一个；非空就说明弹窗在等用户
     var switchAsk by remember { mutableStateOf<Pair<String, GameEntry>?>(null) }
+    var switchAskSel by remember { mutableStateOf(0) }
     /** 诊断结果弹层（Root 能力自检；null = 没弹）。 */
     var diagText by remember { mutableStateOf<String?>(null) }
     var diagTitle by remember { mutableStateOf("") }
@@ -480,6 +481,15 @@ private fun AppRoot(
     var launchOverlay by remember { mutableStateOf<LaunchOverlayState?>(null) }
     /** 还没把 intent 发出去的启动（遮罩最少显示那几百毫秒里）；null 表示已经在路上或没有。 */
     var launchJob by remember { mutableStateOf<Job?>(null) }
+    /** 离线主机唤醒后等上线自动串流的轮询任务（HOME 回主页时取消）。 */
+    var wakeWaitJob by remember { mutableStateOf<Job?>(null) }
+    /** 取消尚未发出的启动（遮罩键盘/触摸取消、生命周期暂停统一入口）。 */
+    fun cancelPendingLaunch() {
+        launchJob?.cancel()
+        launchJob = null
+        launchOverlay = null
+        LaunchCover.dismiss()
+    }
     // 遮罩先于 startActivity 画出来，宿主窗口一出现就自然盖住它：所以 ON_PAUSE 不清遮罩
     // （宿主可能还没画完），等 ON_STOP 再清；若延迟中按 HOME 离开则取消还没发出的启动。
     // 15 秒都没被盖过去就当启动被吞了，也撤，别把主页一直盖着。B/BACK 取消遮罩（未发出则连带取消启动）。
@@ -487,11 +497,7 @@ private fun AppRoot(
     DisposableEffect(launchLifecycle) {
         val obs = LifecycleEventObserver { _, ev ->
             if (ev == Lifecycle.Event.ON_PAUSE) {
-                if (launchJob != null) {
-                    launchJob?.cancel()
-                    launchJob = null
-                    launchOverlay = null
-                }
+                if (launchJob != null) cancelPendingLaunch()
             } else if (ev == Lifecycle.Event.ON_STOP) {
                 launchJob?.cancel()
                 launchJob = null
@@ -512,13 +518,15 @@ private fun AppRoot(
     // 按同一按键连续 N 次（N 可在 设置 → 显示与主题 → 解锁次数 调，默认 3）或点击空白处 N 次淡出解锁；
     // 熄屏走锁屏右下角「休眠」或电源菜单，B 不是熄屏键。
     var lockOpen by remember { mutableStateOf(false) }
-    /** 这次锁屏是不是「熄屏后亮屏」唤出来的（现在锁屏只由亮屏触发，恒为 true）。 */
+    /** 这次锁屏是不是「熄屏后亮屏」唤出来的（未触发锁屏/解锁后会复位）。 */
     var lockByWake by remember { mutableStateOf(false) }
     /** 解锁后先"消音"：第一个按下的键连它的松开一起吃掉，之后立刻恢复正常。
      *  用"等松手"而不是固定时长：手指按着 A 时的余波一定是"按下+松开"，
      *  整段吃掉最稳；同时给个 1.5s 上限，避免松开事件丢了以后一直没反应。 */
     var unlockSilence by remember { mutableStateOf(false) }
     var unlockSilenceUntil by remember { mutableStateOf(0L) }
+    /** 本次解锁是否需要消音：只有按键解锁（手指还按着）需要，触摸解锁不该吞下一个按键。 */
+    var unlockSilenceOnFade by remember { mutableStateOf(true) }
     var lockCount by remember { mutableStateOf(0) }
     var lockKey by remember { mutableStateOf(-1) }
     var lockFade by remember { mutableStateOf(false) }
@@ -546,7 +554,7 @@ private fun AppRoot(
         if (screenWakeTick.value > 0) {
             // 消费掉这一次事件，避免 Activity/组合重建时把旧亮屏再补弹一次。
             screenWakeTick.value = 0
-            if (settings.lockOnWake) {
+            if (settings.lockOnWake && !setupOpen) {
                 lockOpen = true
                 lockByWake = true
                 lockCount = 0
@@ -570,9 +578,11 @@ private fun AppRoot(
             lockFade = false
             lockByWake = false
             // 手指还按着 A 时会继续产生 repeat：解锁完的余波落到主页上，就会"点到背后的软件"
-            // （把当前选中的游戏又启动一次）。这里设 420ms 静默期，把余波吃掉。
-            unlockSilence = true
-            unlockSilenceUntil = android.os.SystemClock.uptimeMillis() + 1500
+            // （把当前选中的游戏又启动一次）。只有按键解锁才需要静默；触摸解锁不吃下一个键。
+            unlockSilence = unlockSilenceOnFade
+            unlockSilenceUntil = if (unlockSilenceOnFade) {
+                android.os.SystemClock.uptimeMillis() + 1500
+            } else 0L
         }
     }
     /** 锁屏的一次按键（手柄键值或触摸 -100）：同键连续 N 次解锁（N = settings.unlockTaps）。 */
@@ -583,7 +593,10 @@ private fun AppRoot(
             lockKey = code
             lockCount = 1
         }
-        if (lockCount >= settings.unlockTaps.coerceIn(2, 5)) lockFade = true
+        if (lockCount >= settings.unlockTaps.coerceIn(2, 5)) {
+            unlockSilenceOnFade = code != -100
+            lockFade = true
+        }
     }
 
     // 主页 → +：软件信息弹层。Level 0 聚焦左侧分类，level 1
@@ -667,8 +680,14 @@ private fun AppRoot(
     }
     // Steam 封面后台下载受「联网获取封面」控制。
     SteamList.netEnabled = settings.netCover
-    val groups = remember(settings, hosts, versionLabel, games, allFiles, rootStatus) {
-        settingsGroups(settings, hosts, versionLabel, games, rootStatus)
+    val extraHosts = remember(hosts) {
+        buildList {
+            if (SteamList.host(ctx) != null) add("DroidDeck")
+            if (MoonlightList.isInstalled(ctx)) add("Moonlight 串流")
+        }
+    }
+    val groups = remember(settings, hosts, versionLabel, games, apps, allFiles, rootStatus, extraHosts) {
+        settingsGroups(settings, hosts, versionLabel, games, rootStatus, apps, extraHosts)
     }
     val rows = groups.getOrNull(setGroup)?.rows.orEmpty()
     LaunchedEffect(setGroup, rows.size) {
@@ -737,7 +756,8 @@ private fun AppRoot(
             for (k in pinnedAppKeys) if (k !in pins) pins.add(k)
             st.copy(
                 homePins = pins,
-                homeHidden = st.homeHidden.filter { it !in pinnedAppKeys },
+                // 选中的本地游戏/应用都取消「从主页隐藏」，否则提示加入主页却仍被过滤掉
+                homeHidden = st.homeHidden.filter { it !in keys },
                 libHidden = st.libHidden.filter { it !in keys },
             )
         }
@@ -826,6 +846,7 @@ private fun AppRoot(
             return
         }
         batchUninstallKeys = keys
+        batchUninstallSel = 0
         batchUninstallAsk = true
     }
 
@@ -883,7 +904,10 @@ private fun AppRoot(
     LaunchedEffect(Unit) {
         // Steam 封面在后台下；下一批到货就重扫一次，卡片自动从图标换成海报。
         SteamList.onArtReady = {
-            scope.launch { apps = AppList.installed(ctx) }
+            scope.launch {
+                val fresh = withContext(Dispatchers.IO) { AppList.installed(ctx) }
+                apps = fresh
+            }
         }
         // Moonlight 主机（配对数据 + Desktop AppId）需要 root 只读私有缓存，放 IO 线程。
         withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
@@ -911,14 +935,15 @@ private fun AppRoot(
     // DroidDeck 每 30 秒刷一次「前端文件」目录（装游戏会加文件，删游戏会删文件）。
     // 这里 2 秒看一次目录指纹，变了就重扫：卡片自动出现/消失，不用重启 launcher。
     LaunchedEffect(Unit) {
-        var last = SteamList.signature()
+        var last = withContext(Dispatchers.IO) { SteamList.signature() }
         while (true) {
             delay(5000)
             if (!UiIdle.foreground) continue
-            val sig = SteamList.signature()
+            val sig = withContext(Dispatchers.IO) { SteamList.signature() }
             if (sig != last) {
                 last = sig
-                apps = AppList.installed(ctx)
+                val fresh = withContext(Dispatchers.IO) { AppList.installed(ctx) }
+                apps = fresh
             }
         }
     }
@@ -1023,25 +1048,38 @@ private fun AppRoot(
         if (rekeyed != before) Store.update { it.rekeyByTitleIds(scanned) }
         val identity: (GameEntry) -> String = { g -> g.titleId?.let { "tid:${it.uppercase()}" } ?: g.key }
         val prev = knownGameKeys
-        knownGameKeys = scanned.map(identity).toSet()
-        val rootsOk = effectiveRoots().any { File(it).isDirectory }
-        if (scanned.isNotEmpty() || games.isEmpty() || rootsOk) games = scanned
-        val added = scanned.filter { prev != null && identity(it) !in prev!! }
-        if (prev != null && added.isNotEmpty()) {
-            val names = added.map { it.name }
-            newGamesToast = names
+        // 所有扫描根目录都必须存在且可列出；目录存在但权限被撤销（listFiles 返回 null）时
+        // 不把空扫描结果当成“游戏都删了”，避免把现有主页/资料库清空。
+        val rootsOk = effectiveRoots().all { r ->
+            val d = File(r)
+            d.isDirectory && runCatching { d.listFiles() }.getOrNull() != null
+        }
+        val applied = scanned.isNotEmpty() || games.isEmpty() || rootsOk
+        if (applied) {
+            knownGameKeys = scanned.map(identity).toSet()
+            games = scanned
+            val added = scanned.filter { prev != null && identity(it) !in prev!! }
+            if (prev != null && added.isNotEmpty()) {
+                val names = added.map { it.name }
+                newGamesToast = names
+            }
         }
         if (libIndex > games.lastIndex) libIndex = games.lastIndex.coerceAtLeast(0)
     }
 
-    LaunchedEffect(settings.roots, settings.hostOverride, settings.autoScanHosts, settings.exportDirs, hosts) {
+    LaunchedEffect(settings.roots, settings.hostOverride, hosts) {
+        val seq = scanSeq.incrementAndGet()
         loading = true
-        val scanned = withCovers(Library.scan(effectiveRoots(), settings.hostOverride, iconDir, ctx.assets, FrontendExport.dirsFor(ctx, settings.exportDirs), hosts))
+        val scanned = withCovers(Library.scan(effectiveRoots(), settings.hostOverride, iconDir, ctx.assets, hosts))
+        if (seq != scanSeq.get()) {
+            loading = false
+            return@LaunchedEffect
+        }
         logScan()
         applyScanned(scanned)
         loading = false
         if (settings.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, settings.coverBase)) {
-            games = withCovers(scanned)
+            if (seq == scanSeq.get()) games = withCovers(scanned)
         }
     }
 
@@ -1052,12 +1090,15 @@ private fun AppRoot(
     LaunchedEffect(foregroundTickState.value) {
         if (foregroundTickState.value == 0) return@LaunchedEffect
         kotlinx.coroutines.delay(250)
-        val scanned = withCovers(Library.scan(effectiveRoots(), settings.hostOverride, iconDir, ctx.assets, FrontendExport.dirsFor(ctx, settings.exportDirs), hosts))
+        val seq = scanSeq.incrementAndGet()
+        val cur = Store.state.value
+        val scanned = withCovers(Library.scan(effectiveRoots(), cur.hostOverride, iconDir, ctx.assets, hosts))
+        if (seq != scanSeq.get()) return@LaunchedEffect
         logScan()
         // 存储暂不可用（如 USB 挂载切换）时扫描可能为空，不拿空列表把现有主页清掉。
         applyScanned(scanned)
-        if (settings.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, settings.coverBase)) {
-            games = withCovers(scanned)
+        if (cur.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, cur.coverBase)) {
+            if (seq == scanSeq.get()) games = withCovers(scanned)
         }
         // 从 Moonlight 回来 / 刚配对完 / 刚改过地址：自动刷新串流主机。
         withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
@@ -1081,12 +1122,13 @@ private fun AppRoot(
                     if (ids.isEmpty()) return@launch
                     val changed = withContext(Dispatchers.IO) { AutoCovers.fetchMissing(ctx, ids, cur.coverBase) }
                     if (changed) {
+                        val seq = scanSeq.incrementAndGet()
                         val scanned = withContext(Dispatchers.IO) {
                             val s = Store.state.value
                             Library.scan(effectiveRoots(), s.hostOverride, iconDir, ctx.assets,
-                                FrontendExport.dirsFor(ctx, s.exportDirs), Host.installed(ctx))
+                                hosts = Host.installed(ctx))
                         }
-                        games = withCovers(scanned)
+                        if (seq == scanSeq.get()) games = withCovers(scanned)
                     }
                 }
             }
@@ -1111,9 +1153,9 @@ private fun AppRoot(
     }
 
     // 1.0.286：前端一直停在前台时也盯着扫描目录的变化（宿主/电脑拷进来的新游戏），
-    // 每 2.5 秒比一次目录签名（目录/文件 mtime + 文件大小），变了就静默重扫。
+    // 每 5 秒比一次目录签名（目录/文件 mtime + 文件大小），变了就静默重扫。
     LaunchedEffect(settings.roots, hosts) {
-        // 1.0.289：只比对目录本身的修改时间，不再逐个文件统计；目录数超过 200 时降到 10 秒一次。
+        // 1.0.289：只比对目录本身的修改时间，不再逐个文件统计；目录数超过 200 时降到 20 秒一次。
         suspend fun signature(): Pair<String, Int> = withContext(Dispatchers.IO) {
             val sb = StringBuilder()
             var dirs = 0
@@ -1140,11 +1182,14 @@ private fun AppRoot(
             val nowSig = signature()
             if (nowSig.first == lastSig.first) continue
             lastSig = nowSig
-            val scanned = withCovers(Library.scan(effectiveRoots(), settings.hostOverride, iconDir, ctx.assets, FrontendExport.dirsFor(ctx, settings.exportDirs), hosts))
+            val seq = scanSeq.incrementAndGet()
+            val cur = Store.state.value
+            val scanned = withCovers(Library.scan(effectiveRoots(), cur.hostOverride, iconDir, ctx.assets, hosts))
+            if (seq != scanSeq.get()) continue
             logScan()
             applyScanned(scanned)
-            if (settings.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, settings.coverBase)) {
-                games = withCovers(scanned)
+            if (cur.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, cur.coverBase)) {
+                if (seq == scanSeq.get()) games = withCovers(scanned)
             }
         }
     }
@@ -1172,9 +1217,9 @@ private fun AppRoot(
     LaunchedEffect(tileIndex, homeTiles) {
         homeTiles.getOrNull(tileIndex)?.let { selectedHomeKey = it.key }
     }
-    LaunchedEffect(settings, hosts, setGroup, shownLib, apps, games, allFiles, rootStatus) {
+    LaunchedEffect(settings, hosts, setGroup, shownLib, apps, games, allFiles, rootStatus, extraHosts) {
         settingsLive.value = settings
-        val g = settingsGroups(settings, hosts, versionLabel, games, rootStatus)
+        val g = settingsGroups(settings, hosts, versionLabel, games, rootStatus, apps, extraHosts)
         groupsLive.value = g
         rowsLive.value = g.getOrNull(setGroup)?.rows.orEmpty()
         shownLibLive.value = shownLib
@@ -1182,6 +1227,8 @@ private fun AppRoot(
 
     fun openDetail(e: GameEntry) {
         sfx.play(Slot.CONFIRM)
+        val key = e.key
+        pinItem = null
         detailGame = e
         detailParts = emptyList()
         detailIndex = 0
@@ -1189,7 +1236,7 @@ private fun AppRoot(
         page = Page.DETAIL
         scope.launch {
             if (e.exportOnly) {
-                detailScanning = false
+                if (detailGame?.key == key) detailScanning = false
                 return@launch
             }
             val parts: List<DetailPart> = withContext(Dispatchers.IO) {
@@ -1233,21 +1280,30 @@ private fun AppRoot(
                     emptyList()
                 }
             }
-            detailParts = parts
-            detailScanning = false
+            if (detailGame?.key == key) {
+                detailParts = parts
+                detailScanning = false
+            }
         }
     }
 
+    /** 系统删除确认的目标 URI：确认期间媒体列表变化也按 URI 移除，不按可能已错位的索引。 */
+    var albumPendingDeleteUri by remember { mutableStateOf<Uri?>(null) }
     /** 系统删除确认的结果回到这里：成功就把这张从列表里拿掉。 */
     val albumDelete = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { res ->
+        val targetUri = albumPendingDeleteUri
+        albumPendingDeleteUri = null
         if (res.resultCode == android.app.Activity.RESULT_OK) {
-            val victim = albumShots.getOrNull(albumIndex)
-            if (victim != null) {
-                albumShots = albumShots.filterNot { it.uri == victim.uri }
-                albumRaw = albumRaw.filterNot { it.uri == victim.uri }
+            val victim = if (targetUri != null) albumShots.firstOrNull { it.uri == targetUri }
+            else albumShots.getOrNull(albumIndex)
+            val uri = victim?.uri ?: targetUri
+            if (uri != null) {
+                albumShots = albumShots.filterNot { it.uri == uri }
+                albumRaw = albumRaw.filterNot { it.uri == uri }
                 if (albumIndex > albumShots.lastIndex) albumIndex = albumShots.lastIndex.coerceAtLeast(0)
+                if (albumViewing > albumShots.lastIndex) albumViewing = albumShots.lastIndex.coerceAtLeast(-1)
                 toast(ctx, "已删除")
             }
         }
@@ -1286,12 +1342,14 @@ private fun AppRoot(
                         albumShots = albumShots.filterNot { it.uri == shot.uri }
                         albumRaw = albumRaw.filterNot { it.uri == shot.uri }
                         if (albumIndex > albumShots.lastIndex) albumIndex = albumShots.lastIndex.coerceAtLeast(0)
+                        if (albumViewing > albumShots.lastIndex) albumViewing = albumShots.lastIndex.coerceAtLeast(-1)
                         toast(ctx, "已删除")
                     } else {
                         val sender = Gallery.deleteRequest(ctx, shot)
                         if (sender == null) {
                             toast(ctx, "这张删不了（系统相册没给权限）")
                         } else {
+                            albumPendingDeleteUri = shot.uri
                             albumDelete.launch(
                                 androidx.activity.result.IntentSenderRequest.Builder(sender).build()
                             )
@@ -1369,6 +1427,9 @@ private fun AppRoot(
         page = Page.LIBRARY
         libTab = LibTab.APPS
         libLetter = null
+        libSearch = ""
+        libSelect = false
+        libSel = emptySet()
         libIndex = 0
         scope.launch {
             apps = withContext(Dispatchers.IO) { AppList.installed(ctx) }
@@ -1405,16 +1466,25 @@ private fun AppRoot(
         sfx.play(Slot.CONFIRM)
         scope.launch {
             loading = true
-            val scanned = withCovers(Library.scan(effectiveRoots(), settings.hostOverride, iconDir, ctx.assets, FrontendExport.dirsFor(ctx, settings.exportDirs), hosts))
+            val seq = scanSeq.incrementAndGet()
+            val cur = Store.state.value
+            val scanned = withCovers(Library.scan(effectiveRoots(), cur.hostOverride, iconDir, ctx.assets, hosts))
+            if (seq != scanSeq.get()) {
+                loading = false
+                return@launch
+            }
             logScan()
             applyScanned(scanned)
             loading = false
-            if (settings.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, settings.coverBase)) {
-                games = withCovers(scanned)
+            if (cur.netCover && AutoCovers.fetchMissing(ctx, scanned.mapNotNull { it.titleId }, cur.coverBase)) {
+                if (seq == scanSeq.get()) games = withCovers(scanned)
             }
             withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
             apps = withContext(Dispatchers.IO) { AppList.installed(ctx) }
-            if (storageOpen) storageReport = StorageUsage.measure(ctx, games, effectiveRoots())
+            if (storageOpen) {
+                val report = withContext(Dispatchers.IO) { StorageUsage.measure(ctx, games, effectiveRoots()) }
+                storageReport = report
+            }
         }
     }
     rescanRef = { rescan() }
@@ -1451,7 +1521,7 @@ private fun AppRoot(
                     uiScale = settings.uiScale,
                     fontScale = settings.fontScale,
                 ),
-                onCancel = { LaunchCover.dismiss() },
+                onCancel = { cancelPendingLaunch() },
             )
         ) {
             launchJob?.cancel()
@@ -1538,7 +1608,7 @@ private fun AppRoot(
         // family will do, and only when nothing at all is installed is there a real problem.
         val base = Host.fallbackFor(ctx, wanted)
         if (base == null) {
-            showLaunchFail("没有可用的宿主", "这台机器上没有安装能运行 ${e.format.label} 游戏的宿主。请先安装 ${wanted.label} 或其他支持的宿主，再回来启动。")
+            showLaunchFail("没有可用的宿主", "这台机器上没有安装 ${wanted.label}，无法运行 ${e.format.label} 游戏。请先安装 ${wanted.label} 后再回来启动。")
             ScanLog.write(ctx, "launch", "launch SKIP ${e.name.replace('\n', ' ')} | reason=没有安装任何宿主（${e.format.label}）")
             return null
         }
@@ -1593,6 +1663,7 @@ private fun AppRoot(
         // 判死交给存活检测，这里只要「有记录」就提示——宁可多问一次，也别默默把没存档的进度删了。
         if (running != null) {
             switchAsk = (games.firstOrNull { it.key == running.key }?.name ?: "另一个游戏") to e
+            switchAskSel = 0
             return
         }
         startGame(e, host)
@@ -1652,16 +1723,29 @@ private fun AppRoot(
         }
     }
 
+    fun saveCoverFromUri(key: String, uri: Uri) {
+        val prefix = "cv" + Math.abs(key.hashCode()).toString(16) + "_"
+        val name = prefix + System.currentTimeMillis()
+        scope.launch {
+            val path = withContext(Dispatchers.IO) {
+                val p = Store.importImage(ctx, uri, "covers", name)
+                if (p != null) {
+                    // 清掉同一游戏的旧封面文件（新路径带时间戳，图片缓存才会刷新）
+                    File(ctx.filesDir, "covers").listFiles()
+                        ?.filter { it.isFile && it.name.startsWith(prefix) && it.name != File(p).name }
+                        ?.forEach { it.delete() }
+                }
+                p
+            }
+            if (path != null) Store.update { it.copy(covers = it.covers + (key to path)) }
+            else toast(ctx, "这张图读不出来，换一张试试")
+        }
+    }
+
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val key = pendingCover
         pendingCover = null
-        if (uri != null && key != null) {
-            val name = "cv" + Math.abs(key.hashCode()).toString(16)
-            scope.launch {
-                val path = withContext(Dispatchers.IO) { Store.importImage(ctx, uri, "covers", name) }
-                if (path != null) Store.update { it.copy(covers = it.covers + (key to path)) }
-            }
-        }
+        if (uri != null && key != null) saveCoverFromUri(key, uri)
     }
 
     /** 把相册里的某张图片设为当前用户头像（压到 512 的 jpg 存 files/avatars/u_<id>_<时间戳>.jpg）。
@@ -1672,20 +1756,24 @@ private fun AppRoot(
             toast(ctx, "当前用户不存在")
             return
         }
+        val targetId = user.id
+        val oldPath = user.avatar
         scope.launch {
-            val oldPath = user.avatar
-            val newKey = "u_" + user.id + "_" + System.currentTimeMillis()
+            val newKey = "u_" + targetId + "_" + System.currentTimeMillis()
             val path = withContext(Dispatchers.IO) {
                 Store.importImage(ctx, uri, "avatars", newKey)
             }
             if (path != null) {
                 Store.update { s ->
-                    if (s.current in s.users.indices) s.withUser(s.current, s.users[s.current].copy(avatar = path))
-                    else s
+                    val idx = s.users.indexOfFirst { it.id == targetId }
+                    if (idx >= 0) s.copy(users = s.users.toMutableList().also {
+                        it[idx] = it[idx].copy(avatar = path)
+                    }) else s
                 }
-                // 清掉旧的自定义头像文件，避免 avatars 目录越积越多。
-                if (!oldPath.isNullOrEmpty() && oldPath != path) {
-                    runCatching { java.io.File(oldPath).delete() }
+                // 只有没有任何用户再引用旧头像时才删除文件。
+                val stillUsed = Store.state.value.users.any { it.avatar == oldPath }
+                if (!oldPath.isNullOrEmpty() && oldPath != path && !stillUsed) {
+                    withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
                 }
                 toast(ctx, "头像已更新")
             } else {
@@ -1841,14 +1929,7 @@ private fun AppRoot(
             "cover" -> {
                 val key = pendingCover
                 pendingCover = null
-                if (key != null) {
-                    val name = "cv" + Math.abs(key.hashCode()).toString(16)
-                    scope.launch {
-                        val path = withContext(Dispatchers.IO) { Store.importImage(ctx, uri, "covers", name) }
-                        if (path != null) Store.update { it.copy(covers = it.covers + (key to path)) }
-                        else toast(ctx, "这张图读不出来，换一张试试")
-                    }
-                }
+                if (key != null) saveCoverFromUri(key, uri)
             }
             "avatar" -> setAvatarFromUri(uri)
             "import_cfg" -> scope.launch {
@@ -1935,9 +2016,13 @@ private fun AppRoot(
         scope.launch { withContext(Dispatchers.IO) { MoonlightList.probeHosts(ctx) } }
     }
 
-    fun openMoonlightHosts(fromHosts: Boolean = true, selectUuid: String? = null) {
+    fun openMoonlightHosts(
+        fromHosts: Boolean = true,
+        selectUuid: String? = null,
+        backTo: Page = if (fromHosts) Page.HOSTS else Page.SETTINGS,
+    ) {
         sfx.play(Slot.CONFIRM)
-        moonBackToHosts = fromHosts
+        moonBackPage = backTo
         if (selectUuid != null) {
             val idx = mlHosts.indexOfFirst { it.uuid == selectUuid }
             if (idx >= 0) moonHostIndex = idx
@@ -2035,10 +2120,18 @@ private fun AppRoot(
     // 顶层弹层是否打开。与 handleKey 同一处判定，避免各处各写一遍漏掉新弹层。
     val modalUpNow = lockOpen || closeOpen || clearDataOpen || uninstallOpen || batchUninstallAsk || updOpen ||
         storageOpen || manualOpen || statsOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || quickOpen || renameOpen || pickOpen ||
-        showAbout || setupOpen || launchOverlay != null ||
+        showAbout || setupOpen || launchOverlay != null || idleSaverOpen || albumSelOpen || albumMenu ||
+        albumViewing >= 0 || albumPickAvatar || libSelect ||
         infoGame != null || infoApp != null || menuGame != null || menuApp != null ||
         pinItem != null || switchAsk != null || launchFailInfo != null || saveRestoreAsk != null ||
         diagText != null
+
+    /** 关掉自更新弹框并取消还在跑的检查/下载。 */
+    fun closeUpdate() {
+        updJob?.cancel()
+        updJob = null
+        updOpen = false
+    }
 
     // 短按 HOME / 系统 HOME 键：面板开着先收起；其余任何页面/弹层一律回到前端主页。
     // （锁屏和首启向导不在这里跳过，避免按 HOME 绕过。）
@@ -2053,7 +2146,7 @@ private fun AppRoot(
         clearDataOpen = false
         uninstallOpen = false
         batchUninstallAsk = false
-        updOpen = false
+        closeUpdate()
         storageOpen = false
         manualOpen = false
         statsOpen = false
@@ -2062,7 +2155,18 @@ private fun AppRoot(
         userProfileOpen = false
         avatarPickOpen = false
         powerOpen = false
+        if (renameOpen) {
+            hideIme()
+            storeEditField = ""
+            argsTargetKey = null
+        }
         renameOpen = false
+        cancelPendingLaunch()
+        wakeWaitJob?.cancel()
+        wakeWaitJob = null
+        padPressed.clear()
+        lastPadKey = null
+        quickSlideDir = 0
         pickOpen = false
         showAbout = false
         infoGame = null
@@ -2219,9 +2323,13 @@ private fun AppRoot(
                 toast(ctx, if (on) "已开启：打开游戏信息时自动获取简介" else "已关闭：不再自动联网获取简介")
             }
             "storage" -> {
-                storageReport = StorageUsage.measure(ctx, games, effectiveRoots())
                 storageSel = 0
                 storageOpen = true
+                storageReport = null
+                scope.launch {
+                    val report = withContext(Dispatchers.IO) { StorageUsage.measure(ctx, games, effectiveRoots()) }
+                    storageReport = report
+                }
             }
             "ui_scale" -> Store.update { it.copy(uiScale = nextScale(it.uiScale)) }
             "font_scale" -> Store.update { it.copy(fontScale = nextScale(it.fontScale)) }
@@ -2268,20 +2376,25 @@ private fun AppRoot(
                 userProfileOpen = true
             }
             "kill_now" -> {
-                val n = SessionGuard.installedHostPackages(ctx).size
                 SessionGuard.stopAllNow(ctx)
                 // P4-1：用户亲手清了后台，徽标必须立刻消失（SessionGuard.stop 里也会清一次）。
                 Store.clearRunning()
                 Liveness.observed.value = false
-                toast(ctx, if (n == 0) "没有检测到宿主" else "正在结束 $n 个宿主进程")
+                scope.launch {
+                    val n = withContext(Dispatchers.IO) { SessionGuard.installedHostPackages(ctx).size }
+                    toast(ctx, if (n == 0) "没有检测到宿主" else "正在结束 $n 个宿主进程")
+                }
             }
             "emus" -> {
-                hosts = Host.installed(ctx, fresh = true)
-                toast(
-                    ctx,
-                    if (hosts.isEmpty()) "没有检测到宿主 App"
-                    else hosts.joinToString("、") { "${it.label}（${it.pkg}）" }
-                )
+                scope.launch {
+                    val fresh = withContext(Dispatchers.IO) { Host.installed(ctx, fresh = true) }
+                    hosts = fresh
+                    toast(
+                        ctx,
+                        if (fresh.isEmpty()) "没有检测到宿主 App"
+                        else fresh.joinToString("、") { "${it.label}（${it.pkg}）" }
+                    )
+                }
             }
             "update_url" -> {
                 renameDraft = settings.updateUrl
@@ -2336,15 +2449,18 @@ private fun AppRoot(
             toast(ctx, "「${item.title}」不是缓存，不能在这里清理")
             return
         }
-        val freed = StorageUsage.clear(ctx, item.key, games)
-        toast(
-            ctx,
-            if (freed > 0) "已清理${item.title}，释放 ${StorageUsage.fmtBytes(freed)}"
-            else "${item.title} 没有可清理的文件"
-        )
-        storageReport = StorageUsage.measure(ctx, games, effectiveRoots())
-        // 宿主图标缓存清掉后立刻重扫重建，免得主页卡片空着。
-        if (item.key == "icons" && freed > 0) rescan()
+        scope.launch {
+            val freed = withContext(Dispatchers.IO) { StorageUsage.clear(ctx, item.key, games) }
+            toast(
+                ctx,
+                if (freed > 0) "已清理${item.title}，释放 ${StorageUsage.fmtBytes(freed)}"
+                else "${item.title} 没有可清理的文件"
+            )
+            val report = withContext(Dispatchers.IO) { StorageUsage.measure(ctx, games, effectiveRoots()) }
+            storageReport = report
+            // 宿主图标缓存清掉后立刻重扫重建，免得主页卡片空着。
+            if (item.key == "icons" && freed > 0) rescan()
+        }
     }
 
     /** 激活电源菜单当前高亮行。 */
@@ -2391,7 +2507,13 @@ private fun AppRoot(
     /** 启动一个 AppInfo：普通应用直接打开；Moonlight 串流游戏走封面遮罩 + 启动等待。 */
     fun launchApp(a: AppInfo) {
         if (!a.isMoonlight) {
-            if (!AppList.launch(ctx, a.pkg)) toast(ctx, "打不开这个软件")
+            if (!AppList.launch(ctx, a.pkg)) {
+                toast(ctx, "打不开这个软件")
+            } else {
+                // 普通应用 / DroidDeck Steam 游戏也记最近游玩与时长，统计口径与主页一致。
+                Store.markPlayedKey(a.key)
+                Store.noteLaunch(a.key)
+            }
             return
         }
         sfx.play(Slot.LAUNCH)
@@ -2408,7 +2530,7 @@ private fun AppRoot(
             uiScale = settings.uiScale,
             fontScale = settings.fontScale,
         )
-        if (LaunchCover.show(ctx, spec, onCancel = { LaunchCover.dismiss() })) {
+        if (LaunchCover.show(ctx, spec, onCancel = { cancelPendingLaunch() })) {
             launchJob?.cancel()
             launchJob = null
             launchOverlay = null
@@ -2455,7 +2577,7 @@ private fun AppRoot(
             uiScale = settings.uiScale,
             fontScale = settings.fontScale,
         )
-        if (LaunchCover.show(ctx, spec, onCancel = { LaunchCover.dismiss() })) {
+        if (LaunchCover.show(ctx, spec, onCancel = { cancelPendingLaunch() })) {
             launchJob?.cancel()
             launchJob = null
             launchOverlay = null
@@ -2507,7 +2629,8 @@ private fun AppRoot(
         sfx.play(Slot.CONFIRM)
         val url = settings.remoteWakeUrl
         val token = settings.remoteWakeToken
-        scope.launch {
+        wakeWaitJob?.cancel()
+        wakeWaitJob = scope.launch {
             val err = withContext(Dispatchers.IO) { MoonlightList.wakeHost(ctx, host.uuid, url, token) }
             if (err != null) {
                 toast(ctx, err)
@@ -2791,9 +2914,15 @@ private fun AppRoot(
                     ?: SessionGuard.suOut("du -sk /data/data/$pkg 2>/dev/null")
                     ?: SessionGuard.suOut("du -sk /data/data/$pkg")
             }
+            if (infoApp?.pkg != pkg) return@launch
             appSize = when {
                 out == null -> "无权限读取（需 Root 增强）"
-                else -> out
+                else -> {
+                    val kb = out.lineSequence()
+                        .mapNotNull { it.trim().split(Regex("\\s+")).firstOrNull()?.toLongOrNull() }
+                        .firstOrNull()
+                    if (kb != null) StorageUsage.fmtBytes(kb * 1024L) else "无法读取"
+                }
             }
         }
     }
@@ -2805,11 +2934,19 @@ private fun AppRoot(
         saveSizeText = null
         val tid = g.titleId
         val host = settings.hostOf(g)
-        saveHasBackup = SaveBackup.latestBackup(tid) != null
-        if (tid == null) { saveSizeText = "—"; return }
+        if (tid == null) {
+            saveHasBackup = false
+            saveSizeText = "—"
+            return
+        }
         scope.launch {
-            val bytes = withContext(Dispatchers.IO) { SaveBackup.size(host, tid) }
-            if (infoGame?.key == g.key) saveSizeText = SaveBackup.sizeText(bytes)
+            val (bytes, hasBackup) = withContext(Dispatchers.IO) {
+                SaveBackup.size(host, tid) to (SaveBackup.latestBackup(tid) != null)
+            }
+            if (infoGame?.key == g.key) {
+                saveSizeText = SaveBackup.sizeText(bytes)
+                saveHasBackup = hasBackup
+            }
         }
     }
 
@@ -2834,7 +2971,10 @@ private fun AppRoot(
             "order_up" -> if (i > 0) { cur.removeAt(i); cur.add(i - 1, g.key) }
             "order_down" -> if (i < cur.lastIndex) { cur.removeAt(i); cur.add(i + 1, g.key) }
         }
-        Store.update { it.copy(homeOrder = cur) }
+        // 保留当前被隐藏游戏的手动顺序（追加在可见项之后，不丢 key）
+        val oldOrder = Store.state.value.homeOrder
+        val hiddenOrder = oldOrder.filter { it !in cur }
+        Store.update { it.copy(homeOrder = cur + hiddenOrder) }
         sfx.play(Slot.MOVE)
         toast(ctx, "已调整「${g.name}」的主页顺序")
     }
@@ -2858,9 +2998,14 @@ private fun AppRoot(
             "open" -> {
                 launchApp(a)
             }
+            "update" -> {
+                toast(ctx, "请在 DroidDeck / Steam 客户端里更新游戏")
+            }
             "pin" -> toggleHome(LibItem.App(a))
             "cover" -> {
                 pendingCover = a.key
+                infoApp = null
+                infoGame = null
                 openPick("cover")
             }
             "cover_clear" -> {
@@ -2919,9 +3064,9 @@ private fun AppRoot(
             }
             // The package is gone: rescan the drawer, drop it from the home row, close the sheet.
             Store.update { s -> s.copy(homePins = s.homePins - a.key) }
-            withContext(Dispatchers.IO) { apps = AppList.installed(ctx) }
+            val fresh = withContext(Dispatchers.IO) { AppList.installed(ctx) }
+            apps = fresh
             infoApp = null
-            if (page == Page.HOME) page = Page.LIBRARY
             toast(ctx, "已卸载「${a.label}」")
         }
     }
@@ -2931,11 +3076,11 @@ private fun AppRoot(
         sfx.play(Slot.CONFIRM)
         val g = infoGame
         val next = renameDraft.trim()
+        if (g == null || next.isEmpty()) return
         renameOpen = false
         storeEditField = ""
         argsTargetKey = null
         hideIme()
-        if (g == null || next.isEmpty()) return
         Store.update {
             it.copy(
                 gameNames = it.gameNames + (g.key to next),
@@ -2945,7 +3090,7 @@ private fun AppRoot(
         val renamed = g.copy(name = next)
         games = games.map { if (it.key == g.key) renamed else it }
         infoGame = renamed
-        scrapeIntro(renamed)
+        scrapeIntro(renamed, force = true)
         toast(ctx, "已改名为「$next」")
     }
 
@@ -2954,11 +3099,11 @@ private fun AppRoot(
         sfx.play(Slot.CONFIRM)
         val a = infoApp
         val next = renameDraft.trim()
+        if (a == null || next.isEmpty()) return
         renameOpen = false
         storeEditField = ""
         argsTargetKey = null
         hideIme()
-        if (a == null || next.isEmpty()) return
         Store.update { it.copy(gameNames = it.gameNames + (a.key to next)) }
         apps = apps.map { if (it.key == a.key) it.copy(label = next) else it }
         infoApp = a.copy(label = next)
@@ -2985,15 +3130,15 @@ private fun AppRoot(
     /** 保存自更新清单地址（storeEditField == "update_url"）：留空 = 未配置，不检查更新。 */
     fun saveUpdateUrl() {
         sfx.play(Slot.CONFIRM)
-        renameOpen = false
-        storeEditField = ""
-        argsTargetKey = null
-        hideIme()
         val text = renameDraft.trim()
         if (text.isNotEmpty() && !text.startsWith("https://")) {
             toast(ctx, "更新源地址必须以 https:// 开头")
             return
         }
+        renameOpen = false
+        storeEditField = ""
+        argsTargetKey = null
+        hideIme()
         Store.update { it.copy(updateUrl = text) }
         toast(ctx, if (text.isEmpty()) "已清空更新源地址" else "更新源地址已保存")
     }
@@ -3001,15 +3146,15 @@ private fun AppRoot(
     /** 保存封面源基址（storeEditField == "cover_base"）：留空 = 不联网下载标题封面。 */
     fun saveCoverBase() {
         sfx.play(Slot.CONFIRM)
-        renameOpen = false
-        storeEditField = ""
-        argsTargetKey = null
-        hideIme()
         val text = renameDraft.trim()
         if (text.isNotEmpty() && !text.startsWith("https://")) {
             toast(ctx, "封面源地址必须以 https:// 开头")
             return
         }
+        renameOpen = false
+        storeEditField = ""
+        argsTargetKey = null
+        hideIme()
         Store.update { it.copy(coverBase = text) }
         toast(ctx, if (text.isEmpty()) "已清空封面源，仅用本地图标" else "封面源已保存，重新扫描后生效")
     }
@@ -3017,15 +3162,15 @@ private fun AppRoot(
     /** 保存远程唤醒地址（storeEditField == "ml_wake_url"）：留空则只走本机 WoL。 */
     fun saveMlWakeUrl() {
         sfx.play(Slot.CONFIRM)
-        renameOpen = false
-        storeEditField = ""
-        argsTargetKey = null
-        hideIme()
         val text = renameDraft.trim()
         if (text.isNotEmpty() && !text.startsWith("https://")) {
             toast(ctx, "远程唤醒地址必须以 https:// 开头")
             return
         }
+        renameOpen = false
+        storeEditField = ""
+        argsTargetKey = null
+        hideIme()
         Store.update { it.copy(remoteWakeUrl = text) }
         toast(ctx, if (text.isEmpty()) "已清空远程唤醒地址" else "远程唤醒地址已保存")
     }
@@ -3139,6 +3284,8 @@ private fun AppRoot(
             "intro" -> scrapeIntro(g, force = true)
             "cover" -> {
                 pendingCover = g.key
+                infoGame = null
+                infoApp = null
                 openPick("cover")
             }
             "detail" -> {
@@ -3180,12 +3327,15 @@ private fun AppRoot(
             }
             "restore" -> {
                 val host = settings.hostOf(g)
-                if (SaveBackup.latestBackup(g.titleId) == null) {
-                    toast(ctx, "DroidHandSaves 里还没有这个游戏的备份")
-                } else if (Store.runningOrNull()?.key == g.key) {
-                    toast(ctx, "游戏正在运行，请先退出游戏再还原存档")
-                } else {
-                    saveRestoreAsk = g to host
+                scope.launch {
+                    val hasBackup = withContext(Dispatchers.IO) { SaveBackup.latestBackup(g.titleId) != null }
+                    if (!hasBackup) {
+                        toast(ctx, "DroidHandSaves 里还没有这个游戏的备份")
+                    } else if (Store.runningOrNull()?.key == g.key) {
+                        toast(ctx, "游戏正在运行，请先退出游戏再还原存档")
+                    } else {
+                        saveRestoreAsk = g to host
+                    }
                 }
             }
             "vcard", "support", "important", "update_check", "points" ->
@@ -3195,14 +3345,14 @@ private fun AppRoot(
     }
 
     /**
-     * The ⓧ sheet's 关闭 button：本版本只服务已 root 的设备，直接 `am force-stop` 所有宿主包
-     * （不碰别人的 App）。未授权时给统一提示，不做任何降级尝试。
+     * The ⓧ sheet's 关闭 button：Root 增强可用时直接 `am force-stop` 所有宿主包
+     * （不碰别人的 App）；未授权时走基础模式降级（平台 killBackgroundProcesses）。
      */
     fun confirmClose() {
         sfx.play(Slot.CONFIRM)
         closeOpen = false
         scope.launch {
-            val n = SessionGuard.installedHostPackages(ctx).size
+            val n = withContext(Dispatchers.IO) { SessionGuard.installedHostPackages(ctx).size }
             val parts = ArrayList<String>()
             if (n > 0) {
                 val ok = SessionGuard.endAllHosts(ctx)
@@ -3216,9 +3366,11 @@ private fun AppRoot(
                     parts.add("已退出 Steam 游戏")
                     // 立刻结束 Moonlight：/cancel 之后 Moonlight 会自动重连、再次向 Sunshine 发起 launch，
                     // 延迟结束会把刚退出的串流重新拉起来。
-                    val pkg = MoonlightList.installedPackage(ctx)
-                    if (pkg != null && !MoonlightList.hasActiveSession(ctx)) {
-                        SessionGuard.su("am force-stop $pkg")
+                    withContext(Dispatchers.IO) {
+                        val pkg = MoonlightList.installedPackage(ctx)
+                        if (pkg != null && !MoonlightList.hasActiveSession(ctx)) {
+                            SessionGuard.su("am force-stop $pkg")
+                        }
                     }
                 } else {
                     qr.message?.let { parts.add(it) }
@@ -3240,38 +3392,53 @@ private fun AppRoot(
             toast(ctx, "清除数据：${RootCapability.requirement()}")
             return
         }
+        val base = "/data/data/${a.pkg}"
+        val ext = "/sdcard/Android/data/${a.pkg}"
+        val bak = "/data/local/tmp/droidhand_save_" + a.pkg.replace('.', '_')
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                // 清除数据前先保护存档：备份名字含 save 的文件和外部数据目录，
-                // pm clear 后再放回去（宿主存档通常在 sdcard/Android/data/<pkg> 或 files/*save*）
-                val base = "/data/data/${a.pkg}"
-                val ext = "/sdcard/Android/data/${a.pkg}"
-                val bak = "/data/local/tmp/droidhand_save_" + a.pkg.replace('.', '_')
-                SessionGuard.su(
-                    "rm -rf $bak; mkdir -p $bak; " +
-                        "cp -r $ext $bak/ext 2>/dev/null; " +
-                        "find $base/files -maxdepth 1 -iname '*save*' -exec cp -r {} $bak/ \\; 2>/dev/null; echo ok"
-                )
-                val cleared = SessionGuard.su("pm clear ${a.pkg}")
-                if (cleared) {
-                    SessionGuard.su(
-                        "cp -r $bak/ext/. $ext/ 2>/dev/null; " +
-                            "find $bak -maxdepth 1 -iname '*save*' -exec cp -r {} $base/files/ \\; 2>/dev/null; " +
-                            "rm -rf $bak; true"
-                    )
+            val outcome = withContext(Dispatchers.IO) {
+                // 清除数据前先保护存档：备份 external 数据目录与 files/*save*。
+                // 每一步都用退出码/标记校验；备份失败就不执行 pm clear；
+                // 还原失败保留临时备份，不再谎报“存档已保护”。
+                val backupScript =
+                    "set -e; " +
+                        "rm -rf \"$bak\" || exit 10; mkdir -p \"$bak\" || exit 11; " +
+                        "if [ -d \"$ext\" ]; then cp -r \"$ext\" \"$bak/ext\" || exit 12; fi; " +
+                        "if [ -d \"$base/files\" ]; then " +
+                        "for f in \"$base\"/files/*; do [ -e \"\$f\" ] || continue; " +
+                        "case \"\${f##*/}\" in *[Ss][Aa][Vv][Ee]*) cp -r \"\$f\" \"$bak/\" || exit 13;; esac; " +
+                        "done; fi; echo __DROIDHAND_BACKUP_OK__"
+                val backupOut = SessionGuard.suOut(backupScript, 30_000L)
+                if (backupOut?.contains("__DROIDHAND_BACKUP_OK__") != true) {
+                    return@withContext "backup_fail"
                 }
-                cleared
+                if (!SessionGuard.su("pm clear ${a.pkg}")) {
+                    return@withContext "clear_fail"
+                }
+                val restoreScript =
+                    "set -e; " +
+                        "if [ -d \"$bak/ext\" ]; then mkdir -p \"$ext\" || exit 21; " +
+                        "cp -r \"$bak/ext/.\" \"$ext/\" || exit 22; fi; " +
+                        "mkdir -p \"$base/files\" || exit 23; " +
+                        "if [ -d \"$bak\" ]; then for f in \"$bak\"/*; do [ -e \"\$f\" ] || continue; " +
+                        "[ \"\$f\" = \"$bak/ext\" ] && continue; " +
+                        "case \"\${f##*/}\" in *[Ss][Aa][Vv][Ee]*) cp -r \"\$f\" \"$base/files/\" || exit 24;; esac; " +
+                        "done; fi; echo __DROIDHAND_RESTORE_OK__"
+                val restoreOut = SessionGuard.suOut(restoreScript, 30_000L)
+                if (restoreOut?.contains("__DROIDHAND_RESTORE_OK__") != true) {
+                    return@withContext "restore_fail"
+                }
+                SessionGuard.su("rm -rf \"$bak\"")
+                "ok"
             }
-            toast(ctx, if (ok) "已清除「${a.label}」的数据（存档已保护）" else "清除失败：${RootCapability.requirement()}")
-            if (ok) queryAppSize(a.pkg)
+            when (outcome) {
+                "ok" -> toast(ctx, "已清除「${a.label}」的数据（存档已保护）")
+                "restore_fail" -> toast(ctx, "已清除「${a.label}」的数据，但存档还原失败（备份保留在 $bak）")
+                "clear_fail" -> toast(ctx, "清除失败：pm clear 未成功")
+                else -> toast(ctx, "清除已取消：存档备份失败，未清除任何数据")
+            }
+            if (outcome == "ok" || outcome == "restore_fail") queryAppSize(a.pkg)
         }
-    }
-
-    /** 关掉自更新弹框并取消还在跑的检查/下载。 */
-    fun closeUpdate() {
-        updJob?.cancel()
-        updJob = null
-        updOpen = false
     }
 
     /** 自更新弹框按钮数：按键分发和绘制共用同一份，避免两边对不上。 */
@@ -3340,7 +3507,9 @@ private fun AppRoot(
                     updOpen = false
                     toast(ctx, "已交给系统安装器")
                 } else {
-                    updKind = "perm"
+                    updKind = "fail"
+                    updFailStage = "dl"
+                    updErr = "无法打开系统安装器，请检查系统安装器/未知来源权限后重试"
                     updSel = 0
                 }
             } catch (e: java.util.concurrent.CancellationException) {
@@ -3385,8 +3554,14 @@ private fun AppRoot(
                 page = Page.LIBRARY
                 libTab = LibTab.GAMES
                 libLetter = null
+                libSearch = ""
+                libSelect = false
+                libSel = emptySet()
                 libIndex = 0
-                apps = AppList.installed(ctx)
+                scope.launch {
+                    val fresh = withContext(Dispatchers.IO) { AppList.installed(ctx) }
+                    apps = fresh
+                }
             }
             1 -> beginUpdateCheck()
             2 -> openAlbum()
@@ -3835,9 +4010,18 @@ private fun AppRoot(
         // BackHandler 反而把弹层关掉（穿透）。手柄 B 不拦：输入法比 app 先拿到硬件键，
         // Gboard 把 BUTTON_B 当退格（实测会删一个字），我们再收输入法就双重动作丢字，
         // 所以 B 在拼音模式下就是退格，收键盘用 BACK。
+        // 锁屏是最高层：亮屏后可见的是锁屏，任何键都必须计入解锁（包括改名框打开时）。
+        if (lockOpen) {
+            if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                lockPress(ev.nativeKeyEvent.keyCode)
+            }
+            return true
+        }
         // 改名弹窗：文字输入整体交给系统输入法（内置手柄键盘已移除），
         // 我们只收回 BACK / ESC——收键盘并关掉弹层，其余键全部让给 IME。
-        if (renameOpen) {
+        // 但更顶层的弹层（向导/启动遮罩/启动失败/存档还原/诊断）出现时让它们先收键。
+        if (renameOpen && !setupOpen && !quickOpen && launchOverlay == null && launchFailInfo == null &&
+            saveRestoreAsk == null && diagText == null) {
             val isBack = code == android.view.KeyEvent.KEYCODE_BACK || ev.key == Key.Escape
             if (!isBack) return false
             if (ev.type == KeyEventType.KeyDown) {
@@ -3852,12 +4036,21 @@ private fun AppRoot(
         // 按键测试页需要"松开"事件才能熄灯：KeyUp 不会进 dispatchKey，在这里收掉。
         if (page == Page.PAD && ev.type == KeyEventType.KeyUp) {
             padPressed.remove(code)
+            keyConsumed.remove(code)
             return true
         }
         // 解锁消音期的"松开"：收到它就解除消音，下一次按下恢复正常。
         if (unlockSilence && ev.type == KeyEventType.KeyUp) {
             unlockSilence = false
+            keyConsumed.remove(code)
             return true
+        }
+        // 长按重复 KeyDown：方向键保留（列表滚动/滑条），确认/返回等动作键忽略，
+        // 避免弹层被第一次按下关闭后 repeat 落到下层页面重复启动/确认。
+        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount > 0) {
+            val nav = ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||
+                ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight
+            if (!nav) return appOwnedKey(ev.key, code) || keyConsumed.contains(code)
         }
         val owned = appOwnedKey(ev.key, code)
         val ret = when (ev.type) {
@@ -4021,7 +4214,8 @@ private fun AppRoot(
         }
         // 改名弹层：文字输入交给系统输入法（内置手柄键盘已移除），
         // 手柄按键在这里一律吞掉，避免方向键/AB 穿透到底层页面。
-        if (renameOpen) return true
+        if (renameOpen && !setupOpen && !quickOpen && launchOverlay == null && launchFailInfo == null &&
+            saveRestoreAsk == null && diagText == null) return true
         // 解锁后的静默期：这期间的按键全部吃掉，免得手指还没松开就把主页上的游戏又启动了。
         if (unlockSilence) {
             // 消音期内一律吃掉；超过 1.5s 还没等到松开，就自动解除，免得卡住。
@@ -4073,9 +4267,7 @@ private fun AppRoot(
             if (k == Key.ButtonB || k == Key.Escape ||
                 ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK
             ) {
-                launchJob?.cancel()
-                launchJob = null
-                launchOverlay = null
+                cancelPendingLaunch()
                 sfx.play(Slot.BACK)
             }
             return true
@@ -4104,7 +4296,13 @@ private fun AppRoot(
         val ltKey = keyCode == android.view.KeyEvent.KEYCODE_BUTTON_L2
         val rtKey = keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R2
 
-        // 首启 3 步向导在最顶层，自己接管全部按键（含 BACK），避免穿透到主页/弹层。
+        // 解锁屏接管一切按键：任何键（含 B）都参与"按同一按键 3 次"的计数，无熄屏返回。
+        if (lockOpen) {
+            if (ev.nativeKeyEvent.repeatCount == 0) lockPress(ev.nativeKeyEvent.keyCode)
+            return true
+        }
+
+        // 首启 3 步向导接管全部按键（含 BACK），避免穿透到主页/弹层（锁屏期间不弹）。
         if (setupOpen) {
             when (setupStep) {
                 0 -> when {
@@ -4154,15 +4352,9 @@ private fun AppRoot(
             return true
         }
 
-        // 解锁屏接管一切按键：任何键（含 B）都参与"按同一按键 3 次"的计数，无熄屏返回。
-        if (lockOpen) {
-            if (ev.nativeKeyEvent.repeatCount == 0) lockPress(ev.nativeKeyEvent.keyCode)
-            return true
-        }
-
         // 系统输入法开着时，BACK 只收输入法，绝不往弹层走。此前 BACK 不在 backKey 名单、
         // 也不归 app，全靠 BackHandler 兜底；IME 显示时 down/up 序列被 IME 和 app 瓜分，
-        // BackHandler 被触发两次——第一次切回手柄键盘，第二次就把弹层关了（穿透到下一层）。
+        // BackHandler 被触发两次——第一次收起输入法，第二次就把弹层关了（穿透到下一层）。
         if (keyCode == android.view.KeyEvent.KEYCODE_BACK && imeVisible.value) {
             hideIme()
             return true
@@ -4213,10 +4405,12 @@ private fun AppRoot(
             return true
         }
 
-        // 换游戏确认框：A=关闭并开始，B/BACK=取消。独占按键，防止穿透到背后页面。
+        // 换游戏确认框：左右切换「取消 / 关闭并开始」，默认聚焦取消；A 执行，B/BACK 取消。
         if (switchAsk != null) {
             when {
-                okKey -> confirmSwitch()
+                left -> switchAskSel = 0
+                right -> switchAskSel = 1
+                okKey -> if (switchAskSel == 1) confirmSwitch() else switchAsk = null
                 backKey -> {
                     switchAsk = null
                 }
@@ -4436,10 +4630,12 @@ private fun AppRoot(
             return true
         }
 
-        // 批量卸载确认：A 确认 / B 取消。
+        // 批量卸载确认：左右切换「取消 / 卸载」，默认聚焦取消；A 执行，B 取消。
         if (batchUninstallAsk) {
             when {
-                okKey -> confirmBatchUninstall()
+                left -> batchUninstallSel = 0
+                right -> batchUninstallSel = 1
+                okKey -> if (batchUninstallSel == 1) confirmBatchUninstall() else batchUninstallAsk = false
                 backKey || xKey -> batchUninstallAsk = false
                 else -> Unit
             }
@@ -4645,7 +4841,7 @@ private fun AppRoot(
                             when (it) {
                                 is HomeTile.Game -> openSoftwareInfo(it.e)
                                 is HomeTile.App -> openAppInfo(it.a)
-                                is HomeTile.Stream -> openMoonlightHosts(fromHosts = true, selectUuid = it.host.uuid)
+                                is HomeTile.Stream -> openMoonlightHosts(fromHosts = true, selectUuid = it.host.uuid, backTo = Page.HOME)
                             }
                         }
                         yKey -> openUserPick()
@@ -4724,10 +4920,10 @@ private fun AppRoot(
                         libIndex = (libIndex + 1).coerceAtMost(last)
                     }
                     up -> {
-                        libIndex = (libIndex - LIB_COLS).coerceAtLeast(0)
+                        libIndex = libVerticalNeighbor(list, libTab, libIndex, -1)
                     }
                     down -> {
-                        libIndex = (libIndex + LIB_COLS).coerceAtMost(last)
+                        libIndex = libVerticalNeighbor(list, libTab, libIndex, 1)
                     }
                     // 多选模式：A 勾选、+ 加入主页、X 隐藏、Y 删除（移出资料库）、B 完成。
                     libSelect -> when {
@@ -4743,11 +4939,15 @@ private fun AppRoot(
                     }
                     rbKey -> {
                         libTab = LibTab.APPS
+                        libLetter = null
+                        libSearch = ""
                         libIndex = 0
                         if (libSelect) { libSelect = false; libSel = emptySet() }
                     }
                     lbKey -> {
                         libTab = LibTab.GAMES
+                        libLetter = null
+                        libSearch = ""
                         libIndex = 0
                         if (libSelect) { libSelect = false; libSel = emptySet() }
                     }
@@ -4807,7 +5007,7 @@ private fun AppRoot(
                     padPressed.clear()
                     lastPadKey = null
                     page = Page.HOME
-                } else {
+                } else if (ev.nativeKeyEvent.repeatCount == 0) {
                     buzz(ctx)
                 }
                 true
@@ -4914,16 +5114,16 @@ private fun AppRoot(
                 } else {
                     when {
                         left -> {
-                            albumIndex = (albumIndex - 1).coerceAtLeast(0)
+                            if (total > 0) albumIndex = (albumIndex - 1).coerceAtLeast(0)
                         }
                         right -> {
-                            albumIndex = (albumIndex + 1).coerceAtMost(total - 1)
+                            if (total > 0) albumIndex = (albumIndex + 1).coerceAtMost(total - 1)
                         }
                         up -> {
-                            albumIndex = (albumIndex - ALBUM_COLS).coerceAtLeast(0)
+                            if (total > 0) albumIndex = (albumIndex - ALBUM_COLS).coerceAtLeast(0)
                         }
                         down -> {
-                            albumIndex = (albumIndex + ALBUM_COLS).coerceAtMost(total - 1)
+                            if (total > 0) albumIndex = (albumIndex + ALBUM_COLS).coerceAtMost(total - 1)
                         }
                         okKey -> {
                             if (total > 0) {
@@ -4986,7 +5186,7 @@ private fun AppRoot(
                                 moonActionIndex = 0
                             }
                         }
-                        backKey -> page = if (moonBackToHosts) Page.HOSTS else Page.SETTINGS
+                        backKey -> page = moonBackPage
                         else -> return false
                     }
                 } else {
@@ -5080,7 +5280,8 @@ private fun AppRoot(
         !idleSaverOpen &&
         !renameOpen && !closeOpen && !clearDataOpen && !uninstallOpen && !batchUninstallAsk && !updOpen && !storageOpen &&
         !userPickOpen && userDelAsk < 0 && !userProfileOpen && !avatarPickOpen && !manualOpen && !statsOpen && !pickOpen &&
-        !albumSelOpen && !albumMenu && !powerOpen && !quickOpen && !showAbout &&
+        !albumSelOpen && !albumMenu && albumViewing < 0 && !albumPickAvatar && !powerOpen && !quickOpen && !showAbout &&
+        launchOverlay == null &&
         switchAsk == null && diagText == null &&
         launchFailInfo == null && saveRestoreAsk == null &&
         infoGame == null && infoApp == null && menuGame == null && menuApp == null &&
@@ -5142,11 +5343,27 @@ private fun AppRoot(
     }
 
     BackHandler(enabled = true) {
-        if (page == Page.PAD) {
-            // 手柄按键测试页只认 SELECT+START：系统 BACK（或漏过去的 B）一律吞掉，
-            // 否则会顺着 BackHandler 把页面关掉，看起来像"按键穿透"。
+        if (lockOpen) {
+            if (!lockFade) lockPress(android.view.KeyEvent.KEYCODE_BACK)
+        } else if (quickOpen) {
+            if (quickHudSub) quickHudSub = false
+            else if (quickPerfSub) quickPerfSub = false
+            else if (quickWifiSub) quickWifiSub = false
+            else if (quickBleSub) quickBleSub = false
+            else quickOpen = false
         } else if (setupOpen) {
             finishSetup(false)
+        } else if (idleSaverOpen) {
+            idleSaverOpen = false
+            UiIdle.poke()
+        } else if (launchFailInfo != null) {
+            launchFailInfo = null
+        } else if (saveRestoreAsk != null) {
+            saveRestoreAsk = null
+        } else if (diagText != null) {
+            diagText = null
+        } else if (launchOverlay != null) {
+            cancelPendingLaunch()
         } else if (storageOpen) {
             storageOpen = false
         } else if (renameOpen) {
@@ -5170,18 +5387,6 @@ private fun AppRoot(
             manualOpen = false
         } else if (statsOpen) {
             statsOpen = false
-        } else if (quickOpen) {
-            if (quickHudSub) quickHudSub = false
-            else if (quickPerfSub) quickPerfSub = false
-            else if (quickWifiSub) quickWifiSub = false
-            else if (quickBleSub) quickBleSub = false
-            else quickOpen = false
-        } else if (launchFailInfo != null) {
-            launchFailInfo = null
-        } else if (saveRestoreAsk != null) {
-            saveRestoreAsk = null
-        } else if (diagText != null) {
-            diagText = null
         } else if (closeOpen) {
             closeOpen = false
         } else if (updOpen) {
@@ -5193,14 +5398,33 @@ private fun AppRoot(
         } else if (uninstallOpen) {
             uninstallOpen = false
         } else if (clearDataOpen) {
-            // the confirm dialog sits above the app sheet: system back closes the dialog first
             clearDataOpen = false
         } else if (infoApp != null) {
             infoApp = null
+        } else if (switchAsk != null) {
+            switchAsk = null
+        } else if (powerOpen) {
+            if (powerLevel == 1) {
+                powerLevel = 0
+                powerIndex = 1
+            } else {
+                powerOpen = false
+            }
+        } else if (menuGame != null || menuApp != null) {
+            menuGame = null
+            menuApp = null
         } else if (page == Page.DETAIL) {
+            val back = detailBackToInfo
             detailGame = null
             detailBackToInfo = null
-            page = Page.HOME
+            if (back != null) {
+                infoGame = back
+                page = Page.HOME
+            } else {
+                page = Page.LIBRARY
+            }
+        } else if (page == Page.ALBUM && albumMenu) {
+            albumMenu = false
         } else if (page == Page.ALBUM && albumSelOpen) {
             albumSelOpen = false
         } else if (page == Page.ALBUM && albumViewing >= 0) {
@@ -5208,14 +5432,15 @@ private fun AppRoot(
         } else if (page == Page.ALBUM && albumPickAvatar) {
             albumPickAvatar = false
             page = Page.HOME
-        } else if (menuGame != null || menuApp != null) {
-            menuGame = null
-            menuApp = null
+        } else if (page == Page.LIBRARY && libSelect) {
+            exitLibSelect()
+        } else if (page == Page.SETTINGS && setLevel == 1) {
+            setLevel = 0
         } else if (page == Page.PIN) {
             pinItem = null
             page = Page.LIBRARY
         } else if (page == Page.MOONLIGHT) {
-            page = if (moonBackToHosts) Page.HOSTS else Page.SETTINGS
+            page = moonBackPage
         } else if (page == Page.HOSTS) {
             page = Page.HOME
         } else if (page != Page.HOME) {
@@ -5281,7 +5506,7 @@ private fun AppRoot(
                     when (val tile = homeTiles.getOrNull(tileIndex)) {
                         is HomeTile.Game -> openSoftwareInfo(tile.e)
                         is HomeTile.App -> openAppInfo(tile.a)
-                        is HomeTile.Stream -> openMoonlightHosts(fromHosts = true, selectUuid = tile.host.uuid)
+                        is HomeTile.Stream -> openMoonlightHosts(fromHosts = true, selectUuid = tile.host.uuid, backTo = Page.HOME)
                         null -> {}
                     }
                 },
@@ -5377,6 +5602,7 @@ private fun AppRoot(
                 GameDetailScreen(
                     entry = g,
                     cover = settings.covers[g.key] ?: g.iconPath,
+                    hostLabel = settings.hostOf(g).label,
                     parts = detailParts,
                     scanning = detailScanning,
                     selected = detailIndex,
@@ -5445,7 +5671,6 @@ private fun AppRoot(
                 moonHosts = mlHosts,
                 localHosts = hosts,
                 moonInstalled = MoonlightList.isInstalled(ctx),
-                hiddenCount = 0,
                 selected = hostHubIndex.coerceIn(0, hosts.size.coerceAtLeast(0)),
                 onSelect = { hostHubIndex = it.coerceIn(0, hosts.size.coerceAtLeast(0)); sfx.play(Slot.MOVE) },
                 onOpenMoonlight = { openMoonlightHosts(fromHosts = true) },
@@ -5482,7 +5707,7 @@ private fun AppRoot(
                     },
                     onBack = {
                         sfx.play(Slot.BACK)
-                        page = if (moonBackToHosts) Page.HOSTS else Page.SETTINGS
+                        page = moonBackPage
                     },
                 )
             }
@@ -5761,7 +5986,7 @@ private fun AppRoot(
             } catch (e: Exception) {
                 null
             }
-            val curName = pkg?.versionName ?: "1.0.220"
+            val curName = pkg?.versionName ?: "未知版本"
             val curCode = Updater.currentVersionCode(ctx)
             when (updKind) {
                 "check" -> UpdateDialog(
@@ -5977,12 +6202,13 @@ private fun AppRoot(
                 message = "确定卸载选中的 $n 个应用？卸载后应用及其数据会被移除。",
                 confirmLabel = "卸载",
                 danger = true,
+                selected = batchUninstallSel,
                 onConfirm = { confirmBatchUninstall() },
                 onCancel = { batchUninstallAsk = false },
             )
         }
 
-        LaunchOverlayHost(state = launchOverlay, onCancel = { launchOverlay = null })
+        LaunchOverlayHost(state = launchOverlay, onCancel = { cancelPendingLaunch() })
     }
 
     // 首启 3 步向导：状态与按键都在 App.kt，组件只负责画；锁屏期间不弹。
@@ -6027,6 +6253,7 @@ private fun AppRoot(
             title = "正在运行其他游戏",
             message = "正在游玩「$fromName」，启动「${target.name}」会关闭它，未保存的进度将丢失。是否继续？",
             confirmLabel = "关闭并开始",
+            selected = switchAskSel,
             onConfirm = { confirmSwitch() },
             onCancel = { switchAsk = null },
         )
@@ -6134,6 +6361,7 @@ private fun GameMenu(
 ) {
     val c = LocalDroidHand.current
     val manual = settings.hostOverride[g.key]
+    val manualHost = Host.ofOrNull(manual)
     val autoHost = Host.guess(g.titleId) ?: Host.BANANA
     val gameStats = settings.statsFor(g)
     val played = gameStats.first
@@ -6147,7 +6375,7 @@ private fun GameMenu(
     val entries = listOf(
         "游戏详情（本体 / 更新 / 追加内容）" to null,
         "设置封面" to null,
-        "指定宿主" to if (manual == null) "自动（${autoHost.short}）" else "${Host.of(manual).short}（手动）",
+        "指定宿主" to if (manualHost == null) "自动（${autoHost.short}）" else "${manualHost.short}（手动）",
         "启动参数" to argsHint,
         "在宿主里打开（添加/准备）" to null,
         kindText to null,
@@ -6229,6 +6457,34 @@ private fun AppOptionsMenu(
     }
 }
 
+/** 资料库网格上下移动：GAMES 页有「本地游戏 / Moonlight 串流」全行分区标题，按视觉行计算邻项。 */
+private fun libVerticalNeighbor(list: List<LibItem>, tab: LibTab, cur: Int, delta: Int): Int {
+    if (list.isEmpty()) return 0
+    if (tab != LibTab.GAMES) return (cur + delta * LIB_COLS).coerceIn(0, list.lastIndex)
+    val firstMoon = list.indexOfFirst { it is LibItem.App && it.a.isMoonlight }
+    val localCount = if (firstMoon < 0) list.size else firstMoon
+    val rows = ArrayList<IntRange>()
+    var i = 0
+    while (i < localCount) {
+        rows.add(i until minOf(i + LIB_COLS, localCount))
+        i += LIB_COLS
+    }
+    if (localCount < list.size) {
+        i = localCount
+        while (i < list.size) {
+            rows.add(i until minOf(i + LIB_COLS, list.size))
+            i += LIB_COLS
+        }
+    }
+    val curRow = rows.indexOfFirst { cur in it }
+    if (curRow < 0) return cur.coerceIn(0, list.lastIndex)
+    val col = cur - rows[curRow].first
+    val targetRow = (curRow + delta).coerceIn(0, rows.lastIndex)
+    if (targetRow == curRow) return cur
+    val r = rows[targetRow]
+    return (r.first + col).coerceAtMost(r.last)
+}
+
 /** "2 小时 13 分" / "18 分" / "不到 1 分". */
 internal fun playTime(ms: Long): String {
     val minutes = ms / 60000
@@ -6242,13 +6498,14 @@ internal fun playTime(ms: Long): String {
 
 /** "今天 20:13" / "昨天" / "11-28". */
 internal fun lastSeen(at: Long): String {
-    val day = 24 * 3600 * 1000L
-    val now = System.currentTimeMillis()
+    val zone = java.time.ZoneId.systemDefault()
+    val nowDate = java.time.Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone).toLocalDate()
+    val atDate = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val days = java.time.temporal.ChronoUnit.DAYS.between(atDate, nowDate)
     val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
     return when {
-        now - at < day && SimpleDateFormat("yyyyDDD", Locale.getDefault()).format(Date(at)) ==
-                SimpleDateFormat("yyyyDDD", Locale.getDefault()).format(Date(now)) -> "今天 " + clock.format(Date(at))
-        now - at < 2 * day -> "昨天"
+        days == 0L -> "今天 " + clock.format(Date(at))
+        days == 1L -> "昨天"
         else -> SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(at))
     }
 }

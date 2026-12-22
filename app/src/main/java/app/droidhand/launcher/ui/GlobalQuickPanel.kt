@@ -37,8 +37,10 @@ import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.WifiDetail
 import app.droidhand.launcher.data.BleDetail
 import app.droidhand.launcher.data.Store
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +51,12 @@ private fun clockText(): String {
     val c = Calendar.getInstance()
     return String.format(Locale.US, "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
 }
+
+/**
+ * 面板销毁后仍需跑完的持久化任务作用域（亮度 180ms 防抖不能绑在 rememberCoroutineScope 上，
+ * 否则关闭面板会取消任务、丢失亮度）。SupervisorJob + Main.immediate，不随组合取消。
+ */
+private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 /**
  * 全局快速设置面板内容：复用启动器内的 [QuickSettings]（同样的 8 行 / 二级页 / 按键规则），
@@ -76,6 +84,9 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
     }
 
     var index by remember { mutableStateOf(0) }
+    // streaming 切换会改变一级行数（8 ↔ 9），把索引收敛在有效范围内，避免指向不存在的「退出串流」。
+    LaunchedEffect(streaming) { index = 0 }
+    val safeIndex = index.coerceIn(0, quickCount - 1)
     var bright by remember { mutableStateOf(70) }
     var volume by remember { mutableStateOf(50) }
     var flight by remember { mutableStateOf(false) }
@@ -198,6 +209,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
 
     fun setHudAlpha(v: Int) {
         val nv = HudConfig.clampAlpha(v)
+        if (nv == settings.perfHudAlpha) return
         Store.update { it.copy(perfHudAlpha = nv) }
     }
 
@@ -260,18 +272,23 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
     }
 
     fun startSystemQuick(item: Int): Boolean {
-        val direct: Intent = when (item) {
+        val direct: Intent? = when (item) {
             QuickItems.WIFI -> Intent(SysSettings.Panel.ACTION_INTERNET_CONNECTIVITY)
             QuickItems.BLUETOOTH -> Intent(SysSettings.ACTION_BLUETOOTH_SETTINGS)
             QuickItems.FLIGHT -> Intent(SysSettings.ACTION_AIRPLANE_MODE_SETTINGS)
             else -> null
-        } ?: return false
-        val target = direct.takeIf {
+        }
+        // WIFI 面板不存在时退回系统 Wi-Fi 设置页（与 App.kt openSystemQuick 同口径）。
+        val fallback: Intent? = when (item) {
+            QuickItems.WIFI -> Intent(SysSettings.ACTION_WIFI_SETTINGS)
+            else -> null
+        }
+        val target = listOfNotNull(direct, fallback).firstOrNull {
             runCatching { it.resolveActivity(ctx.packageManager) != null }.getOrDefault(false)
         } ?: return false
         return runCatching {
-            activity.closePanel()
             ctx.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            activity.closePanel()
             true
         }.getOrDefault(false)
     }
@@ -308,13 +325,14 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             if (item == QuickItems.WIFI) refreshWifiDetail()
             if (item == QuickItems.BLUETOOTH) refreshBleDetail()
             if (ok) return@launch
-            val hint = if (QuickSys.hasRootCached() == false) {
-                "系统限制：应用不能直接切换，已打开系统设置，请在这里切换"
-            } else {
-                "没能直接切换，已打开系统设置，请在那里操作"
+            val opened = startSystemQuick(item)
+            val hint = when {
+                !opened -> "打不开系统设置"
+                QuickSys.hasRootCached() == false ->
+                    "系统限制：应用不能直接切换，已打开系统设置，请在这里切换"
+                else -> "没能直接切换，已打开系统设置，请在那里操作"
             }
             toast("${QuickItems.labels[item]}：$hint")
-            startSystemQuick(item)
         }
     }
 
@@ -325,7 +343,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
                 val v = bright
                 QuickSys.applyWindowBrightness(activity, v)
                 brightSaveJob?.cancel()
-                brightSaveJob = scope.launch {
+                brightSaveJob = persistScope.launch {
                     delay(180)
                     val ok = QuickSys.persistBrightness(activity, v)
                     if (ok) QuickSys.clearWindowBrightness(activity)
@@ -348,10 +366,10 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
     }
 
     // 亮度 / 音量：按住左右键无级调节（50%/秒 → 0.55 秒后 115%/秒），松手即停。
-    LaunchedEffect(slideDir, index, hudSub, perfSub, wifiSub, bleSub) {
+    LaunchedEffect(slideDir, safeIndex, hudSub, perfSub, wifiSub, bleSub) {
         val dir = slideDir
         if (dir == 0 || hudSub || perfSub || wifiSub || bleSub) return@LaunchedEffect
-        val item = index
+        val item = safeIndex
         if (item != QuickItems.BRIGHT && item != QuickItems.VOLUME) return@LaunchedEffect
         var acc = 0f
         var heldMs = 0
@@ -395,12 +413,13 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
     }
 
     fun activateQuick(i: Int) {
+        val target = i.coerceIn(0, quickCount - 1)
         sfx.play(Slot.CONFIRM)
         slideDir = 0
-        index = i.coerceIn(0, quickCount - 1)
-        when (i) {
+        index = target
+        when (target) {
             QuickItems.BRIGHT, QuickItems.VOLUME -> Unit
-            QuickItems.FLIGHT -> toggleQuick(i, !flight)
+            QuickItems.FLIGHT -> toggleQuick(target, !flight)
             QuickItems.BLUETOOTH -> {
                 perfSub = false
                 hudSub = false
@@ -433,7 +452,6 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
     }
 
     // 按键规则与启动器内快速设置一致：上下选行、左右调滑条/档位、A 确认、B 返回/关闭。
-    val consumed = remember { mutableSetOf<Int>() }
     val keyHolder = remember { object { var h: ((KeyEvent) -> Boolean)? = null } }
     keyHolder.h = handler@{ ev ->
         val code = ev.keyCode
@@ -443,20 +461,18 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         val up = code == KeyEvent.KEYCODE_DPAD_UP
         val down = code == KeyEvent.KEYCODE_DPAD_DOWN
         // 一级页亮度/音量行：按住左右键无级调节（按下先走 2%，按住由 ticker 连续加速）。
-        if (!hudSub && !perfSub && !wifiSub && !bleSub && (index == QuickItems.BRIGHT || index == QuickItems.VOLUME) && (left || right)) {
+        if (!hudSub && !perfSub && !wifiSub && !bleSub && (safeIndex == QuickItems.BRIGHT || safeIndex == QuickItems.VOLUME) && (left || right)) {
             val dir = if (right) 1 else -1
             when (ev.action) {
                 KeyEvent.ACTION_UP -> {
-                    consumed.remove(code)
                     if (slideDir == dir) slideDir = 0
                     return@handler true
                 }
                 KeyEvent.ACTION_DOWN -> {
-                    consumed.add(code)
                     if (slideDir != dir) {
                         slideDir = dir
                         sfx.play(Slot.MOVE)
-                        nudgeQuickSlider(index, dir)
+                        nudgeQuickSlider(safeIndex, dir)
                     }
                     return@handler true
                 }
@@ -466,14 +482,13 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         if (ev.action == KeyEvent.ACTION_UP) {
             // 面板打开时按键可能已经按着（长按 BACK 呼出）：配对 DOWN 没经过面板也不能放给系统，
             // 否则 BACK 的 UP 可能触发一次多余返回；自己的按键全部吞掉。
-            consumed.remove(code)
             return@handler owned
         }
         if (ev.action != KeyEvent.ACTION_DOWN) return@handler false
         if (!owned) return@handler false
-        // 按住产生的重复 DOWN 只吞掉，不当成新的按键（连按会重复关闭/切换）。
+        // 按住产生的重复 DOWN 只吞掉，不当成新的按键（连按会重复关闭/切换）；
+        // 首帧按键仍按着时的重复 DOWN 由 QuickPanelActivity.dispatchKeyEvent 拦截。
         if (ev.repeatCount > 0) return@handler true
-        consumed.add(code)
         val ok = code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER ||
             code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
             code == KeyEvent.KEYCODE_SPACE
@@ -490,7 +505,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
                     sfx.play(Slot.CONFIRM)
                     when (wifiIndex) {
                         QuickWifi.SWITCH_ROW -> toggleQuick(QuickItems.WIFI, !wifi)
-                        QuickWifi.OPEN_ROW -> startSystemQuick(QuickItems.WIFI)
+                        QuickWifi.OPEN_ROW -> if (!startSystemQuick(QuickItems.WIFI)) toast("打不开系统设置")
                         else -> Unit
                     }
                 }
@@ -597,15 +612,15 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             up -> {
                 sfx.play(Slot.MOVE)
                 slideDir = 0
-                index = (index - 1 + quickCount) % quickCount
+                index = (safeIndex - 1 + quickCount) % quickCount
             }
             down -> {
                 sfx.play(Slot.MOVE)
                 slideDir = 0
-                index = (index + 1) % quickCount
+                index = (safeIndex + 1) % quickCount
             }
             left || right -> Unit   // 亮度/音量行在上面已按「按住无级调节」处理
-            ok -> activateQuick(index)
+            ok -> activateQuick(safeIndex)
             back -> {
                 sfx.play(Slot.BACK)
                 slideDir = 0
@@ -619,14 +634,25 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         QuickPanelActivity.keyHandler = installed
         onDispose {
             QuickPanelActivity.clearKeyHandler(installed)
-            consumed.clear()
         }
     }
 
-    BackHandler { activity.closePanel() }
+    // 系统返回 / 手势返回：二级页先逐级退回一级页，一级页才关闭面板（与 keyHandler 的 B 行为一致）。
+    BackHandler {
+        when {
+            hudSub -> hudSub = false
+            perfSub -> perfSub = false
+            wifiSub -> wifiSub = false
+            bleSub -> bleSub = false
+            else -> {
+                slideDir = 0
+                activity.closePanel()
+            }
+        }
+    }
 
     QuickSettings(
-        index = index,
+        index = safeIndex,
         st = QuickState(
             clock = clock,
             battery = battery,
@@ -670,7 +696,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         onWifiSubPick = { wifiIndex = it },
         onWifiSubClose = { wifiSub = false },
         onWifiToggle = { want -> toggleQuick(QuickItems.WIFI, want) },
-        onOpenWifiSettings = { startSystemQuick(QuickItems.WIFI) },
+        onOpenWifiSettings = { if (!startSystemQuick(QuickItems.WIFI)) toast("打不开系统设置") },
         onWifiRefresh = { scope.launch { refreshWifiDetail() } },
         bleSubOpen = bleSub,
         bleSubIndex = bleIndex,

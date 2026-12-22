@@ -50,10 +50,18 @@ fun FilePickerOverlay(
 ) {
     val c = LocalDroidHand.current
     val listState = rememberLazyListState()
-
-    LaunchedEffect(sel) {
-        if (entries.isNotEmpty()) listState.animateScrollToItem(sel.coerceIn(0, entries.lastIndex))
+    // 第 0 项固定是「.. 上一级」，entries[sel] 实际在列表 sel + 1 的位置。
+    LaunchedEffect(sel, dir.absolutePath) {
+        if (entries.isEmpty()) {
+            listState.scrollToItem(0)
+        } else {
+            listState.animateScrollToItem((sel + 1).coerceIn(0, entries.size))
+        }
     }
+    // App.kt 在目录可读但没有子文件夹时会往 error 里放「可以直接点…」的提示（不是读取失败）；
+    // 只有真正的读取错误才禁用选择当前目录，避免把「在空目录导出/选目录」拦死。
+    val chooseBlocked = error != null && !error.startsWith("这里没有子文件夹")
+    val chooseAllowed = canChooseDir && !chooseBlocked
 
     Box(
         Modifier.fillMaxSize().background(Color(0xAA000000)).blockTouches(),
@@ -134,13 +142,12 @@ fun FilePickerOverlay(
                 if (entries.isEmpty()) {
                     item {
                         Box(
-                            Modifier.fillMaxWidth().height(140.dp)
-                                .then(if (canChooseDir) Modifier.clickable { onChooseDir() } else Modifier),
+                            Modifier.fillMaxWidth().height(140.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 error ?: "这个目录是空的",
-                                color = if (error != null) Color(0xFFD9534F) else c.sub,
+                                color = if (chooseBlocked) Color(0xFFD9534F) else c.sub,
                                 fontSize = 24.sp
                             )
                         }
@@ -154,12 +161,16 @@ fun FilePickerOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (canChooseDir) {
-                    KeyHint("+", dirActionLabel, gap = 10.dp, onClick = { onChooseDir() })
+                    KeyHint(
+                        "+", dirActionLabel, gap = 10.dp,
+                        enabled = chooseAllowed,
+                        onClick = { if (chooseAllowed) onChooseDir() },
+                    )
                 }
                 Spacer(Modifier.weight(1f))
                 KeyHint("A", "打开 / 确定", gap = 10.dp, onClick = {
                     if (sel == -1) {
-                        if (canChooseDir) onChooseDir()
+                        if (chooseAllowed) onChooseDir()
                     } else {
                         entries.getOrNull(sel)?.let { onConfirm(it) }
                     }

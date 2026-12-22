@@ -66,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import androidx.compose.ui.geometry.Offset as GeoOffset
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -308,9 +307,7 @@ fun HomeScreen(
         // cover wide at the row's start (scrollToItem pins the selection there). Decorations are
         // pinned to the plate's edges / outside it, so changing a name or adding a badge can
         // never shift the text away from the centre.
-        // 新动效下选中卡要放大 8%，卡片上边缘比原来高约 15px，标题就贴得太近了：
-        // 这一档把标题（和右侧徽标）整体上提 12dp，把间距补回来。经典模式保持原位。
-        // 标题墨迹 y 240–265（中心 252.5）：50dp 高的板中心对齐即可，新旧动效同位置。
+        // 标题墨迹 y 240–265（中心 252.5）：50dp 高的板放在 y=228，中心 253 对齐；右侧徽标顶部 y=234。
         val plateY = 228.dp
         val badgeY = 234.dp
         Box(
@@ -754,6 +751,14 @@ private fun HomeAppTile(
     val c = LocalDroidHand.current
     val slot = D.tile
     val box = (slot + D.tileRingGrow * 2) * D.tileFocusMax
+    // 应用图标解码较重：按 icon 实例缓存，避免每次重组都 toBitmap。
+    val icon = remember(app.icon) {
+        try {
+            app.icon?.toBitmap(192, 192)?.asImageBitmap()
+        } catch (e: Exception) {
+            null
+        }
+    }
     // 和 GameTile 同一套：占位不变、放大上限刚好装进预留盒，邻居不移动也不被覆盖。
     // 经典模式：时长 0 = 立即到位、不放大、不压按（就是改动前的样子）。
     val focus by animateFloatAsState(
@@ -790,12 +795,8 @@ private fun HomeAppTile(
                         .clickable(interactionSource = interaction, indication = null) { onClick() },
                     contentAlignment = Alignment.Center
                 ) {
-                    val icon = try {
-                        app.icon?.toBitmap(192, 192)?.asImageBitmap()
-                    } catch (e: Exception) {
-                        null
-                    }
-                    val coverFile = cover?.let { java.io.File(it) }
+                    // 用户换的封面文件失效时（路径在但文件没了）也回退到 Steam 海报。
+                    val coverFile = cover?.let { java.io.File(it) }?.takeIf { it.isFile }
                     // Steam 游戏的主页卡也用竖版海报铺满，和库页面一致
                     val steamArt = app.artPath?.let { java.io.File(it) }?.takeIf { it.isFile }
                     if (coverFile == null && steamArt != null) {
@@ -805,7 +806,7 @@ private fun HomeAppTile(
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier.size(slot)
                         )
-                    } else if (coverFile != null && coverFile.isFile) {
+                    } else if (coverFile != null) {
                         coil.compose.AsyncImage(
                             model = coverFile,
                             contentDescription = app.label,

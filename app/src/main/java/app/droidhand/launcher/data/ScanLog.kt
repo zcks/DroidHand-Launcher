@@ -32,12 +32,6 @@ object ScanLog {
     }
 
     /**
-     * 日志文件（scan.log）。优先外置 files/logs，建不出来回退内置 files/logs；
-     * 两级目录都建不出来时返回 null。文件还没写过时也返回路径，调用方自行判断 isFile。
-     */
-    fun file(ctx: Context): File? = ensureDir(ctx)?.let { File(it, LOG_NAME) }
-
-    /**
      * 追加一行：`MM-dd HH:mm:ss [tag] msg`。msg 里的换行替换为空格，整条日志始终单行。
      * 线程安全；未 init 时会自动初始化；IO 异常吞掉。
      */
@@ -61,41 +55,6 @@ object ScanLog {
                 f.appendText(line + "\n")
             } catch (e: Exception) {
                 // 日志写失败不能影响启动/扫描
-            }
-        }
-    }
-
-    /** 读出 scan.1.log（旧）+ scan.log（新）；两份都不存在时返回空串。 */
-    fun readText(ctx: Context): String {
-        val d = ensureDir(ctx) ?: return ""
-        synchronized(lock) {
-            val out = StringBuilder()
-            for (name in listOf(OLD_NAME, LOG_NAME)) {
-                val f = File(d, name)
-                if (!f.isFile) continue
-                try {
-                    val text = f.readText()
-                    if (text.isEmpty()) continue
-                    val prev = out.length
-                    if (prev > 0 && out[prev - 1] != '\n') out.append('\n')
-                    out.append(text)
-                } catch (e: Exception) {
-                    // 读失败忽略这一份
-                }
-            }
-            return out.toString()
-        }
-    }
-
-    /** 清空扫描日志（含滚动备份）。 */
-    fun clear(ctx: Context) {
-        val d = ensureDir(ctx) ?: return
-        synchronized(lock) {
-            try {
-                File(d, LOG_NAME).delete()
-                File(d, OLD_NAME).delete()
-            } catch (e: Exception) {
-                // 清不掉不影响使用
             }
         }
     }

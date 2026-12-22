@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -40,8 +39,7 @@ object Updater {
 
     /** 当前安装包的 versionCode；取不到时按 0 处理（服务端一定比它新）。 */
     fun currentVersionCode(ctx: Context): Long = try {
-        val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
     } catch (e: PackageManager.NameNotFoundException) {
         0L
     }
@@ -112,6 +110,7 @@ object Updater {
                 val code = conn.responseCode
                 if (code != 200) throw UpdateError("下载返回 HTTP $code")
                 val total = if (conn.contentLength > 0) conn.contentLength.toLong() else m.size
+                val maxBytes = if (m.size > 0) m.size else 256L * 1024 * 1024
                 val digest = MessageDigest.getInstance("SHA-256")
                 var done = 0L
                 conn.inputStream.use { input ->
@@ -124,6 +123,7 @@ object Updater {
                             out.write(buf, 0, n)
                             digest.update(buf, 0, n)
                             done += n
+                            if (done > maxBytes) throw UpdateError("下载文件过大")
                             if (total > 0) progress(((done * 100) / total).toInt().coerceIn(0, 100))
                         }
                     }
@@ -152,9 +152,19 @@ object Updater {
      */
     suspend fun findCached(ctx: Context, m: Manifest): File? = withContext(Dispatchers.IO) {
         val f = File(File(ctx.cacheDir, "update"), "DroidHand-latest.apk")
-        if (!f.isFile || f.length() != m.size) return@withContext null
+        if (!f.isFile) return@withContext null
+        if (m.size > 0 && f.length() != m.size) return@withContext null
         val hex = try {
-            MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+            val md = MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    md.update(buf, 0, n)
+                }
+            }
+            md.digest().joinToString("") { "%02x".format(it) }
         } catch (e: Exception) {
             return@withContext null
         }
@@ -226,6 +236,8 @@ object Updater {
                 // helper 还在等本进程退出，之后才 am start。两个管道各自后台抽干。
                 val t1 = Thread { try { p.inputStream.bufferedReader().forEachLine { q.offer(it) } } catch (e: Exception) {}; q.offer("__EOF__") }
                 val t2 = Thread { try { p.errorStream.bufferedReader().readText() } catch (e: Exception) {} }
+                t1.isDaemon = true
+                t2.isDaemon = true
                 t1.start()
                 t2.start()
                 var rc: Int? = null
@@ -240,24 +252,41 @@ object Updater {
                     }
                 }
                 if (rc == null) {
+                    // 超时/被拒：命令可能已经实际跑过，不再换另一个 su 重放 pm install。
                     try { p.destroy() } catch (e: Exception) {}
-                    continue // su 没跑起来/被拒，换下一个候选路径
+                    return@withContext false
                 }
                 if (rc == 0) {
-                    // 先让独立进程 :upd 的助手起来等我们退出，再退出自己；新版本由它 am start 拉起。
-                    try {
+                    // 先让独立进程 :upd 的助手真正就绪（写 marker），再退出自己；
+                    // 没就绪就不杀主进程，避免“应用突然消失、桌面也拉不回来”。
+                    val ready = File(ctx.cacheDir, "upd_helper_ready")
+                    runCatching { ready.delete() }
+                    val started = try {
                         ctx.startService(
                             android.content.Intent(ctx, app.droidhand.launcher.UpdateHelperService::class.java)
                                 .putExtra("mainPid", android.os.Process.myPid())
-                        )
-                    } catch (e: Exception) {}
-                    try { Thread.sleep(700) } catch (e: Exception) {}
-                    android.os.Process.killProcess(android.os.Process.myPid())
-                    return@withContext true // 正常情况下走不到这里（进程已退）
+                        ) != null
+                    } catch (e: Exception) {
+                        false
+                    }
+                    if (!started) return@withContext false
+                    val waitUntil = System.currentTimeMillis() + 2_000L
+                    while (System.currentTimeMillis() < waitUntil) {
+                        if (ready.isFile) break
+                        try { Thread.sleep(50) } catch (_: Exception) {}
+                    }
+                    return@withContext if (ready.isFile) {
+                        try { Thread.sleep(150) } catch (_: Exception) {}
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                        true // 正常情况下走不到这里（进程已退）
+                    } else {
+                        false
+                    }
                 }
                 return@withContext false
             } catch (e: Exception) {
                 try { p.destroy() } catch (e2: Exception) {}
+                return@withContext false
             }
         }
         false

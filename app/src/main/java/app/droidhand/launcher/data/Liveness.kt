@@ -103,12 +103,24 @@ object Liveness {
      */
     private fun psAlive(pkgs: List<String>): Boolean? {
         val table = try {
-            val p = Runtime.getRuntime().exec(arrayOf("ps", "-A"))
+            // 先起后台线程抽干 stdout+stderr，再 waitFor，避免 ps 输出较大时把管道写满卡死。
+            val p = ProcessBuilder("ps", "-A").redirectErrorStream(true).start()
+            val out = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    p.inputStream.bufferedReader().use { r -> out.append(r.readText()) }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
             if (!p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)) {
-                try { p.destroy() } catch (e: Exception) {}
+                try { p.destroyForcibly() } catch (e: Exception) {}
+                try { reader.join(500) } catch (e: Exception) {}
                 return null
             }
-            p.inputStream.bufferedReader().use { it.readText() }
+            try { reader.join(1000) } catch (e: Exception) {}
+            out.toString()
         } catch (e: Exception) {
             return null
         }

@@ -348,15 +348,16 @@ object QuickSys {
     /** 音量滑条（只动媒体流）。 */
     suspend fun setVolume(ctx: Context, percent: Int): Boolean = withContext(Dispatchers.IO) {
         val p = percent.coerceIn(0, 100)
-        runCatching {
-            val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(p * max / 100f), 0)
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val max = runCatching {
+            am?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
+        }.getOrDefault(15).coerceAtLeast(1)
+        val direct = runCatching {
+            am?.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(p * max / 100f), 0)
             true
-        }.getOrElse {
-            val max = 15
-            su("media volume --stream 3 --set ${Math.round(p * max / 100f)}") != null
-        }
+        }.getOrDefault(false)
+        if (direct) return@withContext true
+        su("media volume --stream 3 --set ${Math.round(p * max / 100f)}") != null
     }
 
     /** Wi-Fi：targetSdk 35 公开 API 已失效，走 `svc wifi`，再读回验证。 */

@@ -88,7 +88,7 @@ object Args {
                 else -> null
             }
             if (key.isNotEmpty() && key !in ownKeys && value != null) {
-                out += Extra(type.first(), key, value)
+                out += Extra(type[1], key, value)
             }
             i += 2
         }

@@ -1,5 +1,6 @@
 package app.droidhand.launcher.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,12 +10,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,7 +72,7 @@ import app.droidhand.launcher.data.WifiDetail
  * 右侧浮起的圆角玻璃卡片（796×956，距右 64、距上 60），颜色全部跟随 [LocalDroidHand]：
  * 浅色主题 = 白卡 + 淡灰行卡 + #1E6FD9 蓝；深色主题 = 深灰玻璃 + #59B4FF 蓝。
  * 焦点行用主页/设置页同款「4px 旋转渐变环 + 白色细边」；行序与逻辑不变：
- * 8 行 = 亮度 / 音量 / 飞行模式 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 全部设置。
+ * 8 行 = 亮度 / 音量 / 飞行模式 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 全部设置（串流中追加「退出串流」共 9 行）。
  *
  * 四个二级视图共用同一张卡片（标题 / 底部提示条随页切换）：
  * - 性能监控：总开关 / 背景透明度（−＋ 与滑条）/ 显示栏位（8 个 chip）/ 栏位布局 / HUD 预览；
@@ -89,6 +93,8 @@ private fun wifiPanelHeight(d: WifiDetail): Dp {
 }
 private val PANEL_END = 64.dp
 private val PANEL_TOP = 60.dp
+/** 面板底部至少留出的空隙（可用高度收敛用；uiScale 放大时不至于顶出屏幕）。 */
+private val PANEL_BOTTOM_MIN = 16.dp
 private val PANEL_RADIUS = 32.dp
 private val HEADER_H = 70.dp
 private val ROW_H = 82.dp
@@ -101,7 +107,7 @@ enum class QuickRowKind { SLIDER, SWITCH, SUBPAGE, ACTION }
 /** 一行快速设置的定义：id 用于状态/按键匹配，title 用于显示，kind 决定控件样式。 */
 data class QuickRow(val id: Int, val title: String, val kind: QuickRowKind)
 
-/** 行序（自上而下）。8 行、全部可聚焦。 */
+/** 行序（自上而下）。常规 8 行、串流中 9 行，全部可聚焦。 */
 object QuickItems {
     const val BRIGHT = 0
     const val VOLUME = 1
@@ -392,154 +398,159 @@ fun QuickSettings(
     )
     val angle = sweepAngle()
     val shape = RoundedCornerShape(PANEL_RADIUS)
-    // 二级页按内容收紧高度（性能选项 / Wi-Fi 列表条数 / 蓝牙空态），主页面保持 956。
-    val targetPanelH = when {
-        perfSubOpen -> PERF_PANEL_H
-        wifiSubOpen -> wifiPanelHeight(st.wifiDetail)
-        bleSubOpen -> BLE_PANEL_H
-        else -> PANEL_H
-    }
-    val panelH by animateDpAsState(
-        targetValue = targetPanelH,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
-        label = "qsPanelH"
-    )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 可用高度收敛：uiScale 放大时固定 956dp 面板可能顶出屏幕，限制在可视高度内；
+        // 内容区仍保持原几何，放不下时由各二级/一级 Body 自己 verticalScroll。
+        val maxPanelH = (maxHeight - PANEL_TOP - PANEL_BOTTOM_MIN).coerceAtLeast(160.dp)
+        // 二级页按内容收紧高度（性能选项 / Wi-Fi 列表条数 / 蓝牙固定高度），主页面保持 956。
+        val targetPanelH = when {
+            perfSubOpen -> PERF_PANEL_H
+            wifiSubOpen -> wifiPanelHeight(st.wifiDetail)
+            bleSubOpen -> BLE_PANEL_H
+            else -> PANEL_H
+        }.coerceAtMost(maxPanelH)
+        val panelH by animateDpAsState(
+            targetValue = targetPanelH,
+            animationSpec = tween(200, easing = FastOutSlowInEasing),
+            label = "qsPanelH"
+        )
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(pal.dim.copy(alpha = pal.dim.alpha * fade))
-            .blockTouches()
-            // 点面板之外：二级页返回一级；一级关闭面板。
-            .pointerInput(hudSubOpen, perfSubOpen, wifiSubOpen, bleSubOpen, targetPanelH) {
-                detectTapGestures { off ->
-                    val right = size.width - PANEL_END.toPx()
-                    val left = right - PANEL_W.toPx()
-                    val top = PANEL_TOP.toPx()
-                    val bottom = top + targetPanelH.toPx()
-                    val inside = off.x >= left && off.x <= right && off.y >= top && off.y <= bottom
-                    if (!inside) {
-                        when {
-                            hudSubOpen -> onHudSubClose()
-                            perfSubOpen -> onPerfSubClose()
-                            wifiSubOpen -> onWifiSubClose()
-                            bleSubOpen -> onBleSubClose()
-                            else -> onClose()
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(pal.dim.copy(alpha = pal.dim.alpha * fade))
+                .blockTouches()
+                // 点面板之外：二级页返回一级；一级关闭面板。
+                .pointerInput(hudSubOpen, perfSubOpen, wifiSubOpen, bleSubOpen, targetPanelH) {
+                    detectTapGestures { off ->
+                        val right = size.width - PANEL_END.toPx()
+                        val left = right - PANEL_W.toPx()
+                        val top = PANEL_TOP.toPx()
+                        val bottom = top + targetPanelH.toPx()
+                        val inside = off.x >= left && off.x <= right && off.y >= top && off.y <= bottom
+                        if (!inside) {
+                            when {
+                                hudSubOpen -> onHudSubClose()
+                                perfSubOpen -> onPerfSubClose()
+                                wifiSubOpen -> onWifiSubClose()
+                                bleSubOpen -> onBleSubClose()
+                                else -> onClose()
+                            }
                         }
                     }
                 }
-            }
-    ) {
-        Column(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = PANEL_TOP, end = PANEL_END)
-                .offset(x = slide)
-                .width(PANEL_W)
-                .height(panelH)
-                .shadow(
-                    elevation = 24.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = pal.shadow.copy(alpha = 0.30f),
-                    spotColor = pal.shadow.copy(alpha = 0.50f),
-                )
-                .clip(shape)
-                .drawBehind {
-                    val r = CornerRadius(PANEL_RADIUS.toPx())
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(pal.panelTop, pal.panelBottom)),
-                        cornerRadius = r
-                    )
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            0f to pal.sheen,
-                            0.36f to Color.Transparent,
-                            0.70f to Color.Transparent,
-                            1f to pal.sheenBottom,
-                        ),
-                        cornerRadius = r
-                    )
-                    drawRoundRect(
-                        color = pal.panelBorder,
-                        cornerRadius = r,
-                        style = Stroke(1.5.dp.toPx())
-                    )
-                }
-                .padding(start = 36.dp, end = 36.dp, top = 30.dp, bottom = 24.dp)
         ) {
-            val title = when {
-                hudSubOpen -> "性能监控"
-                perfSubOpen -> "性能选项"
-                wifiSubOpen -> "Wi-Fi"
-                bleSubOpen -> "蓝牙"
-                else -> "快速设置"
-            }
-            HeaderBar(title, st, pal, c)
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                when {
-                    hudSubOpen -> HudBody(
-                        st = st,
-                        index = hudSubIndex,
-                        pal = pal,
-                        angle = angle,
-                        onPick = onHudSubPick,
-                        onHudAlpha = onHudAlpha,
-                        onHudPerf = onHudPerf,
-                        onHudItem = onHudItem,
-                        onHudLayout = onHudLayout,
+            Column(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = PANEL_TOP, end = PANEL_END)
+                    .offset(x = slide)
+                    .width(PANEL_W)
+                    .height(panelH)
+                    .shadow(
+                        elevation = 24.dp,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = pal.shadow.copy(alpha = 0.30f),
+                        spotColor = pal.shadow.copy(alpha = 0.50f),
                     )
-                    perfSubOpen -> PerfBody(
-                        st = st,
-                        index = perfSubIndex,
-                        pal = pal,
-                        angle = angle,
-                        onPick = onPerfSubPick,
-                        onPerfMode = onPerfMode,
-                        onFanMode = onFanMode,
-                    )
-                    wifiSubOpen -> WifiBody(
-                        st = st,
-                        index = wifiSubIndex,
-                        pal = pal,
-                        angle = angle,
-                        onPick = onWifiSubPick,
-                        onToggle = onWifiToggle,
-                        onOpenSettings = onOpenWifiSettings,
-                        onRefresh = onWifiRefresh,
-                    )
-                    bleSubOpen -> BleBody(
-                        st = st,
-                        index = bleSubIndex,
-                        pal = pal,
-                        angle = angle,
-                        onPick = onBleSubPick,
-                        onToggle = onBleToggle,
-                        onOpenSettings = onOpenBleSettings,
-                    )
-                    else -> MainBody(
-                        st = st,
-                        index = index,
-                        pal = pal,
-                        angle = angle,
-                        onPick = onPick,
-                        onSlide = onSlide,
-                        streaming = streaming,
-                    )
+                    .clip(shape)
+                    .drawBehind {
+                        val r = CornerRadius(PANEL_RADIUS.toPx())
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(listOf(pal.panelTop, pal.panelBottom)),
+                            cornerRadius = r
+                        )
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0f to pal.sheen,
+                                0.36f to Color.Transparent,
+                                0.70f to Color.Transparent,
+                                1f to pal.sheenBottom,
+                            ),
+                            cornerRadius = r
+                        )
+                        drawRoundRect(
+                            color = pal.panelBorder,
+                            cornerRadius = r,
+                            style = Stroke(1.5.dp.toPx())
+                        )
+                    }
+                    .padding(start = 36.dp, end = 36.dp, top = 30.dp, bottom = 24.dp)
+            ) {
+                val title = when {
+                    hudSubOpen -> "性能监控"
+                    perfSubOpen -> "性能选项"
+                    wifiSubOpen -> "Wi-Fi"
+                    bleSubOpen -> "蓝牙"
+                    else -> "快速设置"
                 }
+                HeaderBar(title, st, pal, c)
+                Spacer(Modifier.height(14.dp))
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    when {
+                        hudSubOpen -> HudBody(
+                            st = st,
+                            index = hudSubIndex,
+                            pal = pal,
+                            angle = angle,
+                            onPick = onHudSubPick,
+                            onHudAlpha = onHudAlpha,
+                            onHudPerf = onHudPerf,
+                            onHudItem = onHudItem,
+                            onHudLayout = onHudLayout,
+                        )
+                        perfSubOpen -> PerfBody(
+                            st = st,
+                            index = perfSubIndex,
+                            pal = pal,
+                            angle = angle,
+                            onPick = onPerfSubPick,
+                            onPerfMode = onPerfMode,
+                            onFanMode = onFanMode,
+                        )
+                        wifiSubOpen -> WifiBody(
+                            st = st,
+                            index = wifiSubIndex,
+                            pal = pal,
+                            angle = angle,
+                            onPick = onWifiSubPick,
+                            onToggle = onWifiToggle,
+                            onOpenSettings = onOpenWifiSettings,
+                            onRefresh = onWifiRefresh,
+                        )
+                        bleSubOpen -> BleBody(
+                            st = st,
+                            index = bleSubIndex,
+                            pal = pal,
+                            angle = angle,
+                            onPick = onBleSubPick,
+                            onToggle = onBleToggle,
+                            onOpenSettings = onOpenBleSettings,
+                        )
+                        else -> MainBody(
+                            st = st,
+                            index = index,
+                            pal = pal,
+                            angle = angle,
+                            onPick = onPick,
+                            onSlide = onSlide,
+                            streaming = streaming,
+                        )
+                    }
+                }
+                Footer(
+                    pal = pal,
+                    mode = when {
+                        hudSubOpen -> 1
+                        perfSubOpen -> 2
+                        wifiSubOpen || bleSubOpen -> 3
+                        else -> 0
+                    },
+                    mainId = index,
+                    streaming = streaming,
+                )
             }
-            Footer(
-                pal = pal,
-                mode = when {
-                    hudSubOpen -> 1
-                    perfSubOpen -> 2
-                    wifiSubOpen || bleSubOpen -> 3
-                    else -> 0
-                },
-                mainId = index,
-                streaming = streaming,
-            )
         }
     }
 }
@@ -728,7 +739,7 @@ private fun RowCard(
     )
 }
 
-/** 一级面板：8 行（亮度 / 音量 / 飞行 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 全部设置）。 */
+/** 一级面板：8 行（亮度 / 音量 / 飞行 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 全部设置；串流中多「退出串流」）。 */
 @Composable
 private fun MainBody(
     st: QuickState,
@@ -742,7 +753,7 @@ private fun MainBody(
     val rows = QuickItems.rowsFor(streaming)
     val rowH = if (streaming) 74.dp else ROW_H
     Column(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(ROW_GAP)
     ) {
         rows.forEach { row ->
@@ -910,7 +921,7 @@ private fun HudBody(
     val alpha = HudConfig.clampAlpha(st.hudAlpha)
     val mask = HudConfig.effectiveMask(st.hudItems)
     val layout = HudConfig.clampLayout(st.hudLayout)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         // 性能监控总开关
         RowCard(
             focused = index == QuickHud.PERF_ROW,
@@ -1144,7 +1155,8 @@ private fun AlphaCard(
             ) {
                 StepButton("−", pal) {
                     onFocus()
-                    onAlpha(alpha - HudConfig.ALPHA_STEP)
+                    val next = HudConfig.clampAlpha(alpha - HudConfig.ALPHA_STEP)
+                    if (next != alpha) onAlpha(next)
                 }
                 HudAlphaSlider(
                     alpha = alpha,
@@ -1155,7 +1167,8 @@ private fun AlphaCard(
                 )
                 StepButton("+", pal) {
                     onFocus()
-                    onAlpha(alpha + HudConfig.ALPHA_STEP)
+                    val next = HudConfig.clampAlpha(alpha + HudConfig.ALPHA_STEP)
+                    if (next != alpha) onAlpha(next)
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -1200,24 +1213,40 @@ private fun HudAlphaSlider(
 ) {
     val cb by rememberUpdatedState(onAlpha)
     val start by rememberUpdatedState(onStart)
+    val currentAlpha by rememberUpdatedState(alpha)
     val range = (HudConfig.ALPHA_MAX - HudConfig.ALPHA_MIN).toFloat()
     Box(
         modifier
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    fun emit(x: Float) {
+                    var lastValue = currentAlpha
+                    var lastAt = 0L
+                    fun valueAt(x: Float): Int {
                         val p = (x / size.width).coerceIn(0f, 1f)
-                        cb(HudConfig.ALPHA_MIN + Math.round(p * range))
+                        return HudConfig.ALPHA_MIN + Math.round(p * range)
+                    }
+                    // 相同值不回调；拖动中按 33ms 节流（约 30 次/秒），松手时补发最终值，
+                    // 避免每个 pointer 事件都写整份设置。
+                    fun emit(v: Int, force: Boolean) {
+                        if (v == lastValue) return
+                        val now = SystemClock.uptimeMillis()
+                        if (!force && lastAt != 0L && now - lastAt < 33L) return
+                        lastValue = v
+                        lastAt = now
+                        cb(v)
                     }
                     start()
-                    emit(down.position.x)
+                    emit(valueAt(down.position.x), force = true)
                     down.consume()
                     while (true) {
                         val ev = awaitPointerEvent()
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!ch.pressed) break
-                        emit(ch.position.x)
+                        if (!ch.pressed) {
+                            emit(valueAt(ch.position.x), force = true)
+                            break
+                        }
+                        emit(valueAt(ch.position.x), force = false)
                         ch.consume()
                     }
                 }
@@ -1349,7 +1378,7 @@ private fun WifiBody(
     val d = st.wifiDetail
     val enabled = st.wifi
     val status = wifiStatusText(enabled, d)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         RowCard(
             focused = index == QuickWifi.SWITCH_ROW,
             pal = pal,
@@ -1635,7 +1664,7 @@ private fun BleBody(
     val d = st.bleDetail
     val enabled = st.bluetooth
     val status = bleStatusText(enabled, d)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         RowCard(
             focused = index == QuickBle.SWITCH_ROW,
             pal = pal,
@@ -1867,7 +1896,7 @@ private fun PerfBody(
 ) {
     val perfNow = st.perfMode.coerceIn(0, 2)
     val fanNow = st.fanMode.coerceIn(0, 4)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         SectionHeader(
             "性能模式",
             "当前：${QuickPerf.perfLabels.getOrElse(perfNow) { "--" }}",

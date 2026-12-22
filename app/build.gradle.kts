@@ -1,5 +1,5 @@
 // 版本号只改这一行：尾数 +1。versionCode 自动推导，保证能覆盖安装。
-val appVersion = "0.4.2"
+val appVersion = "0.4.3"
 
 plugins {
     id("com.android.application")
@@ -7,10 +7,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// 1.0.209 -> 1*100 + 0*10 + 209 = 309
+// 避免旧公式 0.4.10 与 0.5.0 碰撞：每段独立占两位（0.4.2 -> 402）。
 val appVersionCode: Int = run {
     val p = appVersion.split(".").map { it.toInt() }
-    p[0] * 100 + p[1] * 10 + p[2]
+    p[0] * 10000 + p[1] * 100 + p[2]
 }
 
 // 本地固定签名：仅当工作区里存在 ../signing/droidhand-debug.keystore 时启用（保证本地设备可覆盖升级）；
@@ -86,7 +86,7 @@ android {
                 "/META-INF/*.kotlin_module",
             )
         }
-        // .nup/.nc 之类不参与压缩（这里没有，留位置）
+        // 封面/图片缓存由 Coil 管理
         jniLibs { useLegacyPackaging = false }
     }
 
@@ -114,7 +114,7 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // 封面/壁纸
+    // 图片加载
     implementation("io.coil-kt:coil-compose:2.7.0")
 
 }

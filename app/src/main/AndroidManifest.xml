@@ -4,9 +4,10 @@
 
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- 手柄按键测试页每按一个键震一下（顺便测震动）；缺这条会 SecurityException 闪退。 -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- No-root fallback for reaping an emulator left running in the background. -->
+    <!-- No-root fallback for killing a host left running in the background. -->
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <!-- P4-2：把正在跑的那一局的任务栈提到前台（moveTaskToFront）。普通权限，装好就有。 -->
     <uses-permission android:name="android.permission.REORDER_TASKS" />
@@ -37,25 +38,12 @@
         android:required="false" />
 
     <queries>
-        <!-- Every app a game can be started in: Android 11+ hides the others from us. -->
+        <!-- Supported hosts: native frontends + DroidDeck + Moonlight (0.4.2). -->
         <package android:name="dev.bananative.android" />
         <package android:name="dev.nxnative.android.peanuts" />
-        <package android:name="dev.eden.eden_emulator" />
-        <package android:name="dev.eden.eden_emulator.nightly" />
-        <package android:name="dev.legacy.eden_emulator" />
-        <package android:name="org.suyu.suyu_emu" />
-        <package android:name="org.suyu.suyu_legacy" />
-        <package android:name="dev.lemon.lemon_emulator" />
-        <package android:name="dev.lemon.lemon_emulator.lite" />
-        <package android:name="dev.legacy.lemon_emulator" />
-        <package android:name="org.sudachi.sudachi_emu" />
-        <package android:name="org.sudachi.sudachi_emu.ea" />
-        <package android:name="org.yuzu.yuzu_emu" />
-        <package android:name="org.yuzu.yuzu_emu.ea" />
-        <package android:name="org.kenjinx.android" />
-        <package android:name="skyline.emu" />
-        <package android:name="org.stratoemu.strato" />
-        <package android:name="org.stratoemu.strato.dev" />
+        <package android:name="com.droiddeck.launcher" />
+        <package android:name="com.limelight.unofficialA" />
+        <package android:name="com.limelight" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="image/*" />
@@ -72,6 +60,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 非 root 机器：亮度全局化/持久化、自动亮度切换靠这条「特殊权限」，用户需在系统设置里手动授予 -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- usesCleartextTraffic 是给局域网 Moonlight/Sunshine 的 HTTP /serverinfo 用的；其余远端接口均为 HTTPS -->
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_app"
@@ -101,7 +90,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 全局快速设置面板：长按 HOME 呼出，盖在游戏/宿主上方（半透明、抢焦点）。 -->
+        <!-- 全局快速设置面板：右背键 M2（BTN_Z）呼出，盖在游戏/宿主上方（半透明、抢焦点）。 -->
         <activity
             android:name=".QuickPanelActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|smallestScreenSize|density"
@@ -122,7 +111,7 @@
                 android:value="performance_monitor_hud" />
         </service>
 
-        <!-- 全局长按返回键截图：无障碍按键过滤（启动器不在前台时生效）。 -->
+        <!-- 全局背键服务：M1/M2 按键过滤、前台窗口与串流状态识别、基础模式锁屏兜底（启动器不在前台时生效）。 -->
         <service
             android:name=".ScreenshotAccessibilityService"
             android:exported="false"
@@ -142,7 +131,7 @@
             android:exported="false"
             android:process=":upd" />
 
-        <!-- Serves a game file to an emulator as a content:// URI, read-only and one grant at a time. -->
+        <!-- 仅用于把缓存目录里的更新 APK 以 content:// URI 交给系统安装器（只暴露 cache/update/）。 -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.gamefiles"

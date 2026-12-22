@@ -113,7 +113,7 @@ fun SaveRestoreOverlay(
     }
 }
 
-/** 通用确认弹窗（站内画，不走独立窗口；手柄按键由 App.dispatchKey 独占处理：A 确认 / B 取消）。 */
+/** 通用确认弹窗（站内画，不走独立窗口；手柄按键由 App.dispatchKey 独占处理：左右选取消/确认，A 执行 / B 取消）。 */
 @Composable
 fun ConfirmOverlay(
     title: String,
@@ -123,6 +123,7 @@ fun ConfirmOverlay(
     onCancel: () -> Unit,
     cancelLabel: String = "取消",
     danger: Boolean = false,
+    selected: Int = 0,
 ) {
     val c = LocalDroidHand.current
     Box(
@@ -144,17 +145,24 @@ fun ConfirmOverlay(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(c.divider)
+                        .background(if (selected == 0) c.name else c.divider)
                         .clickable { onCancel() }
                         .padding(horizontal = 36.dp, vertical = 14.dp)
                 ) {
-                    Text(cancelLabel, color = c.text, fontSize = 26.sp)
+                    Text(cancelLabel, color = if (selected == 0) Color.White else c.text, fontSize = 26.sp)
                 }
                 Spacer(Modifier.width(20.dp))
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (danger) Color(0xFFD0453F) else c.name)
+                        .background(
+                            when {
+                                selected == 1 && danger -> Color(0xFFD0453F)
+                                selected == 1 -> c.name
+                                danger -> Color(0xFFD0453F).copy(alpha = 0.55f)
+                                else -> c.name.copy(alpha = 0.45f)
+                            }
+                        )
                         .clickable { onConfirm() }
                         .padding(horizontal = 36.dp, vertical = 14.dp)
                 ) {

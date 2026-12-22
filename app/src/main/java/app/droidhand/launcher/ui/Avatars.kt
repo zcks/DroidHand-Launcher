@@ -30,9 +30,6 @@ import java.io.File
  *  - 旧配置里的 `official:NNN` 由 Store 迁移到 `preset:NN`
  */
 
-/** 旧版头像前缀（仅用于旧配置迁移）。 */
-const val OFFICIAL_AVATAR_PREFIX = "official:"
-
 /** 自绘头像在 Store 里的前缀；后面跟两位序号（01..12）。 */
 const val PRESET_AVATAR_PREFIX = "preset:"
 
@@ -77,10 +74,14 @@ val avatarPickAlbumIndex: Int get() = presetAvatarCount
 /** 头像选择弹层里「取消」的位置。 */
 val avatarPickCancelIndex: Int get() = avatarPickAlbumIndex + 1
 
-/** 打开头像弹层时，当前头像落在哪个格子上（预置头像，否则 0）。 */
+/** 打开头像弹层时，当前头像落在哪个格子上（预置头像 → 网格；自定义图片 → 从相册选择；未设置 → 0）。 */
 fun avatarPickIndex(avatar: String?): Int {
     val p = presetAvatarIndex(avatar)
-    return if (p >= 0) p else 0
+    return when {
+        p >= 0 -> p
+        !avatar.isNullOrEmpty() -> avatarPickAlbumIndex
+        else -> 0
+    }
 }
 
 /** 用户页/设置里显示的头像状态短文案。 */

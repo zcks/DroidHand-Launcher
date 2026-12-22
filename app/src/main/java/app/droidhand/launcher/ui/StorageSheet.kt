@@ -87,7 +87,7 @@ fun StorageSheet(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "游戏文件占 ${StorageUsage.fmtBytes(report.romBytes)}（${report.romCount} 款），其余为启动器数据与缓存",
+            "整机已用含系统和其他应用；游戏文件占 ${StorageUsage.fmtBytes(report.romBytes)}（${report.romCount} 款），下方为启动器自身数据与缓存",
             color = c.sub,
             fontSize = 18.sp,
             maxLines = 1,

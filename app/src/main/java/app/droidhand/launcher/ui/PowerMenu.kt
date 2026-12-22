@@ -42,7 +42,7 @@ private val RULE = Color(0xFF909090)
 
 /**
  * 电源菜单。Level 0 提供 休眠 / 电源选项 / 取消；选择 电源选项 后展开
- * to 休眠 / 重新启动 / 关闭电源 / 取消 — exactly the two screens in the reference capture. The
+ * 休眠 / 重新启动 / 关闭电源 / 取消 — exactly the two screens in the reference capture. The
  * focused row wears the same travelling sweep as a selected cover, with a white power glyph.
  */
 @Composable
@@ -51,7 +51,7 @@ fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Uni
     val rows = if (level == 0) {
         listOf(
             PowerRow("sleep", "休眠"),
-            PowerRow("options", "电源选项", "将关闭处于暂停状态的软件。"),
+            PowerRow("options", "电源选项", "展开休眠 / 重新启动 / 关闭电源"),
             PowerRow("cancel", "取消"),
         )
     } else {

@@ -14,6 +14,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 /** HUD 一帧的数据，已经是格式化好的字符串（"--" 表示暂未读到/不可用）。 */
@@ -75,6 +76,7 @@ object PerfMonitor {
     private const val TAG = "DroidHandPerf"
     private val main = Handler(Looper.getMainLooper())
     private val running = AtomicBoolean(false)
+    private val generation = AtomicInteger(0)
     @Volatile private var listener: ((PerfSnapshot) -> Unit)? = null
     @Volatile private var proc: Process? = null
     private var worker: Thread? = null
@@ -236,7 +238,8 @@ object PerfMonitor {
         } catch (e: Throwable) {
             Log.w(TAG, "battery receiver: ${e.message}")
         }
-        val t = Thread({ loop(app) }, "droidhand-perf")
+        val gen = generation.incrementAndGet()
+        val t = Thread({ loop(app, gen) }, "droidhand-perf")
         t.isDaemon = true
         worker = t
         t.start()
@@ -245,6 +248,7 @@ object PerfMonitor {
     fun stop() {
         listener = null
         running.set(false)
+        generation.incrementAndGet()
         val p = proc
         proc = null
         try { p?.destroy() } catch (_: Throwable) {}
@@ -258,8 +262,8 @@ object PerfMonitor {
         worker = null
     }
 
-    private fun loop(ctx: Context) {
-        while (running.get()) {
+    private fun loop(ctx: Context, gen: Int) {
+        while (running.get() && gen == generation.get()) {
             var p: Process? = null
             try {
                 p = execSu(SCRIPT)
@@ -267,9 +271,10 @@ object PerfMonitor {
                     try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
                     continue
                 }
+                if (gen != generation.get()) break
                 proc = p
                 BufferedReader(InputStreamReader(p.inputStream)).use { r ->
-                    while (running.get()) {
+                    while (running.get() && gen == generation.get()) {
                         val line = r.readLine() ?: break
                         if (line.startsWith("DH|")) {
                             try { handleLine(line) } catch (e: Throwable) { Log.w(TAG, "parse: ${e.message}") }
@@ -278,12 +283,12 @@ object PerfMonitor {
                 }
                 Log.i(TAG, "perf script ended")
             } catch (e: Throwable) {
-                if (running.get()) Log.w(TAG, "perf loop: ${e.message}")
+                if (running.get() && gen == generation.get()) Log.w(TAG, "perf loop: ${e.message}")
             } finally {
                 try { p?.destroy() } catch (_: Throwable) {}
                 if (proc === p) proc = null
             }
-            if (running.get()) {
+            if (running.get() && gen == generation.get()) {
                 try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
             }
         }
@@ -564,7 +569,14 @@ object PerfMonitor {
 
         val streaming = StreamState.isStreaming
         if (streaming) MoonlightList.refreshLatencyIfDue()
-        val bitrateStr = if (streaming) streamBitrate(netRx) else "--"
+        val bitrateStr = if (streaming) {
+            streamBitrate(netRx)
+        } else {
+            // 离开串流时重置基线，下次进串流首帧不会拿很久以前的网卡计数算码率。
+            lastNetRx = -1L
+            lastNetRxNs = 0L
+            "--"
+        }
         val latencyStr = if (streaming) {
             MoonlightList.currentLatencyMs()?.let { "${it}ms" } ?: "--"
         } else "--"

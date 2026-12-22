@@ -122,12 +122,25 @@ object HomeKeyMonitor {
         // SteamGuide 注入的 BTN_MODE 不是用户按 HOME，不要让长按逻辑再触发一次。
         if (code == 0x013c && SystemClock.uptimeMillis() < SteamGuide.injectingUntil) return
 
-        // 长按 HOME 不再呼出快速设置；HOME 松手只用来关闭快速设置 / 回前端主页。
+        // 长按 HOME 不再呼出快速设置；只有 <500ms 的短按松手才关闭快速设置 / 回前端主页。
         if (value == 1) {
+            downCode = code
+            downAt = SystemClock.uptimeMillis()
             KeyLog.write("home monitor: DOWN 0x%04x".format(code))
         } else if (value == 0) {
-            KeyLog.write("home monitor: HOME up -> home/close quick")
-            main.post { onShort?.invoke() }
+            val dt = SystemClock.uptimeMillis() - downAt
+            val same = downCode == code
+            downCode = -1
+            downAt = 0L
+            if (same && dt in 0..500) {
+                KeyLog.write("home monitor: HOME short(${dt}ms) -> home/close quick")
+                main.post { onShort?.invoke() }
+            } else {
+                KeyLog.write("home monitor: HOME release ignored (${dt}ms)")
+            }
         }
     }
+
+    private var downCode = -1
+    private var downAt = 0L
 }

@@ -31,6 +31,8 @@ object MoonlightDiscovery {
     private var listener: NsdManager.DiscoveryListener? = null
     private var discovering = false
     private var resolving = false
+    /** 每次 start/stop 自增，用来丢弃上一轮迟到的 resolve/discovery 回调。 */
+    private var generation = 0
     private val pending = ArrayDeque<NsdServiceInfo>()
     private val found = LinkedHashMap<String, Discovered>()
 
@@ -38,37 +40,59 @@ object MoonlightDiscovery {
         synchronized(lock) {
             if (discovering) return
             val mgr = ctx.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+            val gen = ++generation
             val l = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(regType: String) {}
                 override fun onDiscoveryStopped(serviceType: String) {}
                 override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                    synchronized(lock) { discovering = false }
+                    synchronized(lock) {
+                        if (gen == generation) discovering = false
+                    }
                 }
                 override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
                 override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                     synchronized(lock) {
+                        if (gen != generation || !discovering) return
                         pending.addLast(serviceInfo)
                     }
-                    resolveNext()
+                    resolveNext(gen)
                 }
                 override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                    val key = serviceInfo.serviceName + "|" + (serviceInfo.host?.hostAddress ?: "") + ":" + serviceInfo.port
                     synchronized(lock) {
-                        if (found.remove(key) != null) _hosts.value = found.values.toList()
+                        if (gen != generation) return
+                        val sName = serviceInfo.serviceName.orEmpty()
+                        val lostHost = serviceInfo.host?.hostAddress ?: ""
+                        // resolve 之后存的是解析到的 IP，lost 回调通常只有 serviceName/port（没有 host），
+                        // 所以按 服务名/端口 或 相同 IP/端口 匹配，不能拿解析后的 IP 当唯一键。
+                        val keys = found.entries.filter { (_, d) ->
+                            d.port == serviceInfo.port && (
+                                (sName.isNotBlank() && d.name == sName) ||
+                                    (lostHost.isNotBlank() && d.host == lostHost) ||
+                                    (sName.isBlank() && lostHost.isBlank())
+                                )
+                        }.map { it.key }
+                        if (keys.isNotEmpty()) {
+                            keys.forEach { found.remove(it) }
+                            _hosts.value = found.values.toList()
+                        }
                     }
                 }
             }
             nsd = mgr
             listener = l
             discovering = true
+            resolving = false
+            pending.clear()
             found.clear()
             _hosts.value = emptyList()
             try {
                 mgr.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, l)
             } catch (_: Throwable) {
-                discovering = false
-                nsd = null
-                listener = null
+                if (gen == generation) {
+                    discovering = false
+                    nsd = null
+                    listener = null
+                }
             }
         }
     }
@@ -77,6 +101,7 @@ object MoonlightDiscovery {
         synchronized(lock) {
             val mgr = nsd
             val l = listener
+            generation++
             discovering = false
             pending.clear()
             resolving = false
@@ -90,28 +115,29 @@ object MoonlightDiscovery {
         }
     }
 
-    private fun resolveNext() {
+    private fun resolveNext(gen: Int) {
         val info: NsdServiceInfo
+        val mgr: NsdManager
         synchronized(lock) {
-            if (resolving) return
+            if (gen != generation) return
+            if (resolving || !discovering) return
             val next = pending.removeFirstOrNull() ?: return
+            val current = nsd ?: return
             info = next
+            mgr = current
             resolving = true
-        }
-        val mgr = nsd ?: run {
-            synchronized(lock) { resolving = false }
-            return
         }
         try {
             @Suppress("DEPRECATION")
             mgr.resolveService(info, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                    synchronized(lock) { resolving = false }
-                    resolveNext()
+                    synchronized(lock) { if (gen == generation) resolving = false }
+                    resolveNext(gen)
                 }
 
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
                     try {
+                        if (gen != generation) return
                         val host = serviceInfo.host?.hostAddress ?: ""
                         if (host.isNotEmpty()) {
                             val d = Discovered(
@@ -120,18 +146,21 @@ object MoonlightDiscovery {
                                 port = serviceInfo.port,
                             )
                             synchronized(lock) {
-                                found[d.name + "|" + d.host + ":" + d.port] = d
-                                _hosts.value = found.values.toList()
+                                if (gen == generation) {
+                                    found["${d.name}:${d.port}"] = d
+                                    _hosts.value = found.values.toList()
+                                }
                             }
                         }
                     } finally {
-                        synchronized(lock) { resolving = false }
+                        synchronized(lock) { if (gen == generation) resolving = false }
                     }
-                    resolveNext()
+                    resolveNext(gen)
                 }
             })
         } catch (_: Throwable) {
-            synchronized(lock) { resolving = false }
+            synchronized(lock) { if (gen == generation) resolving = false }
+            resolveNext(gen)
         }
     }
 }

@@ -472,7 +472,7 @@ fun GameTile(
     val slot = size
     // 盒子要装得下"放大后的卡片 + 外侧的环"，放大到上限时正好填满。
     val box = (size + D.tileRingGrow * 2) * D.tileFocusMax
-    // 焦点动画：选中时卡片原地放大到 1.1（140ms），
+    // 焦点动画：选中时卡片不放大，仅靠焦点环与按压反馈（340ms 过渡），
     // 焦点环同步淡入；手指按下再压到 0.96，松手弹回，触屏也有"按下去"的手感。
     // 经典模式把时长设为 0：焦点值立即到位（环直接出现，不淡入），也不做放大和按压缩放。
     val focus by animateFloatAsState(
@@ -571,7 +571,7 @@ fun GameTile(
                     }
                 }
                 // 焦点环画在卡片外侧（收细贴边），随卡片一起缩放。
-                // 选中卡两侧的间距已经放大到 60dp，环再外扩也不会碰到邻居。
+                // 卡片间距 20dp，焦点环外扩按当前几何预留。
                 FocusRing(slot = slot, box = box, radius = radius, alpha = ringAlpha)
           }
         }
@@ -812,7 +812,7 @@ fun Modifier.liquidGlassPill(fallback: Color): Modifier =
 fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
     val c = LocalDroidHand.current
     // The pill is stretched by its slots, not the other way round: add a slot and the pill grows.
-    // 固定端距，药丸跟着按钮数量收紧（Dock 现为 7 键，不再按旧版 10 键撑满）。
+    // 固定端距，药丸跟着按钮数量收紧（Dock 现为 6 键，不再按旧版 10 键撑满）。
     // dockScale：整体放大倍数，药丸高度、按钮、间距、底部名字一起缩放，保持比例。
     val barH = D.barHeight
     val btn = D.barButton

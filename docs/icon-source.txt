@@ -1,3 +1,4 @@
+<!-- 启动器图标矢量源；同步到 app/src/main/res/drawable/ic_app.xml -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"

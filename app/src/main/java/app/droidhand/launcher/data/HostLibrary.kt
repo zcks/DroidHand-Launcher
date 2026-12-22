@@ -48,9 +48,9 @@ object HostLibrary {
             }
             // Android 11+ 普通应用（包括有 MANAGE_EXTERNAL_STORAGE 的）读不到别的应用的
             // Android/data：listFiles() 可能返回 null，也可能返回空数组（FUSE 过滤掉子项），
-            // 有时只列得出 saves/temp 却列不出 packs/readiness；所以只要 root 可用，且还没
-            // 拿到任何 READY 条目，就用 root 只读兜底再扫一遍 packs/readiness/build-logs。
-            if (rooted && (!readable || found.values.none { it.state == FrontendExport.State.READY })) {
+            // 有时只列得出 saves/temp 却列不出 packs/readiness；只要 root 可用且存在未能
+            // 确认 READY 的条目（或整目录不可读），就用 root 只读兜底再扫一遍。
+            if (rooted && (!readable || found.values.any { it.state != FrontendExport.State.READY })) {
                 rootScanHost(h, storages, found)
             }
             for ((tid, it) in found) {

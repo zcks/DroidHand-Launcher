@@ -41,8 +41,6 @@ object Library {
         overrides: Map<String, String>,
         iconDir: File? = null,
         assets: android.content.res.AssetManager? = null,
-        /** 「宿主接入」里选中的导出目录（host id → 目录）；读了它才能知道游戏在宿主里准备好了没。 */
-        exports: Map<String, String> = emptyMap(),
         /** 已安装宿主列表：用来自动同步宿主自己认识/准备好的游戏（1.0.286）。 */
         hosts: List<Host> = emptyList(),
     ): List<GameEntry> =
@@ -50,19 +48,16 @@ object Library {
             val startedAt = System.nanoTime()
             val out = ArrayList<GameEntry>(64)
             val counters = Counters()
+            val notes = ArrayList<String>(8)
             var matched = 0
-            notes.clear()
             try {
                 for (root in roots) {
                     if (out.size >= MAX_ENTRIES) break
                     val dir = File(root)
-                    if (dir.isDirectory) walk(dir, 0, out, iconDir, assets, counters)
+                    if (dir.isDirectory) walk(dir, 0, out, iconDir, assets, counters, notes)
                 }
                 val autoItems = if (hosts.isEmpty()) emptyList() else HostLibrary.collect(hosts)
                 val found = mergeExports(dedupe(out, overrides), autoItems, counters, hosts.map { it.id }.toSet())
-                // 同标题多份被去重合并掉的也算「没进库」，诊断时能看出是重复而不是不认识。
-                val dedupedSize = out.size
-                // (重复计数已在 dedupe 之后由调用方估算，这里不重复扣减)
                 matched = found.size
                 if (iconDir != null) {
                     try {
@@ -88,11 +83,9 @@ object Library {
         }
 
     /**
-     * 把宿主清单并进扫描结果：本机有文件的同标题条目补上 `readyState`/`exportSource`；
-     * 本机没有文件、只在清单里出现的标题，生成 `exportOnly` 条目（只能按标题 ID 启动）。
-     *
-     * 同一标题以本机文件为准（名字、封面、路径不变），清单只补充状态；两个宿主的清单
-     * 同时给出同一标题时先到先得。
+     * 把宿主准备记录并进扫描结果：给本机有文件的同标题条目补上 `readyState`/`exportSource`。
+     * 1.0.289 起不再生成只存在于清单、本机没有文件的 `exportOnly` 条目。
+     * 读不到宿主记录（基础模式）时状态未知，保留游戏不隐藏。
      */
     private fun mergeExports(
         games: List<GameEntry>,
@@ -114,11 +107,13 @@ object Library {
         }
         val merged = ArrayList<GameEntry>(games.size)
         for (g in games) {
-            // 原生宿主（Peanuts/Banana）要 build 好才显示；宿主没装时不拦（避免整页空掉，启动时会提示没宿主）。
+            // 原生宿主（Peanuts/Banana）要 build 好才显示；但只有确认读到宿主记录且明确
+            // 未准备好时才隐藏。读不到宿主目录（基础模式/无 Root）时状态未知，必须放行，
+            // 否则非 Root 用户的主页会被整个清空。
             val needsBuild = g.host.family == Family.NATIVE && g.host.id in installedHostIds
             val tid = g.titleId?.uppercase()
             val st = if (tid != null) state[tid] else null
-            if (needsBuild && st?.second != FrontendExport.State.READY) {
+            if (needsBuild && st != null && st.second != FrontendExport.State.READY) {
                 counters.skip("未构建")
                 continue
             }
@@ -138,8 +133,6 @@ object Library {
         FrontendExport.State.UNKNOWN -> 0
     }
 
-    private val notes = ArrayList<String>(8)
-
     private fun walk(
         dir: File,
         depth: Int,
@@ -147,6 +140,7 @@ object Library {
         iconDir: File?,
         assets: android.content.res.AssetManager?,
         counters: Counters,
+        notes: MutableList<String>,
     ) {
         if (depth > MAX_DEPTH || out.size >= MAX_ENTRIES) return
         val children = try {
@@ -162,15 +156,15 @@ object Library {
                 if (depth == 0 && (n.equals("Android", true) || n.equals("DCIM", true))) continue
                 if (isDump(f)) {
                     counters.seen()
-                    entryOf(f, true, depth, iconDir, assets, counters)?.let { out.add(it) }
+                    entryOf(f, true, depth, iconDir, assets, counters, notes)?.let { out.add(it) }
                 } else {
-                    walk(f, depth + 1, out, iconDir, assets, counters)
+                    walk(f, depth + 1, out, iconDir, assets, counters, notes)
                 }
             } else {
                 val ext = n.substringAfterLast('.', "").lowercase(Locale.ROOT)
                 if (ext in EXTS) {
                     counters.seen()
-                    entryOf(f, false, depth, iconDir, assets, counters)?.let { out.add(it) }
+                    entryOf(f, false, depth, iconDir, assets, counters, notes)?.let { out.add(it) }
                 } else if (ext !in IGNORED_EXTS) {
                     counters.seen()
                     counters.skip("扩展名:" + (if (ext.isEmpty()) "(无)" else ".$ext"))
@@ -233,6 +227,7 @@ object Library {
         iconDir: File?,
         assets: android.content.res.AssetManager?,
         counters: Counters,
+        notes: MutableList<String>,
     ): GameEntry? {
         val raw = if (folder) f.name else f.name.substringBeforeLast('.')
         val format = DumpFormat.of(f.name, folder)
@@ -419,7 +414,8 @@ object Library {
         }
         return best.values.map { e ->
             val o = overrides[e.key]
-            if (o != null) e.copy(host = Host.of(o)) else e
+            val host = o?.let { Host.ofOrNull(it) }
+            if (host != null) e.copy(host = host) else e
         }
     }
 

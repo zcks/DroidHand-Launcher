@@ -1,6 +1,6 @@
 # 第三方开源库许可证清单（DroidHand Launcher）
 
-本应用以 GPL-3.0 发布（见根目录 `LICENSE`），同时包含以下第三方库（均为 Apache License 2.0，原文见 `licenses/Apache-2.0.txt`）。各库版权归各自作者/贡献者所有（Google / The Android Open Source Project、JetBrains、Square / OkHttp 贡献者、Coil 贡献者等）。
+本应用以 GPL-3.0 发布（见根目录 `LICENSE`），同时包含以下第三方库（运行时/构建期库均为 Apache License 2.0，原文见 `licenses/Apache-2.0.txt`）；字体与素材另见后文各自协议。各库版权归各自作者/贡献者所有（Google / The Android Open Source Project、JetBrains、Square / OkHttp 贡献者、Coil 贡献者等）。
 
 ## 运行时依赖
 

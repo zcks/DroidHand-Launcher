@@ -23,6 +23,12 @@ class UpdateHelperService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // 通知主进程本助手进程已起来：主进程看到 marker 才会退出自己。
+        try {
+            File(applicationContext.cacheDir, "upd_helper_ready")
+                .writeText(System.currentTimeMillis().toString())
+        } catch (_: Exception) {
+        }
         Thread {
             try {
                 // 等主进程真正退出（/proc/<pid> 消失），最多 30 秒。
@@ -34,8 +40,15 @@ class UpdateHelperService : Service() {
                 if (File("/proc/$mainPid").exists()) return@Thread // 主进程没退（异常），不动
                 // root 的 am start 不受后台启动 Activity 限制；helper 挂在 :upd 的 cgroup 里，能活到执行完。
                 val cmd = "am start -n ${packageName}/${MainActivity::class.java.name}"
-                val p = Runtime.getRuntime().exec(arrayOf("/system/bin/su", "-c", cmd))
-                p.waitFor(8, TimeUnit.SECONDS)
+                for (bin in arrayOf("su", "/system/bin/su")) {
+                    val p = try {
+                        Runtime.getRuntime().exec(arrayOf(bin, "-c", cmd))
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    p.waitFor(8, TimeUnit.SECONDS)
+                    return@Thread
+                }
             } catch (e: Exception) {
             } finally {
                 stopSelf()

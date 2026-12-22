@@ -23,8 +23,15 @@ object Resume {
     fun bringToFront(ctx: Context, host: Host): Boolean {
         for (pkg in host.packages) {
             val id = taskIdOf(pkg) ?: continue
-            if (moveTask(ctx, id) && waitOnTop(pkg)) {
-                KeyLog.write("resume ok $pkg task=$id")
+            val moved = moveTask(ctx, id)
+            if (moved) {
+                if (waitOnTop(pkg)) {
+                    KeyLog.write("resume ok $pkg task=$id")
+                    return true
+                }
+                // moveTask 已成功（没抛异常）但栈顶确认慢：不要补 am start（那会重启游戏），
+                // 只有 moveTask 被系统挡下时才走 am start 兜底。
+                KeyLog.write("resume slow $pkg task=$id (moveTask ok, onTop unconfirmed)")
                 return true
             }
             if (SessionGuard.su("am start --activity-reorder-to-front -n $pkg/${host.activity}")) {

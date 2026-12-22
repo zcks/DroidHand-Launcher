@@ -115,6 +115,8 @@ object Sniff {
             for (f in files) {
                 if (++seen > 500) return out
                 if (f.absolutePath == skip) continue
+                val ext = f.extension.lowercase()
+                if (ext !in setOf("nup", "nsp", "xci", "nsz", "xcz", "nx")) continue
                 val format = DumpFormat.of(f.name, false)
                 if (format == DumpFormat.FOLDER) continue
                 // 标题 ID：明文容器读文件表（最准），其余从文件名猜。
@@ -124,17 +126,20 @@ object Sniff {
                     emptyList()
                 }
                 val candidates = tids.ifEmpty { TITLE_ID.find(f.name)?.value?.let { listOf(it) } ?: emptyList() }
-                val best = candidates.mapNotNull { classify(it, baseTid) }.minByOrNull {
+                val ranked = candidates.mapNotNull { tid ->
+                    classify(tid, baseTid)?.let { tid to it }
+                }
+                val pick = ranked.minByOrNull {
                     // 一个文件同时带几个 cnmt 名时（更新包常连本体的 cnmt 一起写），按更具体的归：
                     // DLC > 更新 > 本体。
-                    when (it) {
+                    when (it.second) {
                         Nup.ADDON -> 0
                         Nup.UPDATE -> 1
                         else -> 2
                     }
                 }
-                if (best != null) {
-                    out += Loose(best, candidates.first(), f.absolutePath, f.length(), format)
+                if (pick != null) {
+                    out += Loose(pick.second, pick.first, f.absolutePath, f.length(), format)
                 }
             }
         }

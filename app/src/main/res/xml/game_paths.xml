@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Games live anywhere on the card, so the provider is allowed to serve the whole filesystem.
-     Nothing is shared until an emulator is handed one URI with a one-shot read grant. -->
+<!-- FileProvider 只用于把 cache/update/ 下的自更新 APK 交给系统安装器；
+     不再暴露根目录（当前宿主都走 PATH_EXTRA，不再需要 content:// 游戏文件）。 -->
 <paths>
-    <root-path name="root" path="/" />
-    <external-path name="external" path="." />
+    <cache-path name="update" path="update/" />
 </paths>

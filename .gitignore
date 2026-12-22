@@ -9,8 +9,16 @@ tools/__pycache__/
 .kotlin/
 dist/
 *.apk
+*.aab
 *.keystore
+*.jks
+*.p12
+keystore.properties
+.env
 *.zip
 tools/out/
 signing/
 backups/
+device/
+releases/
+.claude/

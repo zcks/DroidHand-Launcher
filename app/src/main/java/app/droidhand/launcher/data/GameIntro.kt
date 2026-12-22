@@ -52,11 +52,6 @@ object GameIntro {
         "百度百科", "知乎", "游民星空", "3DM", "篝火营地", "IT之家", "手游之家",
     )
 
-    /** 兼容旧调用：此前用于加载本地介绍库，现已无本地库。 */
-    fun init(ctx: Context) {
-        // 保留空函数，避免调用方改动。
-    }
-
     fun fetch(name: String, alt: String? = null): Result? {
         // 只用备注/文件名：NUP 内部标题（alt）解析会串位（有用户实际遇到所有游戏都
         // 变成"合金装备崛起复仇"），不可靠，彻底不用。
@@ -71,11 +66,8 @@ object GameIntro {
         }
         val title = cleanTitle(name)
         if (title.length < 2) return null
-        // Steam's search is English-oriented; asking it about a Chinese-only title just adds
-        // a slow, certain-to-miss round trip.
-        if (Regex("[A-Za-z]{4,}").containsMatchIn(title)) {
-            steam(title)?.let { return Result(it, "Steam") }
-        }
+        // Steam's structured search (steamDetails) already enforces a name-similarity threshold;
+        // do NOT fall back to its loose first-result search (that shows a different game's blurb).
         baidu(title)?.let { return Result(it, "百度") }
         bing(title)?.let { return Result(it, "必应") }
         return null
@@ -88,10 +80,12 @@ object GameIntro {
             .replace(Regex("\\bv?\\d+(\\.\\d+)+\\b", RegexOption.IGNORE_CASE), " ")
         for (tag in listOf(
             "ns特供版", "ns版", "简体中文", "中文版", "汉化版", "整合版",
-            "特供版", "完全版", "豪华版", "简体", "汉化", "整合", "ns", "NSP", "XCI",
+            "特供版", "完全版", "豪华版", "简体", "汉化", "整合",
         )) {
             s = s.replace(Regex("[-_ \\[（]?" + Regex.escape(tag) + "[-_ \\]）]?", RegexOption.IGNORE_CASE), " ")
         }
+        // 纯 ASCII 格式标签必须带边界，否则 "Monster Hunter"/"Genshin" 里的 ns 会被误删。
+        s = s.replace(Regex("(?i)(?:^|[-_\\s\\[（])(?:ns|nsp|xci)(?=$|[-_\\s\\]）])"), " ")
         return s.trim().trim('-', '·', ':', '_').replace(Regex("\\s+"), " ").take(60)
     }
 
@@ -173,28 +167,6 @@ object GameIntro {
         return bestSentence(snippets, keyword(title))
     }
 
-    /** Steam has clean structured copy for whatever it also sells; try that first. */
-    private fun steam(title: String): String? {
-        return try {
-            val q = URLEncoder.encode(title, "UTF-8")
-            val search = get("https://store.steampowered.com/api/storesearch/?term=$q&cc=cn&l=schinese", UA_PC)
-                ?: return null
-            val id = JSONObject(search).optJSONArray("items")?.optJSONObject(0)?.optInt("id") ?: 0
-            if (id <= 0) return null
-            val detail = get("https://store.steampowered.com/api/appdetails?appids=$id&l=schinese", UA_PC)
-                ?: return null
-            val data = JSONObject(detail).optJSONObject(id.toString())?.optJSONObject("data") ?: return null
-            val raw = data.optString("short_description").ifEmpty { data.optString("about_the_game") }
-            val t = tidy(plain(raw))
-            if (CHROME_WORDS.any { t.contains(it, true) }) return null
-            // Steam blurbs are one paragraph; the first sentence is enough for the sheet.
-            val first = Regex("[^。！？!?]{20,180}[。！？!?]").find(t)?.value ?: t
-            tidy(first).take(150).takeIf { it.length >= 20 }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
     /** Tags and entities off, whitespace folded. Baidu uses private-area glyphs without a semicolon. */
     /**
      * Steam 商店中文简介：storesearch 拿 appid → appdetails(l=schinese) 拿
@@ -233,7 +205,7 @@ object GameIntro {
             for (i in 0 until items.length()) {
                 val it = items.getJSONObject(i)
                 val n = it.optString("name")
-                if (Regex("(?i)soundtrack|ost|demo|dlc|pre-purchase|collector|artbook").containsMatchIn(n)) continue
+                if (Regex("(?i)\\b(soundtrack|ost|demo|dlc|pre-purchase|collector|artbook)\\b").containsMatchIn(n)) continue
                 val score = nameSim(normKey(n), key)
                 if (score > bestScore) {
                     bestScore = score

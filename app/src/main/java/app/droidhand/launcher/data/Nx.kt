@@ -4,7 +4,6 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.zip.CRC32C
 
 /**
  * `.nx` 容器（NXFormat）读取器。文件由三部分组成：两份 256 字节的文件头（各占一页，
@@ -104,11 +103,23 @@ object Nx {
 
     private fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
 
-    /** 头部自校验用的是 CRC32C（反射 Castagnoli 多项式），java.util.zip 自带。 */
+    /**
+     * 头部自校验用的是 CRC32C（反射 Castagnoli 多项式 0x82F63B78）。
+     * minSdk 31 而 java.util.zip.CRC32C 是 API 34 才有的类，所以这里用查表实现。
+     */
+    private val CRC32C_TABLE = IntArray(256) { i ->
+        var c = i
+        repeat(8) { c = if ((c and 1) != 0) (c ushr 1) xor 0x82F63B78.toInt() else c ushr 1 }
+        c
+    }
+
     private fun crc32c(data: ByteArray, len: Int): Long {
-        val c = CRC32C()
-        c.update(data, 0, len)
-        return c.value
+        var c = -1
+        val n = minOf(len, data.size)
+        for (i in 0 until n) {
+            c = CRC32C_TABLE[(c xor data[i].toInt()) and 0xFF] xor (c ushr 8)
+        }
+        return c.inv().toLong() and 0xFFFFFFFFL
     }
 
     private fun dotted(v: Long): String =
@@ -315,26 +326,32 @@ object Nx {
         }
         fun table(field: Int, rows: Int, rowSize: Int): Pair<Int, Int> {
             if (rows == 0) return 0 to 0
-            val at = u64(cat, field).toInt()
-            if (at < 128 || at > cat.size || rows * rowSize > cat.size - at) fail("catalog table")
+            val atL = u64(cat, field)
+            if (atL < 128 || atL > cat.size.toLong()) fail("catalog table")
+            val at = atL.toInt()
+            if (rows.toLong() * rowSize > cat.size - at) fail("catalog table")
             return at to rows
         }
         val (appT, appN) = table(48, apps, 80)
         val (progT, progN) = table(56, progs, 64)
         val (snapT, snapN) = table(64, snaps, 120)
         val (locT, locN) = table(72, locs, 24)
-        val poolOff = u64(cat, 96).toInt()
-        val poolSize = u64(cat, 104).toInt()
-        if (poolOff > cat.size || poolSize > cat.size - poolOff) {
+        val poolOffL = u64(cat, 96)
+        val poolSizeL = u64(cat, 104)
+        if (poolOffL < 0 || poolSizeL < 0 || poolOffL > cat.size.toLong() ||
+            poolSizeL > cat.size.toLong() - poolOffL
+        ) {
             lastError = "catalog pool"
             return null
         }
+        val poolOff = poolOffL.toInt()
+        val poolSize = poolSizeL.toInt()
         fun str(refOff: Int, max: Int): String? {
             val off = u32(cat, refOff)
             val len = u32(cat, refOff + 4)
             // 规格的缺省字符串是 0xffffffff / 0。
             if (off == 0xFFFFFFFFL || len == 0L) return null
-            if (off > poolSize || len > poolSize - off) fail("catalog string")
+            if (len > max.toLong() || off > poolSize || len > poolSize - off) fail("catalog string")
             return text(cat, poolOff + off.toInt(), len.toInt())
         }
 
@@ -357,24 +374,25 @@ object Nx {
         val publisher = str(appRow + 36, MAX_TEXT)
 
         // 快照：每个都是游戏的一个完整版本，或一个 DLC。
-        val firstSnap = u32(cat, appRow + 20).toInt()
-        val snapCount = u32(cat, appRow + 24).toInt()
-        if (firstSnap > snapN || snapCount > snapN - firstSnap) {
+        val firstSnapL = u32(cat, appRow + 20)
+        val snapCountL = u32(cat, appRow + 24)
+        if (firstSnapL > snapN.toLong() || snapCountL > snapN.toLong() - firstSnapL) {
             lastError = "snapshot range"
             return null
         }
+        val firstSnap = firstSnapL.toInt()
+        val snapCount = snapCountL.toInt()
         // 0xffffffff 表示"未指名"；保持 Long 不做 toInt，避免哨兵值被折成 -1。
         val shown = u32(cat, appRow + 68)
         var game = appFlags and 1 != 0
-        var hasDlc = appFlags and 2 != 0
-        var hasUpdate = false
         val parts = ArrayList<Part>(snapCount.coerceAtMost(256))
         var newestDisplay: String? = null
+        var newestDisplayVersion = -1L
         var newestVersion = 0L
         for (i in firstSnap until firstSnap + snapCount) {
             val sn = snapT + i * 120
             val type = u8(cat, sn + 4)
-            if (type > 3) continue
+            if (type > 4) continue
             val kind = when (type) {
                 0 -> BASE
                 2 -> ADDON
@@ -383,24 +401,21 @@ object Nx {
             val version = u32(cat, sn + 8)
             val display = str(sn + 24, 256)
             val contentId = if (kind == ADDON && u8(cat, sn + 5) and 2 != 0) u64(cat, sn + 32) else null
-            // 更新独立启动：它指的程序不是主程序（程序表第 12 字节为 0 表示 primary）。
-            // 程序表为空时无从判断，一律按不独立处理。
-            val prog = u32(cat, sn).toInt()
-            val standalone = kind == UPDATE && prog < progN &&
-                    u8(cat, progT + prog * 64 + 12) == 0
-            when (kind) {
-                BASE -> game = true
-                UPDATE -> hasUpdate = true
-                else -> hasDlc = true
-            }
-            if (kind != ADDON && display != null && (newestDisplay == null || version >= newestVersion)) {
-                newestDisplay = display
-                newestVersion = version
+            // 规范 snapshot_type == 3 才是可独立启动的更新（standalone update）。
+            val standalone = kind == UPDATE && type == 3
+            if (kind == BASE) game = true
+            if (kind != ADDON) {
+                if (version > newestVersion) newestVersion = version
+                if (display != null && (newestDisplay == null || version >= newestDisplayVersion)) {
+                    newestDisplay = display
+                    newestDisplayVersion = version
+                }
             }
             parts.add(Part(kind, contentId, version, display, standalone))
         }
+        val hasStandaloneUpdate = parts.any { it.kind == UPDATE && it.standalone }
         // 展示版本：文件自己指名的快照优先，其次是最新的带版本快照；NACP 兜底还可能补上。
-        var versionText = (if (shown != 0xFFFFFFFFL && shown < snapN) {
+        var versionText = (if (shown != 0xFFFFFFFFL && shown >= firstSnapL && shown < firstSnapL + snapCountL) {
             str(snapT + shown.toInt() * 120 + 24, 256)
         } else {
             null
@@ -445,7 +460,7 @@ object Nx {
 
         return Info(
             titleId = String.format(Locale.ROOT, "%016X", appId),
-            game = game || hasUpdate,
+            game = game || hasStandaloneUpdate,
             version = version,
             versionText = versionText,
             name = finalName,

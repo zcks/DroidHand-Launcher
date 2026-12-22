@@ -162,7 +162,7 @@ class PerfHudService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        return b.setSmallIcon(R.drawable.ic_app)
+        return b.setSmallIcon(R.drawable.ic_stat_hud)
             .setContentTitle("DroidHand 性能监控")
             .setContentText("悬浮 HUD 正在运行")
             .setOngoing(true)
@@ -186,7 +186,12 @@ class PerfHudService : Service() {
     private fun addOverlayIfNeeded() {
         if (view != null || !running) return
         val app = applicationContext
-        if (!Settings.canDrawOverlays(app)) return
+        if (!Settings.canDrawOverlays(app)) {
+            KeyLog.write("hud overlay permission missing; stop service")
+            Store.update { if (it.perfHud) it.copy(perfHud = false) else it }
+            stopSelf()
+            return
+        }
         val w = app.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
         val metrics = try { w.currentWindowMetrics.bounds } catch (_: Throwable) { null }
         val sw = metrics?.width()?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
@@ -233,6 +238,8 @@ class PerfHudService : Service() {
         } catch (e: Throwable) {
             android.util.Log.w("DroidHandPerfHud", "add overlay failed: ${e.message}")
             KeyLog.write("hud add fail=${e.message}")
+            Store.update { if (it.perfHud) it.copy(perfHud = false) else it }
+            stopSelf()
         }
     }
 }
@@ -378,6 +385,9 @@ private class HudView(
         layoutMode = nl
         applyBgColor()
         if (layoutChanged || maskChanged) {
+            items = rebuildItems()
+            // 竖屏下增减栏位 / 切换横竖条后重新计算缩放，避免横条超出屏幕。
+            applyScale(computeFitScale())
             items = rebuildItems()
             requestLayout()
             post { repositionAfterResize() }

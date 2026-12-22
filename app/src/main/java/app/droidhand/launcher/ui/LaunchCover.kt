@@ -68,6 +68,7 @@ object LaunchCover {
     private var overlayView: LaunchCoverView? = null
     private var overlayWm: WindowManager? = null
     private var watchJob: Job? = null
+    @Volatile
     private var rootProc: Process? = null
     private var generation = 0
 
@@ -138,8 +139,13 @@ object LaunchCover {
      * - 15 秒还没首帧也撤，让宿主自己的界面/错误提示露出来。
      */
     fun watch(ctx: Context, packages: List<String>, titleId: String?) {
-        val pkg = packages.firstOrNull() ?: return
         val gen = generation
+        val pkg = packages.firstOrNull()
+        if (pkg == null) {
+            // 没有可监测的包名：别让遮罩永久盖着，主线程兜底撤掉（generation 变了说明已被新遮罩顶替）。
+            main.post { if (generation == gen) dismissInternal() }
+            return
+        }
         watchJob?.cancel()
         try { rootProc?.destroy() } catch (_: Exception) {}
         rootProc = null
@@ -197,6 +203,9 @@ object LaunchCover {
                 try { proc?.destroy() } catch (_: Exception) {}
                 if (rootProc === proc) rootProc = null
             }
+            // proc 启动后若直接 EOF 或异常退出（没读到 FRAME/TIMEOUT/宿主主页），也要兜底撤遮罩；
+            // 被新遮罩/取消而结束的协程 isActive=false，不误撤新遮罩。
+            if (isActive) main.post { if (generation == gen) dismissInternal() }
         }
     }
 
@@ -206,10 +215,14 @@ object LaunchCover {
      */
     fun watchStream(ctx: Context, packages: List<String>, timeoutMs: Long = 15_000L) {
         val gen = generation
+        // 空列表没有可等的前台包：先于取消旧任务处理，主线程兜底撤掉本次遮罩。
+        if (packages.isEmpty()) {
+            main.post { if (generation == gen) dismissInternal() }
+            return
+        }
         watchJob?.cancel()
         try { rootProc?.destroy() } catch (_: Exception) {}
         rootProc = null
-        if (packages.isEmpty()) return
         watchJob = scope.launch {
             val deadline = System.currentTimeMillis() + timeoutMs
             var trampolineSince = 0L
@@ -276,7 +289,10 @@ object LaunchCover {
         if (!RootEnhance.active()) return null
         for (bin in arrayOf("su", "/system/bin/su")) {
             try {
-                return Runtime.getRuntime().exec(arrayOf(bin, "-c", script))
+                // stderr 合并进 stdout，避免子进程写满 stderr 管道后阻塞。
+                return ProcessBuilder(bin, "-c", script)
+                    .redirectErrorStream(true)
+                    .start()
             } catch (_: Exception) {
             }
         }

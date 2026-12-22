@@ -40,6 +40,9 @@ class Sfx(private val ctx: Context) {
 
     fun reload(s: Settings) {
         enabled = s.sfxOn
+        for (id in ids.values) {
+            runCatching { pool.unload(id) }
+        }
         ids.clear()
         load(Slot.MOVE, s.sfxMove)
         load(Slot.CONFIRM, s.sfxConfirm)

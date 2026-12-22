@@ -12,6 +12,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -102,12 +103,15 @@ object CapsuleNotify {
                 lines = wrapLines(paint32, msg, maxTextW)
                 paint = paint32
             }
-            val twoLine = lines.size > 1
+            val lineCount = lines.size.coerceAtLeast(1)
+            val multi = lineCount > 1
             val tp = paint.textSize
             val textW = ceil(lines.maxOf { paint.measureText(it) }).coerceAtLeast(1f)
-            val h = (if (twoLine) HEIGHT_2 else HEIGHT_1) * s
+            // 按实际行数计算高度：两行沿用 108，多出来的每行按字体行高递增，不硬截断。
+            val lineH = (paint.descent() - paint.ascent() + 2f * s).coerceAtLeast(1f)
+            val h = if (multi) maxOf(HEIGHT_2 * s, lineCount * lineH + 16f * s) else HEIGHT_1 * s
             val w = pad * 2 + iconSz + gap + textW
-            val radius = if (twoLine) 30f * s else h / 2f
+            val radius = if (multi) 30f * s else h / 2f
 
             val row = LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -130,15 +134,17 @@ object CapsuleNotify {
                 setTextColor(Color.rgb(40, 40, 40))
                 typeface = tf
                 includeFontPadding = false
-                maxLines = lines.size
+                maxLines = lineCount
                 ellipsize = null
                 setLineSpacing(2f * s, 1.0f)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 layoutParams = LinearLayout.LayoutParams(textW.toInt() + 2, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     marginStart = gap.toInt()
                 }
             }
             row.addView(icon)
             row.addView(tv)
+            row.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
 
             val lp = WindowManager.LayoutParams(
                 w.toInt().coerceAtLeast(1),
@@ -157,8 +163,13 @@ object CapsuleNotify {
             wm.addView(row, lp)
             current = row
             currentWm = wm
+            // 自绘悬浮窗不进系统 Toast 的无障碍播报，显示时主动 announce（多行用空格连读）。
+            val spoken = lines.joinToString(" ")
+            row.post { runCatching { row.announceForAccessibility(spoken) } }
 
-            val extra = ((msg.length - 8).coerceAtLeast(0) / 10) * 300L + if (twoLine) 600L else 0L
+            val extra = ((msg.length - 8).coerceAtLeast(0) / 10) * 300L +
+                (if (multi) 600L else 0L) +
+                (lineCount - 2).coerceAtLeast(0) * 500L
             val dur = (1600L + extra).coerceAtMost(4000L)
             val r = Runnable { removeCurrent() }
             hideRunnable = r
@@ -184,8 +195,8 @@ object CapsuleNotify {
     /** 单行放得下就一行；放不下尽量均分成两行（每行不超过 maxW），实在超出的行用省略号收尾。 */
     private fun wrapLines(paint: TextPaint, msg: String, maxW: Float): List<String> {
         if (msg.contains('\n')) {
-            val parts = msg.split('\n', limit = 2)
-            return parts.map { fit(paint, it, maxW) }
+            // 显式换行按实际行数全部拆开（每行超宽只对该行做省略号收敛），不再 limit=2 截掉后续行。
+            return msg.split('\n').map { fit(paint, it, maxW) }
         }
         if (paint.measureText(msg) <= maxW) return listOf(msg)
         var bestSplit = -1

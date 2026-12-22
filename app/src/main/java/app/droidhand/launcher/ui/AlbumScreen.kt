@@ -156,17 +156,19 @@ fun AlbumScreen(
     }
 
     if (viewing >= 0 && shots.isNotEmpty()) {
-        val shot = shots[viewing.coerceIn(0, shots.lastIndex)]
+        // 过滤/删除后 viewing 可能越界：渲染、计数与回调都统一用它。
+        val effective = viewing.coerceIn(0, shots.lastIndex)
+        val shot = shots[effective]
         // 点画面切换提示显示；左右滑动切上一张/下一张（触屏）。
-        var hintsVisible by remember(viewing) { mutableStateOf(true) }
+        var hintsVisible by remember(effective) { mutableStateOf(true) }
         Box(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .pointerInput(viewing, shots.size) {
+                .pointerInput(effective, shots.size) {
                     detectTapGestures(onTap = { hintsVisible = !hintsVisible })
                 }
-                .pointerInput(viewing, shots.size) {
+                .pointerInput(effective, shots.size) {
                     var dragX = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { dragX = 0f },
@@ -210,7 +212,7 @@ fun AlbumScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "${viewing + 1} / ${shots.size}",
+                    "${effective + 1} / ${shots.size}",
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 22.sp
                 )
@@ -238,7 +240,7 @@ fun AlbumScreen(
                 } else if (shot.isVideo) {
                     AlbumHint(
                         "A", "播放",
-                        onClick = { onPlay(viewing.coerceIn(0, shots.lastIndex)) },
+                        onClick = { onPlay(effective) },
                     )
                 }
                 if (!pickAvatar) AlbumHint("+", "选项", onClick = onMenu)
@@ -296,7 +298,7 @@ fun AlbumScreen(
                     sortLabel,
                     color = c.sub,
                     fontSize = 28.sp,
-                    modifier = Modifier.pointerInput(Unit) {
+                    modifier = Modifier.pointerInput(sortNewest) {
                         detectTapGestures { onSelector(if (sortNewest) 0 else 1) }
                     }
                 )
@@ -307,7 +309,7 @@ fun AlbumScreen(
                     "$filterLabel（${shots.size}）",
                     color = filterColor,
                     fontSize = 28.sp,
-                    modifier = Modifier.pointerInput(Unit) {
+                    modifier = Modifier.pointerInput(filter) {
                         detectTapGestures { onSelector(2 + filter) }
                     }
                 )
@@ -318,7 +320,7 @@ fun AlbumScreen(
                     storageLabel,
                     color = storageColor,
                     fontSize = 28.sp,
-                    modifier = Modifier.pointerInput(Unit) {
+                    modifier = Modifier.pointerInput(storage) {
                         detectTapGestures { onSelector(5 + storage) }
                     }
                 )
@@ -372,15 +374,23 @@ fun AlbumScreen(
     }
 
         if (selOpen) {
-            AlbumSelector(
-                index = selIndex,
-                sortNewest = sortNewest,
-                filter = filter,
-                storage = storage,
-                onPick = onPick,
-                modifier = Modifier
-                    .offset(x = 231.dp, y = 170.dp)
-            )
+            // 全屏遮罩吞掉触摸，点面板外留白不会穿透到底层网格（参考 AlbumActionSheet）。
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xB3000000))
+                    .blockTouches()
+            ) {
+                AlbumSelector(
+                    index = selIndex,
+                    sortNewest = sortNewest,
+                    filter = filter,
+                    storage = storage,
+                    onPick = onPick,
+                    modifier = Modifier
+                        .offset(x = 231.dp, y = 170.dp)
+                )
+            }
         }
     }
 
@@ -445,8 +455,8 @@ private fun AlbumSelector(
                     Modifier
                         .fillMaxWidth()
                         .height(ALBUM_SEL_ROW)
-                        .padding(start = ALBUM_SEL_TEXT_X, end = ALBUM_SEL_RADIO_END)
-                        .pointerInput(i) { detectTapGestures { onPick(i) } },
+                        .pointerInput(i) { detectTapGestures { onPick(i) } }
+                        .padding(start = ALBUM_SEL_TEXT_X, end = ALBUM_SEL_RADIO_END),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -500,9 +510,10 @@ private fun AlbumCell(
         if (selected) {
             // 环画在格子外 10px，靠 Lazy 布局只在 viewport 边缘裁剪、不逐格裁剪来露出
             Canvas(Modifier.matchParentSize()) {
-                val g = ALBUM_SEL_GROW.value * s
-                val ring = ALBUM_SEL_RING.value * s
-                val outerR = radius.value + g
+                // Canvas 里的 size/Offset 都是 px；dp×s 必须经 toPx() 按当前密度换算（uiScale≠1 时不至于错位）。
+                val g = (ALBUM_SEL_GROW * s).toPx()
+                val ring = (ALBUM_SEL_RING * s).toPx()
+                val outerR = radius.toPx() + g
                 val w = size.width
                 val h = size.height
                 // 环内缘到图之间的白色间隙（4~5px）

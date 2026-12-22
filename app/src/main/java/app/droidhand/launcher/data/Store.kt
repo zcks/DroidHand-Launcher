@@ -52,12 +52,10 @@ data class Settings(
     /** Index into [users]; the one whose row is on the home screen. */
     val current: Int = 0,
     val roots: List<String> = emptyList(),
-    /** Also scan the default ROM folders of the emulators installed on the device. */
-    val autoScanHosts: Boolean = true,
     /**
-     * End the emulator's processes when the user comes back to HOME from a game.
+     * End the host's processes when the user comes back to HOME from a game.
      * 默认关：回前端只是去开别的应用，不等于不玩了；要不要回收内存由用户自己决定
-     * （设置 →「回到前端时结束模拟器」）。开着它时「正在游玩」徽标只闪一下就消失。
+     * （设置 →「回到前端时结束宿主」）。开着它时「正在游玩」徽标只闪一下就消失。
      */
     val autoKillHost: Boolean = false,
     /**
@@ -87,11 +85,6 @@ data class Settings(
     val homeOrder: List<String> = emptyList(),
     /** 资料库排序：0 名称 / 1 最近游玩 / 2 游玩时长 / 3 宿主（全局偏好，不随用户切换）。 */
     val libSort: Int = 0,
-    /**
-     * 「宿主接入」里为每个宿主选的前端清单目录（host id → 目录路径）。空 = 不读清单，
-     * 一切照旧；选了就按 [FrontendExport] 读，给磁贴补「已准备」状态。
-     */
-    val exportDirs: Map<String, String> = emptyMap(),
     /** 不在当前用户的用户们的私人数据，keyed by User.id；当前用户的在顶层字段里。 */
     val profiles: Map<String, UserSave> = emptyMap(),
     val lastPlayed: Map<String, Long> = emptyMap(),
@@ -193,15 +186,16 @@ data class Settings(
      */
     fun switchTo(index: Int): Settings {
         if (index !in users.indices || index == current) return this
+        val cur = users.getOrNull(current) ?: return this
         val map = profiles.toMutableMap()
-        map[users[current].id] = snapshot()
+        map[cur.id] = snapshot()
         val next = map[users[index].id] ?: UserSave()
         map[users[index].id] = next
         return restore(next).copy(profiles = map, current = index)
     }
 
     fun hostOf(entry: GameEntry): Host =
-        hostOverride[entry.key]?.let { Host.of(it) } ?: entry.host
+        hostOverride[entry.key]?.let { Host.ofOrNull(it) } ?: entry.host
 
     /** The user's renamed title wins over whatever the file name (or the dump) said. */
     fun displayName(entry: GameEntry): String = gameNames[entry.key]?.takeIf { it.isNotBlank() } ?: entry.name
@@ -215,10 +209,15 @@ data class Settings(
 fun Settings.statsFor(g: GameEntry): Pair<Long, Long?> {
     val tid = g.titleId?.uppercase()
     val bn = normBase(g.path)
-    fun match(k: String): Boolean =
-        k == g.key ||
-            (tid != null && (k.equals("tid:$tid", true) || k.uppercase().contains(tid))) ||
-            (bn.isNotEmpty() && normBase(k) == bn)
+    fun match(k: String): Boolean {
+        if (k == g.key) return true
+        if (tid != null && (k.equals("tid:$tid", true) || k.uppercase().contains(tid))) return true
+        if (tid != null) {
+            val otherTid = Regex("[0-9a-fA-F]{16}").find(k)?.value?.uppercase()
+            if (otherTid != null && otherTid != tid) return false
+        }
+        return bn.isNotEmpty() && normBase(k) == bn
+    }
     var total = 0L
     var last: Long? = null
     for ((k, v) in playtime) {
@@ -259,9 +258,11 @@ fun Settings.rekeyByTitleIds(games: List<GameEntry>): Settings {
     for (g in games) {
         val bn = normBase(g.path)
         if (bn.isEmpty()) continue
-        val existing = keyByBase[bn]
-        if (existing == null) keyByBase[bn] = g.key
-        else if (existing != g.key) keyByBase[bn] = null  // 同名歧义不自动迁移
+        if (!keyByBase.containsKey(bn)) {
+            keyByBase[bn] = g.key
+        } else if (keyByBase[bn] != g.key) {
+            keyByBase[bn] = null  // 同名歧义不自动迁移（后续同名也保持 null）
+        }
     }
     val cache = HashMap<String, String?>()
     fun target(old: String): String? {
@@ -281,15 +282,15 @@ fun Settings.rekeyByTitleIds(games: List<GameEntry>): Settings {
     fun <V> Map<String, V>.remap(merge: (V, V) -> V): Map<String, V> {
         val out = LinkedHashMap<String, V>()
         var changed = false
+        // 先放入“当前 key”的值，再迁移旧 key 合并进来，避免迭代顺序导致旧值覆盖当前值。
         for ((k, v) in this) {
-            val t = target(k)
-            if (t == null) {
-                out[k] = v
-            } else {
-                changed = true
-                val cur = out[t]
-                out[t] = if (cur == null) v else merge(cur, v)
-            }
+            if (target(k) == null) out[k] = v
+        }
+        for ((k, v) in this) {
+            val t = target(k) ?: continue
+            changed = true
+            val cur = out[t]
+            out[t] = if (cur == null) v else merge(cur, v)
         }
         return if (changed) out else this
     }
@@ -365,11 +366,11 @@ object Store {
         // 1.0.286：前端自己维护的共享游戏目录（不再猜宿主默认 ROM 目录）。
         SharedGames.ensure()
         sp = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        val loadedUsers = readUsers()
         var s = Settings(
-            users = readUsers(),
-            current = sp.getInt("currentUser", 0),
+            users = loadedUsers,
+            current = sp.getInt("currentUser", 0).coerceIn(0, loadedUsers.lastIndex),
             roots = readList("roots"),
-            autoScanHosts = sp.getBoolean("autoScanHosts", true),
             autoKillHost = sp.getBoolean("autoKillHost", false),
             rootEnhance = sp.getBoolean("rootEnhance", true),
             covers = readMap("covers"),
@@ -384,7 +385,6 @@ object Store {
             libHidden = readList("libHidden"),
             homeOrder = readList("homeOrder"),
             libSort = sp.getInt("libSort", 0),
-            exportDirs = readMap("exportDirs"),
             lastPlayed = readMap("lastPlayed").mapValues { it.value.toLongOrNull() ?: 0L },
             playtime = readMap("playtime").mapValues { it.value.toLongOrNull() ?: 0L },
             dark = sp.getBoolean("dark", false),
@@ -428,9 +428,12 @@ object Store {
             profiles = readProfiles(),
         )
         // 1.0.291：共享游戏目录 DroidHand 是固定根目录，不放在可删除的「扫描目录」列表里；
-        // 旧版本把它写进 roots 的，这里顺手清理掉（列表里只留用户额外添加的目录）。
-        SharedGames.ensure()
-        val extraRoots = s.roots.filter { it != SharedGames.DIR }
+        // 旧版本把它写进 roots 的（含尾斜杠/别名路径）这里按规范路径清理掉。
+        val sharedKey = runCatching { File(SharedGames.DIR).canonicalPath }.getOrElse { SharedGames.DIR }
+        val extraRoots = s.roots.filter { path ->
+            val key = runCatching { File(path).canonicalPath }.getOrElse { path }
+            key != sharedKey
+        }
         if (extraRoots.size != s.roots.size) {
             s = s.copy(roots = extraRoots)
             writeList("roots", extraRoots)
@@ -440,67 +443,69 @@ object Store {
         running.value = runningOrNull()
     }
 
+    private val updateLock = Any()
+
     fun update(block: (Settings) -> Settings) {
-        val next = block(state.value)
-        RootEnhance.setEnabled(next.rootEnhance)
-        state.value = next
-        val ed = sp.edit()
-        ed
-            .putBoolean("autoScanHosts", next.autoScanHosts)
-            .putBoolean("autoKillHost", next.autoKillHost)
-            .putBoolean("rootEnhance", next.rootEnhance)
-            .putBoolean("dark", next.dark)
-            .putFloat("uiScale", next.uiScale)
-            .putFloat("fontScale", next.fontScale)
-            .putBoolean("glassOn", next.glassOn)
-            .putBoolean("firstRunSeen", next.firstRunSeen)
-            .putBoolean("lockGear", next.lockGear)
-            .putBoolean("lockOnWake", next.lockOnWake)
-            .putInt("unlockTaps", next.unlockTaps)
-            .putInt("idleSaverMin", next.idleSaverMin)
-            .putInt("sleepTimerMin", next.sleepTimerMin)
-            .putString("recentDir", next.recentDir)
-            .putBoolean("homeFx", next.homeFx)
-            .putString("fontPath", next.fontPath)
-            .putString("sfxMove", next.sfxMove)
-            .putString("sfxConfirm", next.sfxConfirm)
-            .putString("sfxBack", next.sfxBack)
-            .putBoolean("sfxOn", next.sfxOn)
-            .putString("remoteWakeUrl", next.remoteWakeUrl)
-            .putString("remoteWakeToken", next.remoteWakeToken)
-            .putBoolean("netCover", next.netCover)
-            .putBoolean("netIntro", next.netIntro)
-            .putString("updateUrl", next.updateUrl)
-            .putString("coverBase", next.coverBase)
-            .putBoolean("perfHud", next.perfHud)
-            .putInt("perfHudX", next.perfHudX)
-            .putInt("perfHudY", next.perfHudY)
-            .putInt("perfHudSide", next.perfHudSide)
-            .putInt("perfHudAlpha", next.perfHudAlpha)
-            .putInt("perfHudItems", next.perfHudItems)
-            .putBoolean("perfHudItemsV2", true)
-            .putBoolean("perfHudItemsV3", true)
-            .putInt("perfHudLayout", next.perfHudLayout)
-            .putInt("currentUser", next.current)
-            .putInt("libSort", next.libSort)
-        putList(ed, "roots", next.roots)
-        putMap(ed, "covers", next.covers)
-        putMap(ed, "hostOverride", next.hostOverride)
-        putMap(ed, "kindOverride", next.kindOverride)
-        putMap(ed, "gameNames", next.gameNames)
-        putMap(ed, "hostArgs", next.hostArgs)
-        putMap(ed, "gameArgs", next.gameArgs)
-        putMap(ed, "intros", next.descriptions)
-        putList(ed, "homePins", next.homePins)
-        putList(ed, "homeHidden", next.homeHidden)
-        putList(ed, "libHidden", next.libHidden)
-        putList(ed, "homeOrder", next.homeOrder)
-        putMap(ed, "exportDirs", next.exportDirs)
-        putMapLong(ed, "lastPlayed", next.lastPlayed)
-        putMapLong(ed, "playtime", next.playtime)
-        putUsers(ed, next.users)
-        putProfiles(ed, next.profiles)
-        ed.apply()
+        synchronized(updateLock) {
+            val next = block(state.value)
+            RootEnhance.setEnabled(next.rootEnhance)
+            state.value = next
+            val ed = sp.edit()
+            ed
+                .putBoolean("autoKillHost", next.autoKillHost)
+                .putBoolean("rootEnhance", next.rootEnhance)
+                .putBoolean("dark", next.dark)
+                .putFloat("uiScale", next.uiScale)
+                .putFloat("fontScale", next.fontScale)
+                .putBoolean("glassOn", next.glassOn)
+                .putBoolean("firstRunSeen", next.firstRunSeen)
+                .putBoolean("lockGear", next.lockGear)
+                .putBoolean("lockOnWake", next.lockOnWake)
+                .putInt("unlockTaps", next.unlockTaps)
+                .putInt("idleSaverMin", next.idleSaverMin)
+                .putInt("sleepTimerMin", next.sleepTimerMin)
+                .putString("recentDir", next.recentDir)
+                .putBoolean("homeFx", next.homeFx)
+                .putString("fontPath", next.fontPath)
+                .putString("sfxMove", next.sfxMove)
+                .putString("sfxConfirm", next.sfxConfirm)
+                .putString("sfxBack", next.sfxBack)
+                .putBoolean("sfxOn", next.sfxOn)
+                .putString("remoteWakeUrl", next.remoteWakeUrl)
+                .putString("remoteWakeToken", next.remoteWakeToken)
+                .putBoolean("netCover", next.netCover)
+                .putBoolean("netIntro", next.netIntro)
+                .putString("updateUrl", next.updateUrl)
+                .putString("coverBase", next.coverBase)
+                .putBoolean("perfHud", next.perfHud)
+                .putInt("perfHudX", next.perfHudX)
+                .putInt("perfHudY", next.perfHudY)
+                .putInt("perfHudSide", next.perfHudSide)
+                .putInt("perfHudAlpha", next.perfHudAlpha)
+                .putInt("perfHudItems", next.perfHudItems)
+                .putBoolean("perfHudItemsV2", true)
+                .putBoolean("perfHudItemsV3", true)
+                .putInt("perfHudLayout", next.perfHudLayout)
+                .putInt("currentUser", next.current)
+                .putInt("libSort", next.libSort)
+            putList(ed, "roots", next.roots)
+            putMap(ed, "covers", next.covers)
+            putMap(ed, "hostOverride", next.hostOverride)
+            putMap(ed, "kindOverride", next.kindOverride)
+            putMap(ed, "gameNames", next.gameNames)
+            putMap(ed, "hostArgs", next.hostArgs)
+            putMap(ed, "gameArgs", next.gameArgs)
+            putMap(ed, "intros", next.descriptions)
+            putList(ed, "homePins", next.homePins)
+            putList(ed, "homeHidden", next.homeHidden)
+            putList(ed, "libHidden", next.libHidden)
+            putList(ed, "homeOrder", next.homeOrder)
+            putMapLong(ed, "lastPlayed", next.lastPlayed)
+            putMapLong(ed, "playtime", next.playtime)
+            putUsers(ed, next.users)
+            putProfiles(ed, next.profiles)
+            ed.apply()
+        }
     }
 
     fun markPlayed(entry: GameEntry) = markPlayedKey(entry.key)
@@ -764,18 +769,34 @@ object Store {
     }
 
     /** Copies a font the user picked into app storage; the picker's URI may not outlive a reboot. */
-    fun importFont(ctx: Context, uri: Uri): String? = try {
-        val target = File(dir("fonts"), "ui.ttf")
-        val input = ctx.contentResolver.openInputStream(uri) ?: return null
-        input.use { i -> target.outputStream().use { o -> i.copyTo(o) } }
-        if (target.length() < 4096L) {
-            target.delete()
+    fun importFont(ctx: Context, uri: Uri): String? {
+        return try {
+            val fontDir = dir("fonts")
+            val out = File(fontDir, "ui_${System.currentTimeMillis()}.ttf")
+            val tmp = File(fontDir, out.name + ".tmp")
+            try {
+                val input = ctx.contentResolver.openInputStream(uri) ?: return null
+                input.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                if (tmp.length() < 4096L) {
+                    tmp.delete()
+                    return null
+                }
+                if (!tmp.renameTo(out)) {
+                    tmp.delete()
+                    return null
+                }
+            } catch (e: Exception) {
+                tmp.delete()
+                throw e
+            }
+            // 新文件已就位后再清旧字体，失败不会把原字体删掉。
+            fontDir.listFiles()
+                ?.filter { it.isFile && it.name != out.name && (it.name == "ui.ttf" || it.name.startsWith("ui_")) }
+                ?.forEach { it.delete() }
+            out.absolutePath
+        } catch (e: Exception) {
             null
-        } else {
-            target.absolutePath
         }
-    } catch (e: Exception) {
-        null
     }
 
     /** Moves a cover found online into app storage under the same name a picked one gets. */
@@ -816,48 +837,68 @@ object Store {
             "back" to listOf("back", "cancel", "return", "esc", "sebtncancel"),
         )
         var n = 0
-        var next = state.value
+        val imported = HashMap<String, String>()
         for ((slot, names) in slots) {
             val hit = folder.listFiles()?.firstOrNull { f ->
                 f.isFile && f.extension.lowercase() in exts &&
                     f.nameWithoutExtension.lowercase() in names
             } ?: continue
             try {
-                val out = File(dir("sounds"), "$slot." + hit.extension.lowercase())
-                hit.inputStream().use { i -> out.outputStream().use { o -> i.copyTo(o) } }
-                val path = out.absolutePath
-                next = when (slot) {
-                    "move" -> next.copy(sfxMove = path)
-                    "confirm" -> next.copy(sfxConfirm = path)
-                    else -> next.copy(sfxBack = path)
+                val soundDir = dir("sounds")
+                val out = File(soundDir, "${slot}_${System.currentTimeMillis()}." + hit.extension.lowercase())
+                val tmp = File(soundDir, out.name + ".tmp")
+                hit.inputStream().use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                if (tmp.length() < 256L || !tmp.renameTo(out)) {
+                    tmp.delete()
+                    continue
                 }
+                soundDir.listFiles()
+                    ?.filter { it.isFile && it.name != out.name &&
+                        (it.name.substringBefore('.') == slot || it.name.startsWith("${slot}_")) }
+                    ?.forEach { it.delete() }
+                imported[slot] = out.absolutePath
                 n++
             } catch (e: Exception) {
             }
         }
-        if (n > 0) update { next }
+        if (n > 0) update { s ->
+            var c = s
+            imported["move"]?.let { c = c.copy(sfxMove = it) }
+            imported["confirm"]?.let { c = c.copy(sfxConfirm = it) }
+            imported["back"]?.let { c = c.copy(sfxBack = it) }
+            c
+        }
         return n
     }
 
-    fun importSound(ctx: Context, uri: Uri, slot: String): String? = try {
-        // 保留原扩展名：SoundPool / MediaPlayer 认后缀来决定解码器，统一写 .m4a 会让 wav/ogg 解不出来。
-        val name = uri.lastPathSegment?.substringAfterLast('/') ?: ""
-        val ext = name.substringAfterLast('.', "").lowercase()
-            .takeIf { it in setOf("wav", "ogg", "mp3", "m4a", "flac") } ?: "ogg"
-        val dir = dir("sounds")
-        // 同一槽位换格式时清掉旧文件，避免 ConfigBackup 带走两份
-        dir.listFiles()?.filter { it.nameWithoutExtension == slot }?.forEach { it.delete() }
-        val out = File(dir, "$slot.$ext")
-        val input = ctx.contentResolver.openInputStream(uri) ?: return null
-        input.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
-        if (out.length() < 256L) {
-            out.delete()
-            null
-        } else {
+    fun importSound(ctx: Context, uri: Uri, slot: String): String? {
+        return try {
+            // 保留原扩展名：SoundPool / MediaPlayer 认后缀来决定解码器，统一写 .m4a 会让 wav/ogg 解不出来。
+            val name = uri.lastPathSegment?.substringAfterLast('/') ?: ""
+            val ext = name.substringAfterLast('.', "").lowercase()
+                .takeIf { it in setOf("wav", "ogg", "mp3", "m4a", "flac") } ?: "ogg"
+            val soundDir = dir("sounds")
+            val out = File(soundDir, "${slot}_${System.currentTimeMillis()}.$ext")
+            val tmp = File(soundDir, out.name + ".tmp")
+            val input = ctx.contentResolver.openInputStream(uri) ?: return null
+            input.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+            if (tmp.length() < 256L) {
+                tmp.delete()
+                return null
+            }
+            if (!tmp.renameTo(out)) {
+                tmp.delete()
+                return null
+            }
+            // 新文件已成功落盘后再清掉旧槽位文件
+            soundDir.listFiles()
+                ?.filter { it.isFile && it.name != out.name &&
+                    (it.name.substringBefore('.') == slot || it.name.startsWith("${slot}_")) }
+                ?.forEach { it.delete() }
             out.absolutePath
+        } catch (e: Exception) {
+            null
         }
-    } catch (e: Exception) {
-        null
     }
 
     fun clearSounds() = update { it.copy(sfxMove = null, sfxConfirm = null, sfxBack = null) }

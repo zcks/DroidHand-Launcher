@@ -71,15 +71,30 @@ class MainActivity : ComponentActivity() {
         }
         Store.init(applicationContext)
         // 蓝牙二级页（已配对设备 / 当前连接设备名）要读 BluetoothAdapter，Android 12+ 需要 BLUETOOTH_CONNECT 运行时授权。
+        val needed = ArrayList<String>()
         if (android.os.Build.VERSION.SDK_INT >= 31 &&
             checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            runCatching { requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 1001) }
+            needed.add(android.Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) needed.add(android.Manifest.permission.POST_NOTIFICATIONS)
+            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) needed.add(android.Manifest.permission.READ_MEDIA_IMAGES)
+            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) needed.add(android.Manifest.permission.READ_MEDIA_VIDEO)
+        }
+        if (needed.isNotEmpty()) {
+            runCatching { requestPermissions(needed.toTypedArray(), 1001) }
         }
         // HOME 长按/短按的旁路监听（getevent）：只复用此前用户主动操作得到的 root 缓存，启动时不探测权限。
         startHomeMonitor()
-        // 全局长按返回键截图：把本应用的无障碍按键过滤服务加入系统已启用列表（保留已有服务）。
+        // 背键服务：把本应用的无障碍按键过滤服务加入系统已启用列表（保留已有服务）。
         Thread({ ScreenshotAccessibility.ensureEnabled(applicationContext) }, "droidhand-a11y").apply { isDaemon = true }.start()
         // 让「字体缩放」在 >100% 时也按线性放大（Compose 默认走非线性表，大字号几乎不动）
         app.droidhand.launcher.ui.FontScaleLinear.install()

@@ -22,13 +22,18 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.io.StringReader
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -79,9 +84,11 @@ object MoonlightList {
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wakeJobs = ConcurrentHashMap<String, Job>()
+    private val refreshMutex = Mutex()
     private val appNames = ConcurrentHashMap<String, Map<Int, String>>()
     private val lastRttProbe = AtomicLong(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val UUID_RE = Regex("[0-9A-Fa-f-]{1,64}")
 
     data class Address(val host: String, val port: Int)
 
@@ -153,6 +160,10 @@ object MoonlightList {
      * preferHostUuid：刚直连同步过的主机优先用 DroidHand 自己的缓存。
      */
     suspend fun refresh(ctx: Context, preferHostUuid: String? = null): Boolean = withContext(Dispatchers.IO) {
+        refreshMutex.withLock { refreshLocked(ctx, preferHostUuid) }
+    }
+
+    private suspend fun refreshLocked(ctx: Context, preferHostUuid: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (!RootEnhance.enabled) {
             clearHosts("需要开启 Root 增强（设置 → 系统与高级）后读取 Moonlight 主机")
             return@withContext false
@@ -273,7 +284,7 @@ object MoonlightList {
                 ) else it
             }
             val changed = updated != hosts
-            _hosts.value = updated
+            if (changed) _hosts.value = updated
             return@withContext changed
         }
         val results = coroutineScope {
@@ -281,22 +292,23 @@ object MoonlightList {
         }
         val byId = results.associateBy { it.uuid }
         var hostsChanged = false
-        val updated = _hosts.value.map { h ->
-            val r = byId[h.uuid] ?: return@map h
-            val nr = h.copy(
-                online = r.online,
-                rttMs = r.rttMs,
-                activeAddress = if (r.online) r.activeAddress else null,
-                connectionKind = if (r.online) r.connectionKind else null,
-                mac = h.mac ?: r.mac,
-                runningAppName = if (r.online) r.runningApp else null,
-                runningAppId = if (r.online) r.runningAppId else null,
-                wakeError = if (r.online) null else h.wakeError,
-            )
-            if (nr != h) hostsChanged = true
-            nr
+        _hosts.update { list ->
+            list.map { h ->
+                val r = byId[h.uuid] ?: return@map h
+                val nr = h.copy(
+                    online = r.online,
+                    rttMs = r.rttMs,
+                    activeAddress = if (r.online) r.activeAddress else null,
+                    connectionKind = if (r.online) r.connectionKind else null,
+                    mac = h.mac ?: r.mac,
+                    runningAppName = if (r.online) r.runningApp else null,
+                    runningAppId = if (r.online) r.runningAppId else null,
+                    wakeError = if (r.online) null else h.wakeError,
+                )
+                if (nr != h) hostsChanged = true
+                nr
+            }
         }
-        if (hostsChanged) _hosts.value = updated
         hostsChanged
     }
 
@@ -326,8 +338,9 @@ object MoonlightList {
         val best = probed.minByOrNull { it.second }
         val bestAddr = best?.first
         val resolvedMac = if (host.mac == null) {
-            val ip = bestAddr?.host ?: host.addresses.firstOrNull { isLanIpv4(it.host) }?.host
-            ip?.let { arpMac(it) }
+            val lan = (bestAddr?.takeIf { isLanIpv4(it.host) }
+                ?: host.addresses.firstOrNull { isLanIpv4(it.host) })
+            lan?.host?.let { arpMac(it) }
         } else null
         if (best == null || bestAddr == null) return ProbeResult(host.uuid, false, null, null, null, resolvedMac, null, null)
         val runningId = best.third.currentGame
@@ -397,7 +410,7 @@ object MoonlightList {
             c.requestMethod = "GET"
             try {
                 if (c.responseCode != 200) return null
-                val text = c.inputStream.bufferedReader().use { it.readText() }
+                val text = c.inputStream.use { it.readTextCapped(256 * 1024) }
                 val state = Regex("<state>\\s*([^<]+?)\\s*</state>").find(text)?.groupValues?.get(1)?.trim()
                 val rawId = Regex("<currentgame>\\s*(\\d+)\\s*</currentgame>").find(text)?.groupValues?.get(1)?.toIntOrNull()
                 val id = if (state != null && state.endsWith("_SERVER_BUSY")) rawId?.takeIf { it > 0 } else null
@@ -447,9 +460,12 @@ object MoonlightList {
                     }
                 }.awaitAll().toMap()
             }
-            _hosts.value = _hosts.value.map { h ->
-                val r = rtts[h.uuid] ?: return@map h
-                if (h.online && h.rttMs != r) h.copy(rttMs = r) else h
+            _hosts.update { list ->
+                list.map { h ->
+                    if (!rtts.containsKey(h.uuid)) return@map h
+                    val r = rtts[h.uuid]
+                    if (h.online && h.rttMs != r) h.copy(rttMs = r) else h
+                }
             }
         }
     }
@@ -543,7 +559,7 @@ object MoonlightList {
             conn.setRequestProperty("Connection", "close")
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                ?.use { it.readTextCapped(64 * 1024) }.orEmpty()
             conn.disconnect()
             if (code == 200 && Regex("<cancel>\\s*1\\s*</cancel>").containsMatchIn(body)) {
                 sp.edit().clear().apply()
@@ -574,15 +590,23 @@ object MoonlightList {
         val appCtx = ctx.applicationContext
         scope.launch {
             val qr = quitActiveStream(appCtx)
-            if (qr.ok) {
+            // 用户明确点了「退出串流」：即使 PC 侧 /cancel 失败/主机离线，也结束本地 Moonlight
+            // 并回主页，避免被卡在串流画面里反复自动重连。
+            if (qr.ok || RootEnhance.active()) {
                 try {
                     val pkg = hostPkg(appCtx)
-                    if (pkg != null && !hasActiveSession(appCtx)) {
-                        SessionGuard.su("am force-stop $pkg")
+                    if (pkg != null) {
+                        val pids = SessionGuard.suOut("pidof ${sq(pkg)}", 2_000L)?.trim().orEmpty()
+                        if (pids.isNotEmpty()) SessionGuard.su("am force-stop $pkg")
                     }
                 } catch (_: Exception) {
                 }
+                appCtx.getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
                 clearRunningState()
+                val finalResult = if (qr.ok) qr else QuitResult(
+                    ok = true,
+                    message = qr.message?.let { "已结束本地串流（$it）" } ?: "已结束本地串流",
+                )
                 mainHandler.post {
                     runCatching {
                         appCtx.startActivity(
@@ -591,7 +615,7 @@ object MoonlightList {
                             )
                         )
                     }
-                    onResult(qr)
+                    onResult(finalResult)
                 }
             } else {
                 mainHandler.post { onResult(qr) }
@@ -601,11 +625,16 @@ object MoonlightList {
 
     // ---- /applist 直连同步（只解析 Desktop AppId） ---------------------------
 
-    private fun appListCacheFile(ctx: Context, uuid: String): File =
-        File(ctx.cacheDir, "moonlight/applist/$uuid.xml")
+    private fun appListCacheFile(ctx: Context, uuid: String): File {
+        val safe = if (UUID_RE.matches(uuid)) uuid else uuid.replace(Regex("[^0-9A-Fa-f-]"), "_")
+        val dir = File(ctx.cacheDir, "moonlight/applist").apply { mkdirs() }
+        val f = File(dir, "$safe.xml")
+        return f
+    }
 
     private fun readCachedAppList(ctx: Context, uuid: String): String? = try {
-        appListCacheFile(ctx, uuid).takeIf { it.isFile && it.length() > 0L }?.readText()
+        appListCacheFile(ctx, uuid).takeIf { it.isFile && it.length() > 0L }
+            ?.inputStream()?.use { it.readTextCapped(2 * 1024 * 1024) }
     } catch (_: Exception) {
         null
     }
@@ -613,7 +642,7 @@ object MoonlightList {
     private fun saveCachedAppList(ctx: Context, uuid: String, xml: String): Boolean = try {
         val f = appListCacheFile(ctx, uuid)
         f.parentFile?.mkdirs()
-        val tmp = File(f.parentFile, "$uuid.xml.tmp")
+        val tmp = File(f.parentFile, "${f.name}.${System.nanoTime()}.tmp")
         tmp.writeText(xml)
         if (tmp.renameTo(f)) true else {
             tmp.copyTo(f, overwrite = true)
@@ -660,7 +689,7 @@ object MoonlightList {
             conn.setRequestProperty("Connection", "close")
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                ?.use { it.readTextCapped(2 * 1024 * 1024) }.orEmpty()
             conn.disconnect()
             if (code == 200 && body.contains("<App")) {
                 if (!saveCachedAppList(ctx, uuid, body)) {
@@ -830,8 +859,13 @@ object MoonlightList {
             try {
                 val code = c.responseCode
                 val body = (if (code in 200..299) c.inputStream else c.errorStream)
-                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (code in 200..299 && body.contains("\"ok\"")) {
+                    ?.use { it.readTextCapped(64 * 1024) }.orEmpty()
+                val ok = try {
+                    JSONObject(body).optBoolean("ok", false)
+                } catch (_: Exception) {
+                    false
+                }
+                if (code in 200..299 && ok) {
                     null
                 } else if (code == 401) {
                     "远程唤醒失败：密钥不正确（401）"
@@ -932,7 +966,7 @@ object MoonlightList {
     }
 
     private fun updateHost(uuid: String, block: (Host) -> Host) {
-        _hosts.value = _hosts.value.map { if (it.uuid == uuid) block(it) else it }
+        _hosts.update { list -> list.map { if (it.uuid == uuid) block(it) else it } }
     }
 
     private fun sendWol(mac: String): Boolean {
@@ -993,7 +1027,7 @@ object MoonlightList {
             sql.rawQuery("SELECT UUID, ComputerName, Addresses, MacAddress, ServerCert FROM Computers", null).use { c ->
                 while (c.moveToNext()) {
                     val uuid = c.getString(0)?.trim().orEmpty()
-                    if (uuid.isEmpty()) continue
+                    if (uuid.isEmpty() || !UUID_RE.matches(uuid)) continue
                     val name = c.getString(1)?.trim().orEmpty()
                     val cert = try { if (c.columnCount > 4) c.getBlob(4) else null } catch (_: Throwable) { null }
                     out.add(HostRow(uuid, name, c.getString(2), c.getString(3), cert))
@@ -1074,6 +1108,34 @@ object MoonlightList {
 
     private fun sq(s: String): String = s.replace("'", "'\\''")
 
+    private fun InputStream.readTextCapped(limit: Int): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = read(buf)
+            if (n < 0) break
+            total += n
+            if (total > limit) throw IllegalStateException("响应过大")
+            out.write(buf, 0, n)
+        }
+        return out.toString("UTF-8")
+    }
+
+    private fun InputStream.readBytesCapped(limit: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = read(buf)
+            if (n < 0) break
+            total += n
+            if (total > limit) throw IllegalStateException("输出过大")
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     // ---- root --------------------------------------------------------------
 
     private fun suText(cmd: String, timeoutMs: Long): String? =
@@ -1090,11 +1152,19 @@ object MoonlightList {
                     continue
                 }
                 try {
-                    val outF = pool.submit(Callable { p.inputStream.readBytes() })
-                    val errF = pool.submit(Callable { p.errorStream.readBytes() })
+                    val outF = pool.submit(Callable {
+                        p.inputStream.use { it.readBytesCapped(8 * 1024 * 1024) }
+                    })
+                    val errF = pool.submit(Callable {
+                        p.errorStream.use { it.readBytesCapped(1 * 1024 * 1024) }
+                    })
                     if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
-                        try { p.destroy() } catch (_: Exception) {}
-                        continue
+                        outF.cancel(true)
+                        errF.cancel(true)
+                        try { p.inputStream.close() } catch (_: Exception) {}
+                        try { p.errorStream.close() } catch (_: Exception) {}
+                        try { p.destroyForcibly() } catch (_: Exception) {}
+                        return null
                     }
                     val code = p.exitValue()
                     val out = try { outF.get(2, TimeUnit.SECONDS) } catch (e: Exception) { ByteArray(0) }

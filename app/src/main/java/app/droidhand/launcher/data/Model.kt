@@ -29,8 +29,7 @@ data class Host(
     /** Older builds published a differently named entry point. */
     val fallbacks: List<String> = emptyList(),
     /**
-     * 宿主导出的「前端清单」格式，见 [FrontendExport]；null 表示还不支持。
-     * v1：Peanuts 用 `nutshell`，Banana 待查。
+     * 宿主导出的「前端清单」格式，见 [FrontendExport]；null 表示未声明。
      */
     val exportFormat: String? = null,
     /**
@@ -77,7 +76,7 @@ data class Host(
             family = Family.NATIVE,
             home = "dev.nxnative.android.MainActivity",
             fallbacks = listOf("dev.peanuts.launch.LaunchActivity"),
-            // .nutshell 是现状；通用 JSON 清单先于它被尝试，方便宿主以后换格式。
+            // 通用前端清单（frontend）；宿主准备状态由 HostLibrary 只读扫描。
             exportFormat = "frontend",
             titleIdExtra = "title_id",
         )
@@ -95,8 +94,10 @@ data class Host(
             else -> null
         }
 
-        fun of(name: String?): Host =
-            ALL.firstOrNull { it.id.equals(name, true) || it.label.equals(name, true) } ?: BANANA
+        fun ofOrNull(name: String?): Host? =
+            name?.let { ALL.firstOrNull { h -> h.id.equals(name, true) || h.label.equals(name, true) } }
+
+        fun of(name: String?): Host = ofOrNull(name) ?: BANANA
 
         fun byPackage(pkg: String): Host? = ALL.firstOrNull { pkg in it.packages }
 
@@ -117,14 +118,22 @@ data class Host(
             val found = ArrayList<Host>(4)
             for (h in ALL) {
                 for (pkg in h.packages) {
-                    val ok = try {
-                        pm.getActivityInfo(android.content.ComponentName(pkg, h.activity), 0)
-                        true
-                    } catch (e: Exception) {
-                        false
+                    val candidates = listOf(h.activity) + h.fallbacks
+                    val act = candidates.firstOrNull { activity ->
+                        try {
+                            pm.getActivityInfo(android.content.ComponentName(pkg, activity), 0)
+                            true
+                        } catch (e: Exception) {
+                            false
+                        }
                     }
-                    if (ok) {
-                        found.add(h.copy(packages = listOf(pkg) + h.packages.filter { it != pkg }))
+                    if (act != null) {
+                        found.add(
+                            h.copy(
+                                packages = listOf(pkg) + h.packages.filter { it != pkg },
+                                activity = act,
+                            )
+                        )
                         break
                     }
                 }
@@ -133,12 +142,14 @@ data class Host(
             return found
         }
 
-        /** An installed host to start a game in when the one it wants is missing. */
+        /**
+         * An installed host to start a game in when the one it wants is missing.
+         * 只接受同一宿主：Peanuts（一代）与 Banana（二代）不互相顶替。
+         */
         fun fallbackFor(ctx: android.content.Context, wanted: Host): Host? {
             val have = installed(ctx)
             if (have.isEmpty()) return null
-            if (have.any { it.id == wanted.id }) return have.first { it.id == wanted.id }
-            return have.firstOrNull { it.family == wanted.family } ?: have.first()
+            return have.firstOrNull { it.id == wanted.id }
         }
     }
 }

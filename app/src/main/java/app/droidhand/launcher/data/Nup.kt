@@ -86,19 +86,19 @@ object Nup {
                         val tocSize = u64(sb, 0x10)
                         val count = u32(sb, 0x48).toInt()
                         // 1.0.285：带大量 DLC 的合集（如怪物猎人崛起 265 个包）会超过旧的 64 上限。
-                        if (tocOff < 0x80 || tocOff > len || tocSize < 0x30 || count !in 1..4096) {
+                        if (tocOff < 0x80 || tocOff > len || tocSize < 0x30 || tocSize > len - tocOff || count !in 1..4096) {
                             lastError = "toc off=$tocOff size=$tocSize count=$count len=$len"
                             null
                         } else {
                             // (len - tocOff) does not fit an Int for a dump over 2 GiB: clamp first.
                             val want = 0x30 + 0x40 * count
-                            val head = ByteArray((len - tocOff).coerceAtMost(want.toLong()).toInt())
-                            raf.seek(tocOff)
-                            raf.readFully(head)
-                            if (head.size < want) {
-                                lastError = "toc truncated"
+                            if (want > tocSize || want.toLong() > len - tocOff) {
+                                lastError = "toc metadata overruns toc/len"
                                 null
                             } else {
+                                val head = ByteArray(want)
+                                raf.seek(tocOff)
+                                raf.readFully(head)
                                 parse(raf, len, head, count)
                             }
                         }
@@ -152,7 +152,7 @@ object Nup {
             if (block.isEmpty()) continue
             val recs = records(block)
             // A packer between 2026-11-04 and 1d904e10 wrote every type number one too low.
-            val shift = if (recs.any { it.first == 0 }) 1 else 0
+            val shift = if (recs.any { it.first == 0 && it.second.isNotEmpty() }) 1 else 0
             for ((t, d) in recs) {
                 when (t + shift) {
                     3 -> if (icon == null && isImage(d)) icon = d
@@ -201,7 +201,9 @@ object Nup {
     private class Pkg(val titleId: Long, val kind: Int, val version: Long, val metaOffset: Long, val metaSize: Long)
 
     private fun readMeta(raf: RandomAccessFile, len: Long, p: Pkg): ByteArray {
-        if (p.metaSize <= 0 || p.metaSize > MAX_META || p.metaOffset <= 0 || p.metaOffset + p.metaSize > len) {
+        if (p.metaSize <= 0 || p.metaSize > MAX_META || p.metaOffset <= 0 ||
+            p.metaOffset > len || p.metaSize > len - p.metaOffset
+        ) {
             return ByteArray(0)
         }
         return ByteArray(p.metaSize.toInt()).also {
@@ -221,6 +223,11 @@ object Nup {
         while (o + 8 <= b.size) {
             val type = u16(b, o)
             val size = u32(b, o + 4)
+            // 尾部对齐零填充不是 type=0 的旧打包器记录，跳过，别让它触发 shift=1 误判。
+            if (type == 0 && size == 0L) {
+                o += 8
+                continue
+            }
             if (type > 64 || size > b.size - o - 8) {
                 o++
                 continue

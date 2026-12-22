@@ -20,7 +20,6 @@ object SteamGuide {
     fun sendSteamMenuKey() {
         // 基础模式 / 未授权时不注入 evdev；不阻塞无障碍主线程，先看缓存。
         if (!RootEnhance.enabled || RootEnhance.cached() == false) return
-        injectingUntil = SystemClock.uptimeMillis() + 900L
         val script = "E=; for d in /sys/class/input/event*; do n=\$(cat \"\$d/device/name\" 2>/dev/null); " +
             "case \"\$n\" in *Touch*|*touch*|*Headphone*|*Headset*|*Keyboard*|*keyboard*) continue;; " +
             "*Retroid*|*Controller*|*Gamepad*|*Xbox*|*Joystick*|*GameSir*|*8BitDo*|*DualSense*|*DUALSHOCK*) E=/dev/input/\${d##*/}; break;; esac; done; " +
@@ -29,14 +28,17 @@ object SteamGuide {
             "sendevent \"\$E\" 1 316 0; sendevent \"\$E\" 0 0 0"
         Thread({
             try {
-                if (!RootEnhance.active()) {
-                    injectingUntil = 0L
-                    return@Thread
-                }
+                if (!RootEnhance.active()) return@Thread
+                // 真正要发事件前再打开抑制窗口，避免 active()/su 启动慢导致窗口提前过期。
+                injectingUntil = SystemClock.uptimeMillis() + 900L
                 val p = Runtime.getRuntime().exec(arrayOf("su", "-c", script))
-                p.waitFor()
-                try { p.destroy() } catch (_: Throwable) {}
+                if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
+                    try { p.destroyForcibly() } catch (_: Throwable) {}
+                } else {
+                    try { p.destroy() } catch (_: Throwable) {}
+                }
             } catch (_: Throwable) {
+                injectingUntil = 0L
             }
         }, "droidhand-steam-key").apply { isDaemon = true }.start()
     }

@@ -287,12 +287,12 @@ object Nsp {
             val version = u32(b, 8)
             val metaType = b[12].toInt() and 0xFF
             val extSize = u16(b, 14)
-            val related: Long? = if (extSize >= 8 && b.size >= 0x28) {
-                when (metaType) {
-                    0x81, 0x82, 0x83, 0x84 -> u64(b, 0x20)
-                    else -> null
-                }
-            } else null
+            val related: Long? = when (metaType) {
+                0x81, 0x82, 0x83 -> if (extSize >= 8 && b.size >= 0x28) u64(b, 0x20) else null
+                // 0x84 DataPatch 的扩展头是 DataId@0x20 + ApplicationId@0x28（需要至少 0x30 字节）。
+                0x84 -> if (extSize >= 16 && b.size >= 0x30) u64(b, 0x28) else null
+                else -> null
+            }
             if (id == 0L) continue
             return Meta(id, version, metaType, related, nca.size)
         }

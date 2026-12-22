@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -473,10 +474,13 @@ private fun AppTile(
     onLongClick: (() -> Unit)? = null,
 ) {
     val c = LocalDroidHand.current
-    val icon = try {
-        app.icon?.toBitmap(160, 160)?.asImageBitmap()
-    } catch (e: Exception) {
-        null
+    // 应用图标解码较重：按 icon 实例缓存，避免每次重组都 toBitmap。
+    val icon = remember(app.icon) {
+        try {
+            app.icon?.toBitmap(160, 160)?.asImageBitmap()
+        } catch (e: Exception) {
+            null
+        }
     }
     Box(
         Modifier
@@ -486,20 +490,20 @@ private fun AppTile(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center
     ) {
-        // 用户自己换的封面优先；没有才画应用图标/首字母
-        val file = cover?.let { java.io.File(it) }
+        // 用户自己换的封面优先；封面文件失效时回退 Steam 海报，再没有才画应用图标/首字母
+        val coverFile = cover?.let { java.io.File(it) }?.takeIf { it.isFile }
         // Steam 游戏：封面按方形裁切铺满，与游戏封面观感一致（不缩放成小方块）
         val steamArt = app.artPath?.let { java.io.File(it) }?.takeIf { it.isFile }
-        if (steamArt != null && cover == null) {
+        if (steamArt != null && coverFile == null) {
             coil.compose.AsyncImage(
                 model = steamArt,
                 contentDescription = app.label,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-        } else if (file != null && file.isFile) {
+        } else if (coverFile != null) {
             coil.compose.AsyncImage(
-                model = file,
+                model = coverFile,
                 contentDescription = app.label,
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier.size(GRID_TILE)

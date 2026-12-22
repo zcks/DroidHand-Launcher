@@ -8,4 +8,8 @@ if [ -f "$HERE/../build-env/env.sh" ]; then
   source "$HERE/../build-env/env.sh"
 fi
 cd "$HERE"
-exec gradle "$@"
+if command -v gradle >/dev/null 2>&1; then
+  exec gradle "$@"
+else
+  exec "$HERE/gradlew" "$@"
+fi

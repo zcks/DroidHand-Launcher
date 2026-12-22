@@ -26,12 +26,6 @@ object SharedGames {
     /** 该宿主在共享目录下的子目录路径。 */
     fun dirFor(host: Host): File = File(DIR, subdirOf(host))
 
-    /** 该路径是否已经在共享游戏目录下（含子目录）。 */
-    fun isInside(path: String?): Boolean {
-        if (path.isNullOrBlank()) return false
-        return path == DIR || path.startsWith("$DIR/")
-    }
-
     /** 幂等创建共享目录及其共享宿主子目录；没有存储权限/创建失败时静默返回。 */
     fun ensure(): File {
         val d = File(DIR)

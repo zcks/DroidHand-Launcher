@@ -49,8 +49,8 @@ object ConfigBackup {
                 zip.closeEntry()
             }
 
-            // 头像：prefs 里存 `files/avatars/u_<id>.jpg` 的绝对路径，这个目录一起带走，
-            // 换机导入后路径不变，头像直接可用。
+            // 头像：prefs 里存 `files/avatars/u_<id>_<时间戳>.jpg` 的绝对路径，这个目录一起带走，
+            // 导入时会按新设备 filesDir 改写路径前缀。
             val avatars = File(ctx.filesDir, "avatars")
             avatars.listFiles()?.filter { it.isFile }?.forEach { f ->
                 zip.putNextEntry(ZipEntry(AVATARS + f.name))
@@ -102,26 +102,38 @@ object ConfigBackup {
             var prefsOk = false
             var coverCount = 0
             var avatarCount = 0
+            var entryCount = 0
+            var totalBytes = 0L
             val extraCounts = LinkedHashMap<String, Int>()
+            fun addBytes(n: Long) {
+                totalBytes += n
+                if (totalBytes > MAX_TOTAL_BYTES) throw IllegalArgumentException("配置包解压后过大")
+            }
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
+                    if (++entryCount > MAX_ENTRIES) return Result(false, "配置包条目过多")
                     when {
                         e.name == PREFS -> {
                             prefsFile.outputStream().use { copyEntry(zip, it, MAX_PREFS_BYTES) }
                             prefsOk = prefsFile.length() > 0
+                            addBytes(prefsFile.length())
                         }
                         e.name.startsWith(COVERS) -> {
                             val name = e.name.removePrefix(COVERS)
                             if (validEntryName(name)) {
-                                File(coverDir, name).outputStream().use { copyEntry(zip, it, MAX_IMAGE_BYTES) }
+                                val target = File(coverDir, name)
+                                target.outputStream().use { copyEntry(zip, it, MAX_IMAGE_BYTES) }
+                                addBytes(target.length())
                                 coverCount++
                             }
                         }
                         e.name.startsWith(AVATARS) -> {
                             val name = e.name.removePrefix(AVATARS)
                             if (validEntryName(name)) {
-                                File(avatarDir, name).outputStream().use { copyEntry(zip, it, MAX_IMAGE_BYTES) }
+                                val target = File(avatarDir, name)
+                                target.outputStream().use { copyEntry(zip, it, MAX_IMAGE_BYTES) }
+                                addBytes(target.length())
                                 avatarCount++
                             }
                         }
@@ -132,6 +144,7 @@ object ConfigBackup {
                                 if (validEntryName(name)) {
                                     val target = File(extraDirs.getValue(hit.first), name)
                                     target.outputStream().use { copyEntry(zip, it, MAX_EXTRA_BYTES) }
+                                    addBytes(target.length())
                                     extraCounts[hit.second] = (extraCounts[hit.second] ?: 0) + 1
                                 }
                             }
@@ -159,10 +172,10 @@ object ConfigBackup {
                     it.copyTo(File(dstDir, it.name), overwrite = true)
                 }
             }
-            // 旧包名/旧设备的绝对路径前缀（…/files/）统一改到当前目录。
+            // 只改写明确存有应用内部路径的字段；不要动 roots 等外部目录。
             val filesDir = ctx.filesDir.absolutePath.trimEnd('/') + "/"
-            val rebased = values.mapValues { (_, v) ->
-                if (v is String) rebasePath(v, filesDir) else v
+            val rebased = values.mapValues { (k, v) ->
+                if (v is String && k in PATH_KEYS) rebasePath(v, filesDir) else v
             }
             if (!applyPrefs(ctx, rebased)) return Result(false, "写入配置失败")
             Store.init(ctx)
@@ -188,11 +201,18 @@ object ConfigBackup {
     private const val MAX_PREFS_BYTES = 4 * 1024 * 1024
     private const val MAX_IMAGE_BYTES = 32 * 1024 * 1024
     private const val MAX_EXTRA_BYTES = 32 * 1024 * 1024
+    private const val MAX_ENTRIES = 4096
+    private const val MAX_TOTAL_BYTES = 256L * 1024 * 1024
 
-    /** 把 prefs 文本里的 `.../files/` 路径前缀换成新设备的 filesDir。 */
+    /** 只有这些 prefs 字段可能包含应用内部 filesDir 的绝对路径。 */
+    private val PATH_KEYS = setOf(
+        "covers", "profiles", "users", "fontPath", "sfxMove", "sfxConfirm", "sfxBack",
+    )
+
+    /** 把应用内部 filesDir 前缀（/data/data/<pkg>/files/ 或 /data/user/<n>/<pkg>/files/）换成新设备的 filesDir。 */
     private fun rebasePath(text: String, filesDir: String): String {
         if (!text.contains("/files/")) return text
-        return Regex("/(?:[A-Za-z0-9_.-]+)+/files/").replace(text) { filesDir }
+        return Regex("/data/(?:data|user/\\d+|user_de/\\d+)/[^/\"']+/files/").replace(text) { filesDir }
     }
 
     private fun copyEntry(input: java.io.InputStream, out: java.io.OutputStream, limit: Int) {
@@ -208,40 +228,43 @@ object ConfigBackup {
     }
 
     private fun validEntryName(name: String): Boolean =
-        name.isNotBlank() && !name.contains('/') && !name.contains('\\') && !name.contains("..")
+        name.isNotBlank() && name != "." && name != ".." &&
+            !name.contains('/') && !name.contains('\\') && !name.contains("..")
 
     /** 只读取本 launcher 会写出的基础类型；未知/损坏节点直接判失败。 */
     private fun parsePrefs(file: File): Map<String, Any>? {
         val out = LinkedHashMap<String, Any>()
         return try {
             val parser = Xml.newPullParser()
-            parser.setInput(file.inputStream(), null)
-            var event = parser.eventType
-            while (event != XmlPullParser.END_DOCUMENT) {
-                if (event == XmlPullParser.START_TAG) {
-                    val name = parser.getAttributeValue(null, "name")
-                    when (parser.name) {
-                        "string" -> if (name != null) out[name] = parser.nextText()
-                        "boolean" -> {
-                            val v = parser.getAttributeValue(null, "value")?.toBooleanStrictOrNull() ?: return null
-                            if (name != null) out[name] = v
+            file.inputStream().use { input ->
+                parser.setInput(input, null)
+                var event = parser.eventType
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    if (event == XmlPullParser.START_TAG) {
+                        val name = parser.getAttributeValue(null, "name")
+                        when (parser.name) {
+                            "string" -> if (name != null) out[name] = parser.nextText()
+                            "boolean" -> {
+                                val v = parser.getAttributeValue(null, "value")?.toBooleanStrictOrNull() ?: return null
+                                if (name != null) out[name] = v
+                            }
+                            "int" -> {
+                                val v = parser.getAttributeValue(null, "value")?.toIntOrNull() ?: return null
+                                if (name != null) out[name] = v
+                            }
+                            "long" -> {
+                                val v = parser.getAttributeValue(null, "value")?.toLongOrNull() ?: return null
+                                if (name != null) out[name] = v
+                            }
+                            "float" -> {
+                                val v = parser.getAttributeValue(null, "value")?.toFloatOrNull() ?: return null
+                                if (name != null) out[name] = v
+                            }
+                            "set" -> return null
                         }
-                        "int" -> {
-                            val v = parser.getAttributeValue(null, "value")?.toIntOrNull() ?: return null
-                            if (name != null) out[name] = v
-                        }
-                        "long" -> {
-                            val v = parser.getAttributeValue(null, "value")?.toLongOrNull() ?: return null
-                            if (name != null) out[name] = v
-                        }
-                        "float" -> {
-                            val v = parser.getAttributeValue(null, "value")?.toFloatOrNull() ?: return null
-                            if (name != null) out[name] = v
-                        }
-                        "set" -> return null
                     }
+                    event = parser.next()
                 }
-                event = parser.next()
             }
             out
         } catch (e: Exception) {

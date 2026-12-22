@@ -105,7 +105,9 @@ object SteamList {
                         val ext = file.substringAfterLast('.', "").lowercase()
                         val source = SOURCES[ext] ?: continue
                         val name = file.substringBeforeLast('.').trim().ifBlank { id }
-                        byId[id] = SteamGame(id, name, source, artFor(ctx, id, iconFor(dir, file, name)), file)
+                        val fallback = iconFor(dir, file, name)
+                        val art = if (source == "STEAM") artFor(ctx, id, fallback) else fallback
+                        byId[id] = SteamGame(id, name, source, art, file)
                     }
                 }
             }
@@ -118,7 +120,9 @@ object SteamList {
             val id = runCatching { f.readText().trim() }.getOrNull() ?: return@forEach
             if (!validId(id) || byId.containsKey(id)) return@forEach
             val name = f.nameWithoutExtension.trim().ifBlank { id }
-            byId[id] = SteamGame(id, name, source, artFor(ctx, id, iconFor(dir, f.name, name)), f.name)
+            val fallback = iconFor(dir, f.name, name)
+            val art = if (source == "STEAM") artFor(ctx, id, fallback) else fallback
+            byId[id] = SteamGame(id, name, source, art, f.name)
         }
         return byId.values.sortedBy { it.name.lowercase() }
     }
@@ -215,32 +219,17 @@ object SteamList {
                 val tmp = File(f.parentFile, "$id.part")
                 conn.inputStream.use { input -> tmp.outputStream().use { out -> input.copyTo(out) } }
                 conn.disconnect()
-                tmp.length() > 4096 && tmp.renameTo(f)
+                val ok = tmp.length() > 4096 && runCatching {
+                    BitmapFactory.decodeFile(tmp.absolutePath) != null
+                }.getOrDefault(false)
+                if (ok) tmp.renameTo(f) else {
+                    tmp.delete()
+                    false
+                }
             }.getOrDefault(false)
             if (done) return true
         }
         return false
-    }
-
-    /** 取 Steam 商店某一张图（library_600x900_2x / library_hero / header）到指定文件。 */
-    fun downloadNamed(id: String, asset: String, dest: File): Boolean {
-        val url = "https://cdn.cloudflare.steamstatic.com/steam/apps/$id/$asset.jpg"
-        return runCatching {
-            dest.parentFile?.mkdirs()
-            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                connectTimeout = 5000
-                readTimeout = 15000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "DroidHand")
-            }
-            if (conn.responseCode != 200) {
-                conn.disconnect()
-                return@runCatching false
-            }
-            conn.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
-            conn.disconnect()
-            dest.length() > 4096
-        }.getOrDefault(false)
     }
 
     fun drawable(path: String?): Drawable? {

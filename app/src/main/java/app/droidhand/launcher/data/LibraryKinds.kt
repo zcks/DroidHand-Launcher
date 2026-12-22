@@ -42,6 +42,7 @@ sealed class LibItem {
     data class Game(val e: GameEntry) : LibItem() {
         override val key: String get() = e.key
         override val name: String get() = e.name
+        // 宿主标签统一用 subtitleFor(settings) 读取 hostOf 覆盖；这里保留旧属性作兼容兜底。
         override val subtitle: String get() = e.host.label + (e.version?.let { " · v$it" } ?: "")
     }
 

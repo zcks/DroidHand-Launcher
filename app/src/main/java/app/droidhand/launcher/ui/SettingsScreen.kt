@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.os.Environment
+import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.Family
 import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
@@ -108,6 +109,8 @@ data class SettingRow(
     val hint: String? = null,
     /** 栏目标题，同组里第一次出现时画一条。 */
     val section: String? = null,
+    /** 真正的二态开关行（值为「开 / 关」时右栏画开关）；分钟数等普通文本行即使值是「关」也不画开关。 */
+    val isSwitch: Boolean = false,
 )
 
 /** One column of the settings page: a list on the left and a panel on the right. */
@@ -119,6 +122,8 @@ fun settingsGroups(
     versionLabel: String = "",
     games: List<GameEntry> = emptyList(),
     rootStatus: RootEnhance.Status = RootEnhance.status.value,
+    apps: List<AppInfo> = emptyList(),
+    extraHosts: List<String> = emptyList(),
 ): List<SettingsGroup> = buildList {
     // 1. 显示与主题
     add(
@@ -126,8 +131,8 @@ fun settingsGroups(
             "look", "显示与主题",
             buildList {
                 add(SettingRow("home_fx", "主页动效", if (s.homeFx) "新动效" else "经典", "home_fx", hint = "切换卡片选中动画"))
-                add(SettingRow("dark", "深色主题", if (s.dark) "开" else "关", "dark"))
-                add(SettingRow("glass_on", "界面玻璃效果", if (s.glassOn) "开" else "关", "glass_on"))
+                add(SettingRow("dark", "深色主题", if (s.dark) "开" else "关", "dark", isSwitch = true))
+                add(SettingRow("glass_on", "界面玻璃效果", if (s.glassOn) "开" else "关", "glass_on", isSwitch = true))
                 add(SettingRow(
                     "lock_gear", "锁屏齿轮", if (s.lockGear) "显示" else "隐藏", "lock_gear",
                     hint = "锁屏中央的太阳图标是否显示",
@@ -135,6 +140,7 @@ fun settingsGroups(
                 add(SettingRow(
                     "lock_on_wake", "熄屏后亮屏时锁屏", if (s.lockOnWake) "开" else "关", "lock_on_wake",
                     hint = "只在熄屏再亮屏时弹出锁屏；回到主页不会锁",
+                    isSwitch = true,
                 ))
                 add(SettingRow(
                     "unlock_taps", "解锁次数", "${s.unlockTaps} 次", "unlock_taps",
@@ -148,7 +154,7 @@ fun settingsGroups(
                 add(SettingRow(
                     "sleep_timer", "自动熄屏",
                     if (s.sleepTimerMin <= 0) "关" else "${s.sleepTimerMin} 分钟", "sleep_timer",
-                    hint = "无操作后自动休眠（需要 Root 增强）；设为「关」不启用",
+                    hint = "无操作后自动休眠（Root 增强或无障碍服务兜底）；设为「关」不启用",
                 ))
                 add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
                 add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
@@ -182,7 +188,7 @@ fun settingsGroups(
                     "user_avatar", hint = "可用预置头像，或从相册选择图片",
                     section = "头像",
                 ))
-                add(SettingRow("sfx_on", "音效总开关", if (s.sfxOn) "开" else "关", "sfx_on", section = "音效"))
+                add(SettingRow("sfx_on", "音效总开关", if (s.sfxOn) "开" else "关", "sfx_on", section = "音效", isSwitch = true))
                 add(SettingRow(
                     "sfx_move", "移动音效",
                     if (s.sfxMove != null) "自定义" else "内置默认", "sfx_move",
@@ -215,8 +221,9 @@ fun settingsGroups(
                 add(
                     SettingRow(
                         "emus", "已装宿主",
-                        if (hosts.isEmpty()) "未检测到" else hosts.joinToString("、") { it.label },
-                        "emus", hint = "游戏由这些宿主接手",
+                        (hosts.map { it.label } + extraHosts).distinct()
+                            .takeIf { it.isNotEmpty() }?.joinToString("、") ?: "未检测到",
+                        "emus", hint = "支持的宿主：Peanuts / Banana / DroidDeck / Moonlight 串流",
                     )
                 )
                 add(
@@ -229,16 +236,25 @@ fun settingsGroups(
                     SettingRow(
                         "autokill", "回到前端时结束宿主", if (s.autoKillHost) "开" else "关", "autokill",
                         hint = "关着时「正在游玩」徽标才能留在卡片上",
+                        isSwitch = true,
                     )
                 )
                 add(SettingRow(
                     "kill_now", "立即结束残留进程", "清理一次", "kill_now",
                     hint = "马上结束残留的宿主进程",
                 ))
-                // 1.0.292：按当前游戏列表统计，同一标题的多条旧路径记录合并（避免移动文件后重复计数）。
-                val statsPerGame = games.map { it to s.statsFor(it) }
-                val statsCount = statsPerGame.count { it.second.first > 0L || it.second.second != null }
-                val statsTotal = statsPerGame.sumOf { it.second.first }
+                // 1.0.292：按游戏（标题 ID 合并旧路径）统计；应用/串流游戏记在 app: 开头的 key 上，
+                // 与游玩统计弹层同口径（App.kt 暂未传 apps 时直接按现有记录汇总）。
+                val statsPerGame = games.map { s.statsFor(it) }
+                val appKeys = (if (apps.isNotEmpty()) {
+                    apps.map { it.key }
+                } else {
+                    (s.playtime.keys + s.lastPlayed.keys).filter { it.startsWith("app:") }
+                }).distinct().filter { k ->
+                    (s.playtime[k] ?: 0L) > 0L || s.lastPlayed.containsKey(k)
+                }
+                val statsCount = statsPerGame.count { it.first > 0L || it.second != null } + appKeys.size
+                val statsTotal = statsPerGame.sumOf { it.first } + appKeys.sumOf { s.playtime[it] ?: 0L }
                 add(SettingRow(
                     "play_stats", "游玩统计",
                     if (statsCount > 0) "$statsCount 款 · 累计 ${playTime(statsTotal)}" else "查看",
@@ -274,10 +290,12 @@ fun settingsGroups(
                 add(SettingRow(
                     "net_cover", "联网获取封面", if (s.netCover) "开" else "关", "net_cover",
                     hint = "扫描/刷新后自动下载封面；关掉后不联网下载（可手动设本地封面）",
+                    isSwitch = true,
                 ))
                 add(SettingRow(
                     "net_intro", "联网获取简介", if (s.netIntro) "开" else "关", "net_intro",
                     hint = "打开游戏信息时自动查简介；关掉后不自动联网，仍可手动搜刮",
+                    isSwitch = true,
                 ))
                 add(SettingRow(
                     "cover_base", "封面源地址",
@@ -297,8 +315,9 @@ fun settingsGroups(
                 add(SettingRow(
                     "root_enhance", "Root 增强",
                     if (s.rootEnhance) "开" else "关", "root_enhance",
-                    hint = "开启并授权后启用休眠、Wi-Fi 直控、HUD、Moonlight 等增强；关闭后不调用 su",
+                    hint = "开启并授权后启用 Wi-Fi 直控、HUD、Moonlight 等增强；休眠另有无障碍兜底；关闭后不调用 su",
                     section = "Root 增强",
+                    isSwitch = true,
                 ))
                 add(SettingRow(
                     "root_permission", "Root 授权状态",
@@ -391,7 +410,7 @@ fun SettingsScreen(
         )
     }
 
-    LaunchedEffect(selected) {
+    LaunchedEffect(groupIndex, selected, rows.size) {
         if (rows.isNotEmpty()) state.scrollToItem(selected.coerceIn(0, rows.lastIndex))
     }
 
@@ -549,7 +568,7 @@ fun SettingsScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Spacer(Modifier.width(18.dp))
-                                if (r.value == "开" || r.value == "关") {
+                                if (r.isSwitch && (r.value == "开" || r.value == "关")) {
                                     // 开关 74×41：开 = 蓝底白钮在右，关 = 灰底白钮在左
                                     val on = r.value == "开"
                                     Box(

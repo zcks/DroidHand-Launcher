@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,9 +49,15 @@ fun GameDetailScreen(
     selected: Int,
     onSelect: (Int) -> Unit = {},
     onBack: () -> Unit = {},
+    hostLabel: String = entry.host.label,
 ) {
     val c = LocalDroidHand.current
     val state = rememberLazyListState()
+    LaunchedEffect(selected, parts.size) {
+        if (parts.isNotEmpty()) {
+            state.animateScrollToItem(selected.coerceIn(0, parts.lastIndex))
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -92,7 +99,7 @@ fun GameDetailScreen(
                 val facts = listOfNotNull(
                     entry.titleId?.let { "标题 ID  $it" },
                     entry.version?.let { "版本  v$it" },
-                    entry.host.label,
+                    hostLabel,
                     when (entry.readyState) {
                         FrontendExport.State.READY -> "准备状态  已准备"
                         FrontendExport.State.PREPARING -> "准备状态  准备中"

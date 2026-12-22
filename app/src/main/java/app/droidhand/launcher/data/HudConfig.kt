@@ -62,7 +62,7 @@ object HudConfig {
 
     /**
      * v2（9 项：FPS/CPU/CPU温度/GPU/内存/风速/功耗/电池/剩余）→ v3（8 项）。
-     * CPU 与 CPU温度合并、GPU 温度并入 GPU 项、剩余改名时间。
+     * CPU 与 CPU温度合并，剩余改名时间。
      */
     fun migrateV2Mask(old: Int): Int {
         val o = old and 0x1FF

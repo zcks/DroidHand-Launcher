@@ -168,23 +168,32 @@ object SessionGuard {
         }
 
     /** 任意一个候选包还有 pid 就算活；root 拿不到时按「还活着」处理，宁可多等也不谎报。 */
-    private fun anyAlive(pkgs: List<String>): Boolean =
-        !suOut(pkgs.joinToString(" ; ") { "pidof $it" }).isNullOrBlank()
+    private fun anyAlive(pkgs: List<String>): Boolean {
+        val safe = pkgs.filter { PKG_RE.matches(it) }
+        if (safe.isEmpty()) return false
+        val out = suOut(safe.joinToString(" ; ") { "pidof $it" } + " ; true") ?: return true
+        if (out.contains("Permission denied", true) || out.contains("not allowed", true)) return true
+        return out.trim().split(Regex("\\s+")).any { it.toIntOrNull() != null }
+    }
+
+    private val PKG_RE = Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
 
     private fun stop(ctx: Context, pkgs: List<String>): Boolean {
-        trace( "stop: ${pkgs.joinToString()}")
+        val safe = pkgs.filter { PKG_RE.matches(it) }
+        if (safe.isEmpty()) return false
+        trace( "stop: ${safe.joinToString()}")
         // 宿主要被结束了，「正在游玩」的记录随之作废（P4-1）：留着它就会在主页假显示。
         Store.clearRunning()
         Liveness.observed.value = false
         // `am force-stop` stops every process of the package, its services and its alarms. It
         // needs shell/root privileges; the launcher has a KernelSU grant on this device.
-        val cmd = pkgs.joinToString(" ; ") { "am force-stop $it" }
+        val cmd = safe.joinToString(" ; ") { "am force-stop $it" }
         val ok = su(cmd)
         trace( "su result: $ok")
         if (ok) return true
         // No root grant: the platform API can at least reap background processes.
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
-        for (pkg in pkgs) {
+        for (pkg in safe) {
             try {
                 am.killBackgroundProcesses(pkg)
             } catch (e: Exception) {
@@ -198,18 +207,11 @@ object SessionGuard {
         Log.i(TAG, msg)
     }
 
-    /** Temporary diagnostics: run one command and return exit code + both streams verbatim. */
+    /** Diagnostics: run one command and return its merged output (bounded + timeout). */
     fun suDetail(command: String): String? {
         if (!RootEnhance.active()) return null
-        return try {
-            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
-            val out = p.inputStream.bufferedReader().readText()
-            val err = p.errorStream.bufferedReader().readText()
-            val code = p.waitFor()
-            "exit=$code out=[${out.take(60)}] err=[${err.take(60)}]"
-        } catch (e: Exception) {
-            "throw: ${e.message}"
-        }
+        val out = suOutRaw("$command 2>&1; echo __DH_RC__\$?", 8_000L) ?: return null
+        return out.take(1200)
     }
 
     /** Shared with the manual "clear background" action so both use the same root path. */
@@ -232,6 +234,8 @@ object SessionGuard {
      */
     fun suOutRaw(command: String, timeoutMillis: Long = 8_000L): String? {
         // KernelSU exposes `su` on the app's PATH; some builds only resolve the absolute path.
+        // 只有 exec 本身失败（找不到 su）才换下一个路径；命令已执行过就不再重放，
+        // 避免有副作用的命令跑两遍、超时预算翻倍。
         for (bin in arrayOf("su", "/system/bin/su")) {
             val p = try {
                 Runtime.getRuntime().exec(arrayOf(bin, "-c", command))
@@ -242,13 +246,17 @@ object SessionGuard {
             try {
                 val outF = pool.submit(java.util.concurrent.Callable { p.inputStream.bufferedReader().readText() })
                 val errF = pool.submit(java.util.concurrent.Callable { p.errorStream.bufferedReader().readText() })
-                val code = if (p.waitFor(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-                    p.exitValue()
-                } else {
+                val finished = p.waitFor(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+                if (!finished) {
                     trace( "su[$bin] timed out")
-                    try { p.destroy() } catch (e: Exception) {}
-                    continue
+                    outF.cancel(true)
+                    errF.cancel(true)
+                    try { p.inputStream.close() } catch (_: Exception) {}
+                    try { p.errorStream.close() } catch (_: Exception) {}
+                    try { p.destroyForcibly() } catch (_: Exception) {}
+                    return null
                 }
+                val code = p.exitValue()
                 val out = try { outF.get(2, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { "" }
                 val err = try { errF.get(2, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { "" }
                 trace( "su[$bin] exit=$code out=${out.take(120)} err=${err.take(120)}")
@@ -261,9 +269,10 @@ object SessionGuard {
                 // nothing in the output smells like a denial (pm clear answers with silence).
                 if (code == 0 && out.isNotBlank()) return out.trim()
                 if (code == 0 && !denied) return out
+                return null
             } catch (e: Exception) {
                 trace( "su[$bin] threw: ${e.message}")
-                try { p.destroy() } catch (e2: Exception) {}
+                return null
             } finally {
                 try { p.destroy() } catch (e: Exception) {}
             }

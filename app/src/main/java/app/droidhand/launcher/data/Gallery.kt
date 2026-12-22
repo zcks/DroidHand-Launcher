@@ -61,7 +61,8 @@ object Gallery {
                     val rel = if (relCol >= 0 && !c.isNull(relCol)) c.getString(relCol).orEmpty() else ""
                     val external = when {
                         vol.isNotEmpty() -> vol != MediaStore.VOLUME_EXTERNAL_PRIMARY
-                        rel.isNotEmpty() -> !rel.startsWith("/storage/emulated")
+                        // RELATIVE_PATH 是相对路径（如 DCIM/Camera/），不能用来区分内部/外接卷；
+                        // ROM 不给 VOLUME_NAME 时按内部存储处理。
                         else -> false
                     }
                     out.add(
@@ -93,13 +94,19 @@ object Gallery {
         null
     }
 
-    /** 系统相册里的视频缩略图（API 29+ 的 loadThumbnail），失败返回 null。 */
-    suspend fun videoThumb(ctx: Context, shot: Shot): android.graphics.Bitmap? =
-        withContext(Dispatchers.IO) {
+    private val thumbCache = object : android.util.LruCache<String, android.graphics.Bitmap>(48) {}
+
+    /** 系统相册里的视频缩略图（API 29+ 的 loadThumbnail），失败返回 null；带简单 LRU 缓存。 */
+    suspend fun videoThumb(ctx: Context, shot: Shot): android.graphics.Bitmap? {
+        val key = shot.uri.toString()
+        thumbCache.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
             try {
                 ctx.contentResolver.loadThumbnail(shot.uri, android.util.Size(480, 270), null)
+                    ?.also { thumbCache.put(key, it) }
             } catch (e: Exception) {
                 null
             }
         }
+    }
 }
