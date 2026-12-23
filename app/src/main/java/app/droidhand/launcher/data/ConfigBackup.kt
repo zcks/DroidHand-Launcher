@@ -210,7 +210,7 @@ object ConfigBackup {
     )
 
     /** 把应用内部 filesDir 前缀（/data/data/<pkg>/files/ 或 /data/user/<n>/<pkg>/files/）换成新设备的 filesDir。 */
-    private fun rebasePath(text: String, filesDir: String): String {
+    internal fun rebasePath(text: String, filesDir: String): String {
         if (!text.contains("/files/")) return text
         return Regex("/data/(?:data|user/\\d+|user_de/\\d+)/[^/\"']+/files/").replace(text) { filesDir }
     }
@@ -227,7 +227,7 @@ object ConfigBackup {
         }
     }
 
-    private fun validEntryName(name: String): Boolean =
+    internal fun validEntryName(name: String): Boolean =
         name.isNotBlank() && name != "." && name != ".." &&
             !name.contains('/') && !name.contains('\\') && !name.contains("..")
 

@@ -38,7 +38,10 @@ object Args {
         var quoted = false
         var any = false
         for (c in s) {
-            if (c == '"') quoted = !quoted
+            if (c == '"') {
+                quoted = !quoted
+                continue
+            }
             if (c == ' ' && !quoted) {
                 if (any) out += cur.toString()
                 cur = StringBuilder()

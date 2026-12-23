@@ -126,4 +126,6 @@ dependencies {
     // 图片加载
     implementation("io.coil-kt:coil-compose:2.7.0")
 
+    // 纯逻辑 JVM 单元测试（Args / TitleIds / HudConfig / 格式与宿主判定等）
+    testImplementation("junit:junit:4.13.2")
 }

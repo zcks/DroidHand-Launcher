@@ -28,7 +28,7 @@ data class DetailPart(
  * 标题 ID 的分类规则：
  * - 本体：低 12 位为 0x000；
  * - 更新：本体 + 0x800；
- * - 追加内容（DLC）：本体 + 0x1000 起步，每个 DLC 再 +0x1000。
+ * - 追加内容（DLC）：本体 + 0x1000 起的 0x1000 区块（低 12 位为 DLC 编号）。
  *
  * 一个文件的标题 ID 从哪里来：
  * - `.nsp`/`.nsz`：读 PFS0 文件表（明文区，不需要密钥），取 `<tid>.cnmt.nca` 与
@@ -55,11 +55,12 @@ object Sniff {
     fun classify(tid: String, baseTid: String): Int? {
         val t = tid.toLongOrNull(16) ?: return null
         val b = baseTid.toLongOrNull(16) ?: return null
-        if (baseOf(t) != baseOf(b)) return null
-        return when (t - baseOf(t)) {
+        val base = baseOf(b)
+        return when (t - base) {
             0L -> Nup.BASE
             0x800L -> Nup.UPDATE
-            in 0x1000L..Long.MAX_VALUE -> Nup.ADDON
+            // DLC 占用本体 +0x1000 起的一个 0x1000 区块；+0x2000 已是下一款本体，不能算 DLC。
+            in 0x1000L..0x1FFFL -> Nup.ADDON
             else -> null
         }
     }

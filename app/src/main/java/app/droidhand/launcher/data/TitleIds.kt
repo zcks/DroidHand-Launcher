@@ -32,9 +32,14 @@ object TitleIds {
     )
 
     fun resolve(assets: AssetManager?, name: String): String? {
+        if (assets == null) return null
+        return resolveIn(loadedIndex(assets), name)
+    }
+
+    /** 纯查表版本，便于 JVM 单元测试；只接受归一化长度 ≥ [MIN_RESOLVE_KEY_LEN] 的键。 */
+    internal fun resolveIn(map: Map<String, String>, name: String): String? {
         val key = normalize(name)
-        if (key.length < MIN_RESOLVE_KEY_LEN || assets == null) return null
-        val map = loadedIndex(assets)
+        if (key.length < MIN_RESOLVE_KEY_LEN) return null
         for (v in keyVariants(key)) {
             if (v.length >= MIN_RESOLVE_KEY_LEN) map[v]?.let { return it }
         }

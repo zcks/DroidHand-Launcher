@@ -597,13 +597,6 @@ object Store {
         return listOf(User("u0", sp.getString("nickname", "玩家") ?: "玩家", migrateOldAvatar(sp.getString("avatar", null))))
     }
 
-    /** 旧配置里的 official:NNN 字符串映射到 12 张预置头像之一。 */
-    private fun migrateOldAvatar(avatar: String?): String? {
-        if (avatar == null || !avatar.startsWith("official:")) return avatar
-        val n = avatar.removePrefix("official:").toIntOrNull() ?: 1
-        return "preset:" + (((n - 1).mod(12)) + 1).toString().padStart(2, '0')
-    }
-
     private fun writeUsers(users: List<User>) {
         val ed = sp.edit()
         putUsers(ed, users)
@@ -902,4 +895,11 @@ object Store {
     }
 
     fun clearSounds() = update { it.copy(sfxMove = null, sfxConfirm = null, sfxBack = null) }
+}
+
+/** 旧配置里的 official:NNN 字符串映射到 12 张预置头像之一（抽成纯函数便于单测）。 */
+internal fun migrateOldAvatar(avatar: String?): String? {
+    if (avatar == null || !avatar.startsWith("official:")) return avatar
+    val n = avatar.removePrefix("official:").toIntOrNull() ?: 1
+    return "preset:" + (((n - 1).mod(12)) + 1).toString().padStart(2, '0')
 }

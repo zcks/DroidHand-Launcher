@@ -1,0 +1,68 @@
+package app.droidhand.launcher.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ModelCapsTest {
+
+    @Test
+    fun dumpFormatDetectsExtensionAndFolder() {
+        assertEquals(DumpFormat.NSP, DumpFormat.of("Game.nsp", false))
+        assertEquals(DumpFormat.XCI, DumpFormat.of("game.XCI", false))
+        assertEquals(DumpFormat.NSZ, DumpFormat.of("game.nsz", false))
+        assertEquals(DumpFormat.XCZ, DumpFormat.of("game.xcz", false))
+        assertEquals(DumpFormat.NUP, DumpFormat.of("game.nup", false))
+        assertEquals(DumpFormat.NX, DumpFormat.of("game.nx", false))
+        assertEquals(DumpFormat.NSP, DumpFormat.of("game.unknown", false))
+        assertEquals(DumpFormat.FOLDER, DumpFormat.of("folder", true))
+    }
+
+    @Test
+    fun hostGuessMapsTitleIdFamilies() {
+        assertEquals(Host.BANANA, Host.guess("0400000000000001"))
+        assertEquals(Host.BANANA, Host.guess("04abcdef01234567"))
+        assertEquals(Host.PEANUTS, Host.guess("0100000000000001"))
+        assertEquals(Host.PEANUTS, Host.guess("01abcdef01234567"))
+        assertNull(Host.guess("0200000000000001"))
+        assertNull(Host.guess(null))
+    }
+
+    @Test
+    fun hostLookupIsCaseInsensitiveAndFallsBackToBanana() {
+        assertEquals(Host.PEANUTS, Host.ofOrNull("peanuts"))
+        assertEquals(Host.PEANUTS, Host.ofOrNull("PEANUTS NATIVE"))
+        assertEquals(Host.BANANA, Host.ofOrNull("banana native"))
+        assertNull(Host.ofOrNull("missing"))
+        assertEquals(Host.BANANA, Host.of(null))
+        assertEquals(Host.PEANUTS, Host.byPackage("dev.nxnative.android.peanuts"))
+        assertNull(Host.byPackage("com.example.none"))
+    }
+
+    @Test
+    fun capsAllowPlainFormatsAndLeaveCompressedUnknown() {
+        assertEquals(Support.YES, Caps.support(Host.PEANUTS, DumpFormat.NSP))
+        assertEquals(Support.YES, Caps.support(Host.BANANA, DumpFormat.XCI))
+        assertEquals(Support.YES, Caps.support(Host.PEANUTS, DumpFormat.FOLDER))
+        assertEquals(Support.YES, Caps.support(Host.PEANUTS, DumpFormat.NUP))
+        assertEquals(Support.UNKNOWN, Caps.support(Host.PEANUTS, DumpFormat.NSZ))
+        assertEquals(Support.UNKNOWN, Caps.support(Host.BANANA, DumpFormat.XCZ))
+        assertEquals(Support.UNKNOWN, Caps.support(Host.BANANA, DumpFormat.NX))
+    }
+
+    @Test
+    fun sniffClassifiesBaseUpdateAndAddon() {
+        val base = "0100000000000000"
+        assertEquals(Nup.BASE, Sniff.classify("0100000000000000", base))
+        assertEquals(Nup.UPDATE, Sniff.classify("0100000000000800", base))
+        assertEquals(Nup.ADDON, Sniff.classify("0100000000001000", base))
+        assertEquals(Nup.ADDON, Sniff.classify("0100000000001FFF", base))
+        assertNull(Sniff.classify("0100000000002000", base))
+        assertNull(Sniff.classify("0200000000001000", base))
+        assertNull(Sniff.classify("not-a-title-id", base))
+
+        val mhBase = "0100B04011742000"
+        assertEquals(Nup.ADDON, Sniff.classify("0100B0401174300C", mhBase))
+        assertNull(Sniff.classify("0100B04011744000", mhBase))
+    }
+}
