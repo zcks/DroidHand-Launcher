@@ -89,6 +89,7 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 - 正式版用 `assembleRelease`；`assembleDebug`（输出在 `app/build/outputs/apk/debug/`）只用于开发调试。
 - **签名**：release 构建使用 `../signing/droidhand-release.keystore`（与 0.4.0 起线上版本同一张证书，SHA-256 `537e408373de72685b3a22e819d79701001ad14393b069c9c5bef0fc2bb782d7`），保证老用户可直接覆盖升级；该文件不存在时兼容读取旧的 `../signing/droidhand-debug.keystore`。别人 clone 后没有这两个文件，需自行配置 release keystore（否则产出未签名的 release 包），debug 构建则自动回退 Gradle 默认 debug 签名可直接安装。不要把 keystore 提交到仓库；**切勿更换正式签名证书**，否则已安装用户必须卸载重装并丢失数据。
 - 工程路径含中文时 Linux 下需 `export LC_ALL=C.UTF-8`，否则 JVM 可能加载原生库失败。
+- 本地开发检查：`./tools/dev_check.sh`（文档/弹层清单 + JVM 单测 + Debug 编译）；发版前用 `./tools/dev_check.sh --release`；RP6 真机冒烟用 `./tools/rp6_smoke.sh --game`（需自备 `tools/rp6.sh`）。
 
 ## 目录结构
 
@@ -104,7 +105,7 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 │   └── ui/                      Compose 界面（App.kt 为状态机与按键分发；QuickSettings.kt 快速设置；MoonlightScreens.kt 主机管理；CapsuleNotify.kt 统一提示）
 ├── app/src/main/res/            资源（字体、音效、图标）
 ├── app/src/main/assets/         title-names.json、pinyin_initials.txt、licenses/
-├── tools/make_sfx_own.py        内置音效合成脚本（原创，GPL-3.0）
+├── tools/                       开发辅助（make_sfx_own.py 音效合成；dev_check.sh / check_docs.py / check_overlays.py；rp6_smoke.sh / rp6_visual.py 需本地 RP6 工具 rp6.sh）
 ├── LICENSE                      GNU GPL-3.0 全文
 ├── NOTICE.md                    项目来源、第三方致谢、素材说明
 └── THIRD-PARTY-LICENSES.md      第三方库与素材许可清单
