@@ -1,0 +1,465 @@
+package app.droidhand.launcher.ui
+
+import android.content.Context
+import androidx.compose.runtime.MutableState
+import app.droidhand.launcher.PerfHudService
+import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.HomeKeyMonitor
+import app.droidhand.launcher.data.Host
+import app.droidhand.launcher.data.KeyRouter
+import app.droidhand.launcher.data.Liveness
+import app.droidhand.launcher.data.MoonlightList
+import app.droidhand.launcher.data.PowerCtl
+import app.droidhand.launcher.data.RootCapability
+import app.droidhand.launcher.data.RootEnhance
+import app.droidhand.launcher.data.SessionGuard
+import app.droidhand.launcher.data.Sfx
+import app.droidhand.launcher.data.SharedGames
+import app.droidhand.launcher.data.Slot
+import app.droidhand.launcher.data.StorageUsage
+import app.droidhand.launcher.data.Store
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 设置页 / 首启向导 / 存储清理 / 电源菜单控制器。
+ *
+ * 跨域动作（打开文件选择器、重扫、回主页、进入安卓软件页、读取分组/设置行）由组合层
+ * 通过属性刷新回调；设置值以 Store.state.value 快照为准，与原局部函数捕获口径一致。
+ */
+internal class SettingsController(
+    private val ctx: Context,
+    private val scope: CoroutineScope,
+    private val sfx: Sfx,
+    private val pageState: MutableState<Page>,
+    private val settingsUi: SettingsUiState,
+    private val overlays: OverlayUiState,
+    private val home: HomeUiState,
+    private val library: LibraryUiState,
+    private val hostUi: HostUiState,
+) {
+    var openPick: (String) -> Unit = {}
+    var rescan: () -> Unit = {}
+    var goHome: () -> Unit = {}
+    var openApps: () -> Unit = {}
+    var effectiveRoots: () -> List<String> = { emptyList() }
+    var settingGroups: () -> List<SettingsGroup> = { emptyList() }
+    var currentRows: () -> List<SettingRow> = { emptyList() }
+    var versionLabelText: () -> String = { "" }
+    var hideIme: () -> Unit = {}
+    var scrapeIntro: (GameEntry, Boolean) -> Unit = { _, _ -> }
+
+    fun activateSetting(row: SettingRow) {
+        when {
+            row.action == "export_cfg" -> {
+                openPick("export_cfg")
+                return
+            }
+            row.action == "import_cfg" -> {
+                openPick("import_cfg")
+                return
+            }
+            row.action == "soundpack" -> {
+                openPick("soundpack")
+                return
+            }
+            row.action == "sfx_move" -> {
+                openPick("sfx_move")
+                return
+            }
+            row.action == "sfx_confirm" -> {
+                openPick("sfx_confirm")
+                return
+            }
+            row.action == "sfx_back" -> {
+                openPick("sfx_back")
+                return
+            }
+        }
+        val s = Store.state.value
+        sfx.play(Slot.CONFIRM)
+        when (row.action) {
+            "sfx_on" -> {
+                val next = !s.sfxOn
+                Store.update { it.copy(sfxOn = next) }
+                toast(ctx, if (next) "音效已开启" else "音效已关闭")
+            }
+            "sfx_reset" -> {
+                Store.clearSounds()
+                toast(ctx, "已恢复内置音效")
+            }
+            "lock_on_wake" -> {
+                val on = !s.lockOnWake
+                Store.update { it.copy(lockOnWake = on) }
+                toast(ctx, if (on) "已开启：熄屏后再亮屏时锁屏" else "已关闭：亮屏时不再弹出锁屏")
+            }
+            "unlock_taps" -> {
+                val next = nextStep(s.unlockTaps, UNLOCK_TAPS_STEPS)
+                Store.update { it.copy(unlockTaps = next) }
+                toast(ctx, "解锁需按同一按键或点击屏幕 $next 次")
+            }
+            "idle_saver" -> {
+                val next = nextStep(s.idleSaverMin, IDLE_SAVER_STEPS)
+                Store.update { it.copy(idleSaverMin = next) }
+                toast(ctx, if (next == 0) "已关闭空闲屏保" else "无操作 ${next} 分钟后进入时钟屏保")
+            }
+            "sleep_timer" -> {
+                val next = nextStep(s.sleepTimerMin, SLEEP_TIMER_STEPS)
+                Store.update { it.copy(sleepTimerMin = next) }
+                toast(ctx, if (next == 0) "已关闭自动熄屏" else "无操作 ${next} 分钟后自动熄屏")
+            }
+            "root_enhance" -> {
+                val on = !s.rootEnhance
+                Store.update { it.copy(rootEnhance = on) }
+                if (!on) {
+                    PerfHudService.stop(ctx)
+                    HomeKeyMonitor.stop()
+                    MoonlightList.clearHosts("需要开启 Root 增强（设置 → 系统与高级）后读取 Moonlight 主机")
+                    toast(ctx, "已关闭 Root 增强：仅使用基础功能，不再调用 su")
+                } else {
+                    toast(ctx, "已开启 Root 增强：正在请求 Root 授权，请在系统弹窗中允许…")
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { RootEnhance.request() }
+                        if (ok) {
+                            withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
+                            HomeKeyMonitor.start { KeyRouter.homeShortPress?.invoke() }
+                            toast(ctx, "Root 增强已启用")
+                        } else {
+                            toast(ctx, "未获得 Root 授权，继续使用基础模式")
+                        }
+                    }
+                }
+            }
+            "root_permission" -> {
+                if (!s.rootEnhance) {
+                    toast(ctx, "请先开启 Root 增强，再请求 Root 授权")
+                } else {
+                    toast(ctx, "正在请求 Root 授权，请在系统弹窗中允许…")
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { RootEnhance.request() }
+                        if (ok) {
+                            withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
+                            HomeKeyMonitor.start { KeyRouter.homeShortPress?.invoke() }
+                            toast(ctx, "Root 已授权，增强功能已启用")
+                        } else {
+                            toast(ctx, "未获得 Root 授权，继续使用基础模式")
+                        }
+                    }
+                }
+            }
+            "root_check" -> {
+                scope.launch {
+                    val text = withContext(Dispatchers.IO) {
+                        if (s.rootEnhance) RootEnhance.recheck()
+                        RootCapability.diagnose()
+                    }
+                    overlays.modal.value = OverlayState.Diag("Root 能力自检", text)
+                }
+            }
+            "font" -> openPick("font")
+            "font_clear" -> {
+                Store.update { it.copy(fontPath = null) }
+                toast(ctx, "已回到内置 MiSans")
+            }
+            "home_fx" -> Store.update { it.copy(homeFx = !it.homeFx) }
+            "glass_on" -> {
+                Store.update { it.copy(glassOn = !it.glassOn) }
+            }
+            "lock_gear" -> {
+                Store.update { it.copy(lockGear = !it.lockGear) }
+            }
+            "dark" -> Store.update { it.copy(dark = !it.dark) }
+            "net_cover" -> {
+                val on = !s.netCover
+                Store.update { it.copy(netCover = on) }
+                toast(ctx, if (on) "已开启：扫描/刷新后自动获取封面" else "已关闭：不再自动联网获取封面")
+            }
+            "net_intro" -> {
+                val on = !s.netIntro
+                Store.update { it.copy(netIntro = on) }
+                toast(ctx, if (on) "已开启：打开游戏信息时自动获取简介" else "已关闭：不再自动联网获取简介")
+            }
+            "storage" -> {
+                overlays.modal.value = OverlayState.Storage(sel = 0, report = null)
+                scope.launch {
+                    val report = withContext(Dispatchers.IO) {
+                        StorageUsage.measure(ctx, library.games.value, effectiveRoots())
+                    }
+                    val cur = overlays.modal.value
+                    if (cur is OverlayState.Storage) overlays.modal.value = cur.copy(report = report)
+                }
+            }
+            "ui_scale" -> Store.update { it.copy(uiScale = nextScale(it.uiScale)) }
+            "font_scale" -> Store.update { it.copy(fontScale = nextScale(it.fontScale)) }
+            "manual_open" -> {
+                overlays.modal.value = OverlayState.Manual(scroll = 0)
+            }
+            "play_stats" -> {
+                overlays.modal.value = OverlayState.Stats(scroll = 0)
+            }
+            "add_root" -> openPick("tree")
+            "allfiles" -> openAllFilesPage(ctx)
+            "rescan" -> rescan()
+            "shared_dir" -> toast(ctx, "共享游戏目录：${SharedGames.DIR}（Peanuts / Banana / DroidDeck 自动建子目录；其他游戏可直接放入或自建目录）")
+            "autokill" -> {
+                val on = !s.autoKillHost
+                Store.update { it.copy(autoKillHost = on) }
+                toast(ctx, if (on) "已开启：回到前端时结束宿主" else "已关闭：宿主会留在后台")
+            }
+            "version" -> toast(ctx, versionLabelText())
+            "pad_test" -> {
+                pageState.value = Page.PAD
+                home.padPressed.clear()
+                home.lastPadKey.value = null
+            }
+            "user_avatar" -> {
+                overlays.modal.value = OverlayState.UserAvatar(
+                    sel = avatarPickIndex(s.users.getOrNull(s.current)?.avatar)
+                )
+            }
+            "user_switch" -> {
+                overlays.modal.value = OverlayState.UserPick(sel = s.current)
+            }
+            "user_add" -> {
+                overlays.modal.value = OverlayState.Rename(field = "user_add", draft = "")
+            }
+            "user_profile" -> {
+                overlays.modal.value = OverlayState.UserProfile(sel = 0)
+            }
+            "kill_now" -> {
+                SessionGuard.stopAllNow(ctx)
+                // P4-1：用户亲手清了后台，徽标必须立刻消失（SessionGuard.stop 里也会清一次）。
+                Store.clearRunning()
+                Liveness.observed.value = false
+                scope.launch {
+                    val n = withContext(Dispatchers.IO) { SessionGuard.installedHostPackages(ctx).size }
+                    toast(ctx, if (n == 0) "没有检测到宿主" else "正在结束 $n 个宿主进程")
+                }
+            }
+            "emus" -> {
+                scope.launch {
+                    val fresh = withContext(Dispatchers.IO) { Host.installed(ctx, fresh = true) }
+                    hostUi.hosts.value = fresh
+                    toast(
+                        ctx,
+                        if (fresh.isEmpty()) "没有检测到宿主 App"
+                        else fresh.joinToString("、") { "${it.label}（${it.pkg}）" }
+                    )
+                }
+            }
+            "update_url" -> {
+                overlays.modal.value = OverlayState.Rename(field = "update_url", draft = s.updateUrl)
+            }
+            "cover_base" -> {
+                overlays.modal.value = OverlayState.Rename(field = "cover_base", draft = s.coverBase)
+            }
+            "about" -> overlays.modal.value = OverlayState.About
+            "apps" -> openApps()
+            "default_home" -> openHomeSettingsPage(ctx)
+            "home" -> goHome()
+            "root" -> {
+                // 1.0.288：row.value 是显示文案（「按 A 删除」），真实路径在 id 里（root:<路径>）。
+                val path = row.id.removePrefix("root:")
+                if (path.isNotEmpty()) {
+                    Store.update { it.copy(roots = it.roots - path) }
+                    val rows = currentRows()
+                    settingsUi.setIndex.value = settingsUi.setIndex.value.coerceIn(0, (rows.size - 2).coerceAtLeast(0))
+                    toast(ctx, "已移除扫描目录：$path")
+                }
+            }
+        }
+    }
+
+    /** 首启向导收尾：记下已看过；openManual = 直接跳到 设置 → 使用说明 → 使用说明书。 */
+    fun finishSetup(openManual: Boolean) {
+        overlays.modal.value = null
+        Store.update { it.copy(firstRunSeen = true) }
+        if (openManual) {
+            val mi = settingGroups().indexOfFirst { it.id == "manual" }
+            if (mi >= 0) settingsUi.setGroup.value = mi
+            settingsUi.setIndex.value = 0
+            settingsUi.setLevel.value = 0
+            overlays.modal.value = OverlayState.Manual(scroll = 0)
+            pageState.value = Page.SETTINGS
+        }
+    }
+
+    /** 清理存储面板第 i 项；仅可清理项生效，完成后重测占用。 */
+    fun storagePick(i: Int) {
+        val rep = (overlays.modal.value as? OverlayState.Storage)?.report ?: return
+        val item = rep.items.getOrNull(i) ?: return
+        if (!item.clearable) {
+            toast(ctx, "「${item.title}」不是缓存，不能在这里清理")
+            return
+        }
+        scope.launch {
+            val freed = withContext(Dispatchers.IO) {
+                StorageUsage.clear(ctx, item.key, library.games.value)
+            }
+            toast(
+                ctx,
+                if (freed > 0) "已清理${item.title}，释放 ${StorageUsage.fmtBytes(freed)}"
+                else "${item.title} 没有可清理的文件"
+            )
+            val report = withContext(Dispatchers.IO) {
+                StorageUsage.measure(ctx, library.games.value, effectiveRoots())
+            }
+            val cur = overlays.modal.value
+            if (cur is OverlayState.Storage) overlays.modal.value = cur.copy(report = report)
+            // 宿主图标缓存清掉后立刻重扫重建，免得主页卡片空着。
+            if (item.key == "icons" && freed > 0) rescan()
+        }
+    }
+
+    /** 激活电源菜单当前高亮行。 */
+    fun activatePower(level: Int, index: Int) {
+        sfx.play(Slot.CONFIRM)
+        // Rows: level 0 = [休眠, 电源选项, 取消]; level 1 = [休眠, 重新启动, 关闭电源, 取消]
+        val rows = if (level == 0) {
+            listOf("sleep", "options", "cancel")
+        } else {
+            listOf("sleep", "reboot", "shutdown", "cancel")
+        }
+        when (rows.getOrNull(index)) {
+            "options" -> {
+                val cur = overlays.modal.value
+                if (cur is OverlayState.Power) overlays.modal.value = cur.copy(level = 1, index = 0)
+            }
+            "sleep" -> {
+                overlays.modal.value = null
+                scope.launch {
+                    val r = PowerCtl.sleep(ctx)
+                    if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
+                }
+            }
+            "reboot" -> {
+                overlays.modal.value = null
+                scope.launch {
+                    val r = PowerCtl.reboot()
+                    if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "重启失败")
+                }
+            }
+            "shutdown" -> {
+                overlays.modal.value = null
+                scope.launch {
+                    val r = PowerCtl.shutdown()
+                    if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "关机失败")
+                }
+            }
+            else -> {
+                overlays.modal.value = null
+            }
+        }
+    }
+
+    /** A new title is one preference and one in-memory swap: home, library and menus all follow. */
+    fun saveRename() {
+        sfx.play(Slot.CONFIRM)
+        val cur = overlays.modal.value as? OverlayState.Rename ?: return
+        val under = cur.under as? OverlayState.InfoGame
+        val g = under?.game ?: return
+        val next = cur.draft.trim()
+        if (next.isEmpty()) return
+        val renamed = g.copy(name = next)
+        overlays.modal.value = under.copy(game = renamed)
+        hideIme()
+        Store.update {
+            it.copy(
+                gameNames = it.gameNames + (g.key to next),
+                descriptions = it.descriptions - g.key,
+            )
+        }
+        library.games.value = library.games.value.map { if (it.key == g.key) renamed else it }
+        scrapeIntro(renamed, true)
+        toast(ctx, "已改名为「$next」")
+    }
+
+    /** 应用（含 Steam 游戏）改名：与游戏共用 gameNames，主页与库页面都跟着变。 */
+    fun saveAppRename() {
+        sfx.play(Slot.CONFIRM)
+        val cur = overlays.modal.value as? OverlayState.Rename ?: return
+        val under = cur.under as? OverlayState.InfoApp
+        val a = under?.app ?: return
+        val next = cur.draft.trim()
+        if (next.isEmpty()) return
+        overlays.modal.value = under.copy(app = a.copy(label = next))
+        hideIme()
+        Store.update { it.copy(gameNames = it.gameNames + (a.key to next)) }
+        library.apps.value = library.apps.value.map { if (it.key == a.key) it.copy(label = next) else it }
+        toast(ctx, "已改名为「$next」")
+    }
+
+    /** 保存一个游戏的启动参数；清空保存即删除。 */
+    fun saveGameArgs() {
+        sfx.play(Slot.CONFIRM)
+        val cur = overlays.modal.value as? OverlayState.Rename
+        val key = cur?.targetKey
+        val text = cur?.draft?.trim().orEmpty()
+        overlays.modal.value = cur?.under
+        hideIme()
+        if (key == null) return
+        Store.update {
+            if (text.isEmpty()) it.copy(gameArgs = it.gameArgs - key)
+            else it.copy(gameArgs = it.gameArgs + (key to text))
+        }
+        toast(ctx, if (text.isEmpty()) "已清除启动参数" else "启动参数已保存")
+    }
+
+    /** 保存自更新清单地址（Rename.field == "update_url"）：留空 = 未配置，不检查更新。 */
+    fun saveUpdateUrl() {
+        sfx.play(Slot.CONFIRM)
+        val cur = overlays.modal.value as? OverlayState.Rename
+        val text = cur?.draft?.trim().orEmpty()
+        if (text.isNotEmpty() && !text.startsWith("https://")) {
+            toast(ctx, "更新源地址必须以 https:// 开头")
+            return
+        }
+        overlays.modal.value = cur?.under
+        hideIme()
+        Store.update { it.copy(updateUrl = text) }
+        toast(ctx, if (text.isEmpty()) "已清空更新源地址" else "更新源地址已保存")
+    }
+
+    /** 保存封面源基址（Rename.field == "cover_base"）：留空 = 不联网下载标题封面。 */
+    fun saveCoverBase() {
+        sfx.play(Slot.CONFIRM)
+        val cur = overlays.modal.value as? OverlayState.Rename
+        val text = cur?.draft?.trim().orEmpty()
+        if (text.isNotEmpty() && !text.startsWith("https://")) {
+            toast(ctx, "封面源地址必须以 https:// 开头")
+            return
+        }
+        overlays.modal.value = cur?.under
+        hideIme()
+        Store.update { it.copy(coverBase = text) }
+        toast(ctx, if (text.isEmpty()) "已清空封面源，仅用本地图标" else "封面源已保存，重新扫描后生效")
+    }
+
+    /** 保存远程唤醒地址（Rename.field == "ml_wake_url"）：留空则只走本机 WoL。 */
+    fun saveMlWakeUrl() {
+        sfx.play(Slot.CONFIRM)
+        val cur = overlays.modal.value as? OverlayState.Rename
+        val text = cur?.draft?.trim().orEmpty()
+        if (text.isNotEmpty() && !text.startsWith("https://")) {
+            toast(ctx, "远程唤醒地址必须以 https:// 开头")
+            return
+        }
+        overlays.modal.value = cur?.under
+        hideIme()
+        Store.update { it.copy(remoteWakeUrl = text) }
+        toast(ctx, if (text.isEmpty()) "已清空远程唤醒地址" else "远程唤醒地址已保存")
+    }
+
+    /** 保存远程唤醒密钥（Rename.field == "ml_wake_token"）。 */
+    fun saveMlWakeToken() {
+        sfx.play(Slot.CONFIRM)
+        val cur = overlays.modal.value as? OverlayState.Rename
+        val text = cur?.draft?.trim().orEmpty()
+        overlays.modal.value = cur?.under
+        hideIme()
+        Store.update { it.copy(remoteWakeToken = text) }
+        toast(ctx, if (text.isEmpty()) "已清空远程唤醒密钥" else "远程唤醒密钥已保存")
+    }
+}

@@ -1,0 +1,1156 @@
+package app.droidhand.launcher.ui
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import app.droidhand.launcher.data.AppInfo
+import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.GameIntro
+import app.droidhand.launcher.data.GameLauncher
+import app.droidhand.launcher.data.Host
+import app.droidhand.launcher.data.LibItem
+import app.droidhand.launcher.data.LibKind
+import app.droidhand.launcher.data.LibTab
+import app.droidhand.launcher.data.MoonlightList
+import app.droidhand.launcher.data.PowerCtl
+import app.droidhand.launcher.data.RootEnhance
+import app.droidhand.launcher.data.Running
+import app.droidhand.launcher.data.SaveBackup
+import app.droidhand.launcher.data.Settings
+import app.droidhand.launcher.data.Sfx
+import app.droidhand.launcher.data.Slot
+import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.UiIdle
+import app.droidhand.launcher.data.Updater
+import app.droidhand.launcher.data.kindOf
+import app.droidhand.launcher.data.libSortLabel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 页面与弹层的渲染输入（每次组合新建，派生列表为当前值；状态读写走 holder 的 State）。
+ */
+internal class RenderHost(
+    val ctx: Context,
+    val scope: CoroutineScope,
+    val sfx: Sfx,
+    val settings: Settings,
+    val running: Running?,
+    val runAlive: Boolean,
+    val mlHosts: List<MoonlightList.Host>,
+    val rootStatus: RootEnhance.Status,
+    val pageState: MutableState<Page>,
+    val home: HomeUiState,
+    val library: LibraryUiState,
+    val album: AlbumUiState,
+    val settingsUi: SettingsUiState,
+    val userUi: UserUiState,
+    val hostUi: HostUiState,
+    val overlays: OverlayUiState,
+    val picker: PickerUiState,
+    val launch: LaunchUiState,
+    val lockUi: LockUiState,
+    val live: RootLiveState,
+    val albumCtrl: AlbumController,
+    val moonCtrl: MoonlightController,
+    val userCtrl: UserController,
+    val libCtrl: LibraryController,
+    val settingsCtrl: SettingsController,
+    val launchCtrl: LaunchController,
+    val pickerCtrl: PickerController,
+    val infoCtrl: InfoController,
+    val catalogCtrl: CatalogController,
+    val shellCtrl: ShellController,
+    val homeTiles: List<HomeTile>,
+    val libColumns: Pair<List<LibItem>, List<LibItem>>,
+    val libItems: List<LibItem>,
+    val shownLib: List<LibItem>,
+    val groups: List<SettingsGroup>,
+    val rows: List<SettingRow>,
+    val statsList: List<PlayStat>,
+    val extraHosts: List<String>,
+    val versionLabel: String,
+    val updScrollState: ScrollState,
+    val aboutScrollState: ScrollState,
+) {
+    var hideIme: () -> Unit = {}
+    var lockPress: (Int) -> Unit = {}
+
+    // —— 与 AppRoot 同名的实时访问器（读写 holder 的 State） ——
+    var page: Page
+        get() = pageState.value
+        set(v) { pageState.value = v }
+    var modal: OverlayState?
+        get() = overlays.modal.value
+        set(v) { overlays.modal.value = v }
+    var zone: Zone
+        get() = home.zone.value
+        set(v) { home.zone.value = v }
+    var tileIndex: Int
+        get() = home.tileIndex.value
+        set(v) { home.tileIndex.value = v }
+    var barIndex: Int
+        get() = home.barIndex.value
+        set(v) { home.barIndex.value = v }
+    var selectedHomeKey: String?
+        get() = home.selectedHomeKey.value
+        set(v) { home.selectedHomeKey.value = v }
+    val padPressed get() = home.padPressed
+    var lastPadKey: Int?
+        get() = home.lastPadKey.value
+        set(v) { home.lastPadKey.value = v }
+    var libIndex: Int
+        get() = library.libIndex.value
+        set(v) { library.libIndex.value = v }
+    var libTab: LibTab
+        get() = library.libTab.value
+        set(v) { library.libTab.value = v }
+    var libLetter: String?
+        get() = library.libLetter.value
+        set(v) { library.libLetter.value = v }
+    var libSearch: String
+        get() = library.libSearch.value
+        set(v) { library.libSearch.value = v }
+    var libSelect: Boolean
+        get() = library.libSelect.value
+        set(v) { library.libSelect.value = v }
+    var libSel: Set<String>
+        get() = library.libSel.value
+        set(v) { library.libSel.value = v }
+    var detailGame: GameEntry?
+        get() = library.detailGame.value
+        set(v) { library.detailGame.value = v }
+    var detailParts
+        get() = library.detailParts.value
+        set(v) { library.detailParts.value = v }
+    var detailIndex: Int
+        get() = library.detailIndex.value
+        set(v) { library.detailIndex.value = v }
+    var detailBackToInfo: OverlayState.InfoGame?
+        get() = library.detailBackToInfo.value
+        set(v) { library.detailBackToInfo.value = v }
+    var pinItem
+        get() = library.pinItem.value
+        set(v) { library.pinItem.value = v }
+    var pinIndex: Int
+        get() = library.pinIndex.value
+        set(v) { library.pinIndex.value = v }
+    var apps
+        get() = library.apps.value
+        set(v) { library.apps.value = v }
+    var allFiles: Boolean
+        get() = library.allFiles.value
+        set(v) { library.allFiles.value = v }
+    var albumShots
+        get() = album.albumShots.value
+        set(v) { album.albumShots.value = v }
+    var albumSortNewest: Boolean
+        get() = album.albumSortNewest.value
+        set(v) { album.albumSortNewest.value = v }
+    var albumIndex: Int
+        get() = album.albumIndex.value
+        set(v) { album.albumIndex.value = v }
+    var setIndex: Int
+        get() = settingsUi.setIndex.value
+        set(v) { settingsUi.setIndex.value = v }
+    var setGroup: Int
+        get() = settingsUi.setGroup.value
+        set(v) { settingsUi.setGroup.value = v }
+    var setLevel: Int
+        get() = settingsUi.setLevel.value
+        set(v) { settingsUi.setLevel.value = v }
+    var moonHostIndex: Int
+        get() = hostUi.moonHostIndex.value
+        set(v) { hostUi.moonHostIndex.value = v }
+    var moonFocus: Int
+        get() = hostUi.moonFocus.value
+        set(v) { hostUi.moonFocus.value = v }
+    var moonActionIndex: Int
+        get() = hostUi.moonActionIndex.value
+        set(v) { hostUi.moonActionIndex.value = v }
+    var hostHubIndex: Int
+        get() = hostUi.hostHubIndex.value
+        set(v) { hostUi.hostHubIndex.value = v }
+    var moonBackPage: Page
+        get() = hostUi.moonBackPage.value
+        set(v) { hostUi.moonBackPage.value = v }
+    var hosts: List<Host>
+        get() = hostUi.hosts.value
+        set(v) { hostUi.hosts.value = v }
+    val appSize: String?
+        get() = overlays.appSize.value
+    val infoBusy: Boolean
+        get() = overlays.infoBusy.value
+    val saveSizeText: String?
+        get() = overlays.saveSizeText.value
+    val saveHasBackup: Boolean
+        get() = overlays.saveHasBackup.value
+    var pendingCover: String?
+        get() = picker.pendingCover.value
+        set(v) { picker.pendingCover.value = v }
+    var launchOverlay
+        get() = launch.launchOverlay.value
+        set(v) { launch.launchOverlay.value = v }
+    var launchJob
+        get() = launch.launchJob.value
+        set(v) { launch.launchJob.value = v }
+    var wakeWaitJob
+        get() = launch.wakeWaitJob.value
+        set(v) { launch.wakeWaitJob.value = v }
+    var lockOpen: Boolean
+        get() = lockUi.lockOpen.value
+        set(v) { lockUi.lockOpen.value = v }
+    var lockByWake: Boolean
+        get() = lockUi.lockByWake.value
+        set(v) { lockUi.lockByWake.value = v }
+    var unlockSilence: Boolean
+        get() = lockUi.unlockSilence.value
+        set(v) { lockUi.unlockSilence.value = v }
+    var unlockSilenceUntil: Long
+        get() = lockUi.unlockSilenceUntil.value
+        set(v) { lockUi.unlockSilenceUntil.value = v }
+    var unlockSilenceOnFade: Boolean
+        get() = lockUi.unlockSilenceOnFade.value
+        set(v) { lockUi.unlockSilenceOnFade.value = v }
+    var lockCount: Int
+        get() = lockUi.lockCount.value
+        set(v) { lockUi.lockCount.value = v }
+    var lockKey: Int
+        get() = lockUi.lockKey.value
+        set(v) { lockUi.lockKey.value = v }
+    var lockFade: Boolean
+        get() = lockUi.lockFade.value
+        set(v) { lockUi.lockFade.value = v }
+    var idleSaverOpen: Boolean
+        get() = lockUi.idleSaverOpen.value
+        set(v) { lockUi.idleSaverOpen.value = v }
+    val homeTilesLive get() = live.homeTiles
+    val settingsLive get() = live.settings
+    val groupsLive get() = live.groups
+    val rowsLive get() = live.rows
+    val shownLibLive get() = live.shownLib
+    /** 由组合层刷新：游玩统计行数（仅用于 Stats 弹层滚动上限）。 */
+    var statsListSize: Int = 0
+    var games: List<GameEntry>
+        get() = library.games.value
+        set(v) { library.games.value = v }
+    var loading: Boolean
+        get() = library.loading.value
+        set(v) { library.loading.value = v }
+    val detailScanning: Boolean get() = library.detailScanning.value
+    var albumFilter: Int
+        get() = album.albumFilter.value
+        set(v) { album.albumFilter.value = v }
+    var albumStorage: Int
+        get() = album.albumStorage.value
+        set(v) { album.albumStorage.value = v }
+    var albumLoading: Boolean
+        get() = album.albumLoading.value
+        set(v) { album.albumLoading.value = v }
+    var newGamesToast: List<String>
+        get() = home.newGamesToast.value
+        set(v) { home.newGamesToast.value = v }
+    val clock: String get() = home.clock.value
+    val battery: Int get() = home.battery.value
+    val charging: Boolean get() = home.charging.value
+    val batteryPresent: Boolean get() = home.batteryPresent.value
+}
+
+@Composable
+internal fun AppPageContent(host: RenderHost) {
+    with(host) {
+        when (page) {
+            Page.HOME -> HomeScreen(
+                tiles = homeTiles,
+                selected = tileIndex,
+                zone = zone,
+                barIndex = barIndex,
+                settings = settings,
+                clock = clock,
+                battery = battery,
+                charging = charging,
+                batteryPresent = batteryPresent,
+                loading = loading,
+                allFiles = allFiles,
+                fx = settings.homeFx,
+                runningKey = running?.key,
+                runningAlive = runAlive == true,
+                runningAvatar = settings.avatar,
+                runningUserName = settings.nickname,
+                onSelect = {
+                    if (it != tileIndex) {
+                        tileIndex = it
+                        sfx.play(Slot.MOVE)
+                    }
+                },
+                onLaunch = { tile ->
+                    when (tile) {
+                        is HomeTile.Game -> launchCtrl.launch(tile.e)
+                        is HomeTile.App -> launchCtrl.launchApp(tile.a)
+                        is HomeTile.Stream -> launchCtrl.activateStreamTile(tile.host)
+                    }
+                },
+                onSwitchUser = { userCtrl.openUserPick() },
+                onAvatar = {
+                    sfx.play(Slot.CONFIRM)
+                    // 多用户：点头像开选人弹层（切用户 / 新增）；单用户仍直接改名称头像。
+                    if (settings.users.size > 1) {
+                        modal = OverlayState.UserPick(settings.current)
+                    } else {
+                        userCtrl.openUserProfile()
+                    }
+                },
+                onGrant = { openAllFilesPage(ctx) },
+                onBar = { idx ->
+                    shellCtrl.activateBar(idx)
+                },
+                // 触屏没有 HOME 键：在主页空白处（或任意未被卡片吃掉的位置）长按也能开面板。
+                onSoftwareInfo = {
+                    when (val tile = homeTiles.getOrNull(tileIndex)) {
+                        is HomeTile.Game -> infoCtrl.openSoftwareInfo(tile.e)
+                        is HomeTile.App -> infoCtrl.openAppInfo(tile.a)
+                        is HomeTile.Stream -> moonCtrl.openMoonlightHosts(fromHosts = true, selectUuid = tile.host.uuid, backTo = Page.HOME)
+                        null -> {}
+                    }
+                },
+                onCloseSoftware = {
+                    sfx.play(Slot.CONFIRM)
+                    modal = OverlayState.CloseConfirm(index = 1)
+                },
+                onStart = {
+                    when (val tile = homeTiles.getOrNull(tileIndex)) {
+                        is HomeTile.Game -> launchCtrl.launch(tile.e)
+                        is HomeTile.App -> launchCtrl.launchApp(tile.a)
+                        is HomeTile.Stream -> launchCtrl.activateStreamTile(tile.host)
+                        null -> {}
+                    }
+                },
+            )
+
+            Page.LIBRARY -> LibraryScreen(
+                tab = libTab,
+                games = libColumns.first,
+                apps = libColumns.second,
+                selected = libIndex,
+                letter = libLetter,
+                query = libSearch,
+                settings = settings,
+                onTab = {
+                    libTab = it; libIndex = 0
+                    if (libSelect) { libSelect = false; libSel = emptySet() }
+                    sfx.play(Slot.MOVE)
+                },
+                onLetter = { libLetter = it; libIndex = 0; sfx.play(Slot.MOVE) },
+                onSelect = { libIndex = it; sfx.play(Slot.MOVE) },
+                onLaunch = { launchCtrl.launchItem(it) },
+                onMenu = { libCtrl.openItemMenu(it) },
+                onPinSelected = { libCtrl.openPinScreen(it) },
+                onSearch = {
+                    if (libSelect) { libSelect = false; libSel = emptySet() }
+                    libCtrl.openLibSearch()
+                },
+                onClearSearch = { libSearch = ""; libIndex = 0; sfx.play(Slot.BACK) },
+                onCycleSort = { libCtrl.cycleLibSort() },
+                onBack = {
+                    if (libSelect) libCtrl.exitLibSelect()
+                    else { sfx.play(Slot.BACK); page = Page.HOME }
+                },
+                selectMode = libSelect,
+                selectedKeys = libSel,
+                hiddenCount = settings.libHidden.size,
+                onEnterSelect = { libCtrl.enterLibSelect(null) },
+                onToggleSelect = { libCtrl.toggleLibSel(it) },
+                onExitSelect = { libCtrl.exitLibSelect() },
+                onBatchRemove = { libCtrl.batchRemoveLib() },
+                onBatchHide = { libCtrl.batchHideLib() },
+                onBatchPin = { libCtrl.batchPinLib() },
+                onRestoreHidden = { libCtrl.restoreLibHidden() },
+                onLongSelect = { item ->
+                    if (!libSelect) libCtrl.enterLibSelect(item) else libCtrl.toggleLibSel(item)
+                },
+                onBatchRefresh = { libCtrl.batchRefreshCovers() },
+                onBatchUninstall = { libCtrl.requestBatchUninstall() },
+                onBatchRescan = { libCtrl.batchRescan() },
+            )
+
+            Page.PIN -> pinItem?.let { item ->
+                PinToHomeScreen(
+                    item = item,
+                    onHome = libCtrl.isOnHome(item),
+                    statusLabel = if (libCtrl.isOnHome(item)) "已添加到主屏幕" else "未添加到主屏幕",
+                    rowIndex = pinIndex,
+                    settings = settings,
+                    onRow = { libCtrl.activatePinRow(it) },
+                    onBack = {
+                        sfx.play(Slot.BACK)
+                        pinItem = null
+                        page = Page.LIBRARY
+                    },
+                    onConfirm = { libCtrl.activatePinRow(pinIndex) },
+                )
+            }
+
+            Page.PAD -> ControllerScreen(
+                pressed = padPressed.keys.toSet(),
+                lastCode = lastPadKey,
+                onExit = {
+                    padPressed.clear()
+                    lastPadKey = null
+                    page = Page.HOME
+                },
+            )
+
+            Page.DETAIL -> detailGame?.let { g ->
+                GameDetailScreen(
+                    entry = g,
+                    cover = settings.covers[g.key] ?: g.iconPath,
+                    hostLabel = settings.hostOf(g).label,
+                    parts = detailParts,
+                    scanning = detailScanning,
+                    selected = detailIndex,
+                    onSelect = { detailIndex = it },
+                    onBack = {
+                        sfx.play(Slot.BACK)
+                        val back = detailBackToInfo
+                        detailGame = null
+                        detailBackToInfo = null
+                        if (back != null) {
+                            modal = back
+                            page = Page.HOME
+                        } else {
+                            page = Page.LIBRARY
+                        }
+                    },
+                )
+            }
+
+            Page.ALBUM -> {
+                val albumModal = modal
+                val albumPickNow = albumModal.albumPickAvatarMode()
+                val albumViewNow = when (albumModal) {
+                    is OverlayState.AlbumViewing -> albumModal.index
+                    is OverlayState.AlbumMenu -> albumModal.viewing?.index ?: -1
+                    else -> -1
+                }
+                val albumMenuNow = albumModal as? OverlayState.AlbumMenu
+                val albumSelNow = albumModal as? OverlayState.AlbumSelect
+                AlbumScreen(
+                    shots = albumShots,
+                    selected = albumIndex,
+                    loading = albumLoading,
+                    viewing = albumViewNow,
+                    menuOpen = albumMenuNow != null,
+                    menuIndex = albumMenuNow?.index ?: 0,
+                    sortNewest = albumSortNewest,
+                    filter = albumFilter,
+                    storage = albumStorage,
+                    selOpen = albumSelNow != null,
+                    selIndex = albumSelNow?.sel ?: 0,
+                    pickAvatar = albumPickNow,
+                    onSelect = { albumIndex = it; sfx.play(Slot.MOVE) },
+                    onOpen = {
+                        // 网格点图 / 底部 A：进入大图预览；选头像模式在预览里再确认。
+                        val pa = modal.albumPickAvatarMode()
+                        modal = OverlayState.AlbumViewing(index = albumIndex, pickAvatar = pa)
+                        sfx.play(Slot.CONFIRM)
+                    },
+                    onConfirmAvatar = {
+                        val idx = (modal as? OverlayState.AlbumViewing)?.index ?: albumIndex
+                        albumCtrl.confirmAvatarShot(albumShots.getOrNull(idx))
+                    },
+                    onPlay = { i -> albumShots.getOrNull(i)?.let { albumCtrl.play(it) } },
+                    onMenu = {
+                        sfx.play(Slot.MOVE)
+                        when (val cur = modal) {
+                            is OverlayState.AlbumViewing ->
+                                if (!cur.pickAvatar) modal = OverlayState.AlbumMenu(index = 0, viewing = cur)
+                            is OverlayState.AlbumPickAvatar -> Unit
+                            else -> modal = OverlayState.AlbumMenu(index = 0, viewing = null)
+                        }
+                    },
+                    onMenuPick = { i ->
+                        val cur = modal as? OverlayState.AlbumMenu
+                        if (cur != null) {
+                            val items = albumMenuItems(albumShots.getOrNull(cur.viewing?.index ?: albumIndex))
+                            if (i in items.indices) {
+                                modal = cur.copy(index = i)
+                                albumCtrl.action(items[i].second)
+                            }
+                        }
+                    },
+                    onSelector = { i ->
+                        val pa = modal.albumPickAvatarMode()
+                        modal = OverlayState.AlbumSelect(sel = i, pickAvatar = pa)
+                    },
+                    onPick = { i -> albumCtrl.pickSel(i) },
+                    onClose = {
+                        sfx.play(Slot.BACK)
+                        if (modal is OverlayState.AlbumPickAvatar) modal = null
+                        page = Page.HOME
+                    },
+                    onViewBack = {
+                        sfx.play(Slot.BACK)
+                        val cur = modal as? OverlayState.AlbumViewing
+                        if (cur != null) modal = if (cur.pickAvatar) OverlayState.AlbumPickAvatar else null
+                    },
+                    onStep = { d ->
+                        if (albumShots.isNotEmpty()) {
+                            val cur = modal as? OverlayState.AlbumViewing
+                            if (cur != null) {
+                                val from = cur.index.coerceIn(0, albumShots.lastIndex)
+                                val next = (from + d).coerceIn(0, albumShots.lastIndex)
+                                if (next != from) sfx.play(Slot.MOVE)
+                                modal = cur.copy(index = next)
+                                albumIndex = next
+                            }
+                        }
+                    },
+                    onMenuClose = {
+                        sfx.play(Slot.BACK)
+                        val cur = modal as? OverlayState.AlbumMenu
+                        if (cur != null) modal = cur.viewing
+                    },
+                )
+            }
+
+            Page.HOSTS -> HostsHubScreen(
+                moonHosts = mlHosts,
+                localHosts = hosts,
+                moonInstalled = MoonlightList.isInstalled(ctx),
+                selected = hostHubIndex.coerceIn(0, hosts.size.coerceAtLeast(0)),
+                onSelect = { hostHubIndex = it.coerceIn(0, hosts.size.coerceAtLeast(0)); sfx.play(Slot.MOVE) },
+                onOpenMoonlight = { moonCtrl.openMoonlightHosts(fromHosts = true) },
+                onOpenLocal = { h ->
+                    sfx.play(Slot.CONFIRM)
+                    if (GameLauncher.openHome(ctx, h)) toast(ctx, "已打开 ${h.label}") else toast(ctx, "打不开 ${h.label}")
+                },
+                onBack = {
+                    sfx.play(Slot.BACK)
+                    page = Page.HOME
+                },
+            )
+
+            Page.MOONLIGHT -> {
+                val selHost = moonHostIndex.coerceIn(0, (mlHosts.size - 1).coerceAtLeast(0))
+                val actions = moonCtrl.actionsFor(mlHosts.getOrNull(selHost))
+                MoonlightHostsScreen(
+                    hosts = mlHosts,
+                    selectedHost = selHost,
+                    focus = moonFocus,
+                    actionIndex = moonActionIndex.coerceIn(0, (actions.size - 1).coerceAtLeast(0)),
+                    actions = actions,
+                    installed = MoonlightList.isInstalled(ctx),
+                    loadError = MoonlightList.lastError,
+                    onSelectHost = {
+                        moonHostIndex = it
+                        moonFocus = 0
+                        moonActionIndex = 0
+                        sfx.play(Slot.MOVE)
+                    },
+                    onAction = { id ->
+                        sfx.play(Slot.CONFIRM)
+                        moonCtrl.runAction(id)
+                    },
+                    onBack = {
+                        sfx.play(Slot.BACK)
+                        page = moonBackPage
+                    },
+                )
+            }
+
+            Page.SETTINGS -> SettingsScreen(
+                groups = groups,
+                groupIndex = setGroup,
+                rowIndex = setIndex,
+                level = setLevel,
+                onPick = { r ->
+                    setLevel = 1
+                    setIndex = rows.indexOf(r).coerceAtLeast(0)
+                    settingsCtrl.activateSetting(r)
+                },
+                onCategory = { i ->
+                    sfx.play(Slot.MOVE)
+                    setGroup = i
+                    setIndex = 0
+                    if (setLevel == 0) {
+                        setLevel = 1
+                    } else {
+                    }
+                },
+                onBackToGroups = {
+                    sfx.play(Slot.BACK)
+                    setLevel = 0
+                    setIndex = 0
+                },
+                onBack = { sfx.play(Slot.BACK); page = Page.HOME },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AppBoxOverlays(host: RenderHost) {
+    with(host) {
+        (modal as? OverlayState.GameMenu)?.let { m ->
+            val g = m.game
+            val kindText = if (settings.kindOf(LibItem.Game(g)) == LibKind.GAME)
+                "归类：移到 安卓软件" else "归类：移到 我的游戏"
+            GameMenu(g, m.index, settings, kindText, libSortLabel(settings.libSort), onPick = { shellCtrl.activateMenu(it) })
+        }
+        (modal as? OverlayState.AppMenu)?.let { m ->
+            val a = m.app
+            val kindText = if (settings.kindOf(LibItem.App(a)) == LibKind.GAME)
+                "归类：移到 安卓软件" else "归类：移到 我的游戏"
+            AppOptionsMenu(
+                a, m.index, kindText, libSortLabel(settings.libSort),
+                settings.covers.containsKey(a.key), onPick = { shellCtrl.activateMenu(it) },
+            )
+        }
+
+        (modal as? OverlayState.Manual)?.let { m ->
+            ManualOverlay(
+                scroll = m.scroll,
+                onScroll = { d ->
+                    val maxTop = (MANUAL_LINES.size - 14).coerceAtLeast(0)
+                    val cur = modal as? OverlayState.Manual
+                    if (cur != null) modal = cur.copy(scroll = (cur.scroll + d).coerceIn(0, maxTop))
+                },
+                onClose = { modal = null },
+            )
+        }
+
+        (modal as? OverlayState.Stats)?.let { m ->
+            StatsOverlay(
+                entries = statsList,
+                scroll = m.scroll,
+                onScroll = { d ->
+                    val maxTop = (statsList.size - STATS_ROWS).coerceAtLeast(0)
+                    val cur = modal as? OverlayState.Stats
+                    if (cur != null) modal = cur.copy(scroll = (cur.scroll + d).coerceIn(0, maxTop))
+                },
+                onClose = { modal = null },
+            )
+        }
+
+        (modal as? OverlayState.Storage)?.let { m ->
+            val rep = m.report
+            if (rep != null) {
+                StorageSheet(
+                    report = rep,
+                    sel = m.sel,
+                    onPick = { i -> settingsCtrl.storagePick(i) },
+                    onClose = { modal = null },
+                )
+            }
+        }
+
+        (modal as? OverlayState.Pick)?.let { p ->
+            val dirMode = p.mode == "tree" || p.mode == "export_cfg" || p.mode == "soundpack"
+            FilePickerOverlay(
+                title = pickerCtrl.title(p.mode),
+                mode = p.mode,
+                dir = p.dir,
+                entries = p.entries,
+                sel = p.index,
+                error = p.error,
+                canChooseDir = dirMode,
+                dirActionLabel = pickerCtrl.dirLabel(p.mode),
+                onPick = { sfx.play(Slot.MOVE); modal = p.copy(index = it) },
+                onConfirm = { f -> pickerCtrl.confirm(f) },
+                onUp = { sfx.play(Slot.MOVE); pickerCtrl.goUp() },
+                onChooseDir = { pickerCtrl.chooseDir() },
+                onClose = { sfx.play(Slot.BACK); modal = null },
+            )
+        }
+
+        (modal as? OverlayState.Power)?.let { m ->
+            PowerMenu(
+                level = m.level,
+                index = m.index,
+                onPick = { settingsCtrl.activatePower(m.level, it) },
+                onCancel = { sfx.play(Slot.BACK); modal = null }
+            )
+        }
+
+        (modal as? OverlayState.InfoGame)?.let { s ->
+            val g = s.game
+            SoftwareInfoSheet(
+                game = g,
+                cover = settings.covers[g.key] ?: g.iconPath,
+                settings = settings,
+                intro = GameIntro.decode(settings.descriptions[g.key]),
+                introBusy = infoBusy,
+                onHome = libCtrl.isOnHome(LibItem.Game(g)),
+                saveSize = saveSizeText,
+                saveHasBackup = saveHasBackup,
+                menuIndex = s.menu,
+                rowIndex = s.row,
+                level = s.level,
+                onMenu = { i ->
+                    val cur = modal as? OverlayState.InfoGame ?: return@SoftwareInfoSheet
+                    modal = cur.copy(menu = i, level = 1, row = 0)
+                },
+                onRow = { i ->
+                    val cur = modal as? OverlayState.InfoGame ?: return@SoftwareInfoSheet
+                    modal = cur.copy(level = 1, row = i)
+                    infoCtrl.activateInfoRow(i)
+                },
+                onClose = { modal = null },
+                onBack = {
+                    val cur = modal as? OverlayState.InfoGame ?: return@SoftwareInfoSheet
+                    modal = if (cur.level == 1) cur.copy(level = 0) else null
+                },
+            )
+        }
+
+        (modal as? OverlayState.InfoApp)?.let { s ->
+            val a = s.app
+            AppSoftwareSheet(
+                app = a,
+                cover = settings.covers[a.key],
+                onHome = libCtrl.isOnHome(LibItem.App(a)),
+                sizeLabel = appSize,
+                menuIndex = s.menu,
+                rowIndex = s.row,
+                level = s.level,
+                onMenu = { i ->
+                    val cur = modal as? OverlayState.InfoApp ?: return@AppSoftwareSheet
+                    modal = cur.copy(menu = i, level = 1, row = 0)
+                },
+                onRow = { i ->
+                    val cur = modal as? OverlayState.InfoApp ?: return@AppSoftwareSheet
+                    modal = cur.copy(level = 1, row = i)
+                    infoCtrl.activateAppInfoRow(i)
+                },
+                onClose = { modal = null },
+                onBack = {
+                    val cur = modal as? OverlayState.InfoApp ?: return@AppSoftwareSheet
+                    modal = if (cur.level == 1) cur.copy(level = 0) else null
+                },
+            )
+        }
+
+        (modal as? OverlayState.CloseConfirm)?.let { m ->
+            val tile = homeTiles.getOrNull(tileIndex)
+            val closeTitle = when (tile) {
+                is HomeTile.Game -> tile.e.name
+                is HomeTile.App -> tile.a.label
+                is HomeTile.Stream -> tile.host.label
+                null -> null
+            }
+            val closeCover = when (tile) {
+                is HomeTile.Game -> settings.covers[tile.e.key] ?: tile.e.iconPath
+                is HomeTile.App -> settings.covers[tile.a.key] ?: tile.a.artPath
+                is HomeTile.Stream -> streamCoverFile(ctx, tile.host.online)
+                null -> null
+            }
+            CloseSoftwareDialog(
+                title = closeTitle,
+                cover = closeCover,
+                index = m.index,
+                onPick = { i ->
+                    modal = m.copy(index = i)
+                    if (i == 1) infoCtrl.confirmClose() else {
+                        modal = null
+                    }
+                }
+            )
+        }
+
+        (modal as? OverlayState.Rename)?.let { r ->
+            val field = r.field
+            RenameDialog(
+                draft = r.draft,
+                title = when {
+                    field == "args" -> "启动参数"
+                    field == "user_add" -> "添加用户"
+                    field == "user_rename" -> "重命名用户"
+                    field == "app_rename" -> "重命名"
+                    field == "lib_search" -> "搜索资料库"
+                    field == "update_url" -> "更新源地址"
+                    field == "cover_base" -> "封面源地址"
+                    field == "ml_wake_url" -> "远程唤醒地址"
+                    field == "ml_wake_token" -> "远程唤醒密钥"
+                    else -> "更改名称"
+                },
+                subtitle = when {
+                    field == "args" ->
+                        "按 am start 的写法敲：--es 键 文本 --ez 布尔开关 --ei 整数。清空保存即删除；键与启动器自己的重复时会被丢弃。"
+                    field == "user_add" ->
+                        "新用户从干净状态开始，各用户的封面、隐藏、游玩时长与启动参数互不影响。"
+                    field == "user_rename" ->
+                        "改名只影响显示，各用户的数据互不移动。"
+                    field == "app_rename" ->
+                        "只改这里的显示名；主页与库页面都会同步，DroidDeck 里的原名不变。"
+                    field == "lib_search" ->
+                        "输入名称或包名关键词，列表实时过滤；留空显示全部。"
+                    field == "update_url" ->
+                        "填写 update.json 的完整 https 地址；留空 = 未配置更新源（Dock「启动器更新」会提示未配置，可自行下载新版）。"
+                    field == "cover_base" ->
+                        "填写封面源基址（以 / 结尾，按 <基址><标题ID>.jpg 取图）；留空 = 不联网下载标题封面，优先用本地容器图标（NUP/NX/明文 NSP·XCI）。"
+                    field == "ml_wake_url" ->
+                        "填写允许远程唤醒的 HTTPS 接口地址（可走 frp 到 NAS）；留空 = 只尝试本机局域网广播 WoL。"
+                    field == "ml_wake_token" ->
+                        "远程唤醒接口要求的访问密钥（请求头 X-DroidHand-Wake-Token）；留空 = 不携带。"
+                    else ->
+                        "主页游戏框和「我的游戏」都会同步使用新名字。"
+                },
+                maxLen = when {
+                    field == "user_rename" || field == "user_add" -> 20
+                    field == "app_rename" -> 60
+                    field == "lib_search" -> 60
+                    field == "update_url" -> 300
+                    field == "cover_base" -> 300
+                    field == "ml_wake_url" -> 300
+                    field == "ml_wake_token" -> 200
+                    else -> null
+                },
+                allowEmpty = field == "args" || field == "lib_search" ||
+                    field == "update_url" || field == "cover_base" ||
+                    field == "ml_wake_url" || field == "ml_wake_token",
+                onDraft = { v ->
+                    modal = r.copy(draft = v)
+                    if (field == "lib_search") libSearch = v
+                },
+                onSave = {
+                    when {
+                        field == "args" -> settingsCtrl.saveGameArgs()
+                        field == "update_url" -> settingsCtrl.saveUpdateUrl()
+                        field == "cover_base" -> settingsCtrl.saveCoverBase()
+                        field == "ml_wake_url" -> settingsCtrl.saveMlWakeUrl()
+                        field == "ml_wake_token" -> settingsCtrl.saveMlWakeToken()
+                        field == "user_rename" || field == "user_add" -> userCtrl.saveUserField()
+                        field == "app_rename" -> settingsCtrl.saveAppRename()
+                        field == "lib_search" -> {
+                            modal = r.under
+                            hideIme()
+                        }
+                        else -> settingsCtrl.saveRename()
+                    }
+                },
+                onCancel = {
+                    modal = r.under
+                    hideIme()
+                },
+            )
+        }
+
+        (modal as? OverlayState.Update)?.let { u ->
+            val m = u.manifest
+            val pkg = try {
+                ctx.packageManager.getPackageInfo(ctx.packageName, 0)
+            } catch (e: Exception) {
+                null
+            }
+            val curName = pkg?.versionName ?: "未知版本"
+            val curCode = Updater.currentVersionCode(ctx)
+            when (u.kind) {
+                "check" -> UpdateDialog(
+                    "检查更新", "正在连接更新服务器…", null, listOf("取消"), 0,
+                    scroll = updScrollState,
+                ) { infoCtrl.updateAct(0) }
+                "avail" -> {
+                    val sizeMb = m?.size?.takeIf { it > 0 }?.let {
+                        String.format(java.util.Locale.US, "%.1f MB", it / 1048576.0)
+                    } ?: "大小未知"
+                    UpdateDialog(
+                        "发现新版本 ${m?.versionName ?: ""}",
+                        buildString {
+                            append("当前 $curName（$curCode）→ 新版本 ${m?.versionName ?: ""}（${m?.versionCode ?: 0}），下载包 $sizeMb。")
+                            val notes = m?.notes.orEmpty().trim()
+                            if (notes.isNotEmpty()) {
+                                append("\n\n")
+                                append(notes)
+                            }
+                        },
+                        null, listOf("立即更新", "稍后"), u.sel,
+                        scroll = updScrollState,
+                    ) { infoCtrl.updateAct(it) }
+                }
+                "dl" -> UpdateDialog(
+                    "正在下载 ${m?.versionName ?: ""}",
+                    "下载完会校验 sha256，再尝试安装；如系统需要确认，会打开安装器。",
+                    u.pct, listOf("取消"), 0,
+                    scroll = updScrollState,
+                ) { infoCtrl.updateAct(0) }
+                "latest" -> UpdateDialog(
+                    "已是最新版本",
+                    "当前 $curName（$curCode），服务端 ${m?.versionName ?: "同版本"}。",
+                    null, listOf("关闭"), u.sel,
+                    scroll = updScrollState,
+                ) { infoCtrl.updateAct(it) }
+                "fail" -> {
+                    // 校验失败 / 下载安装失败 / 检查清单失败分开给标题与下一步指引，不只丢 raw 错误。
+                    val checksumFail = u.err.startsWith("sha256") || u.err.startsWith("大小不符")
+                    val title = when {
+                        checksumFail -> "下载校验失败"
+                        u.failStage == "dl" -> "下载或安装失败"
+                        else -> "检查更新失败"
+                    }
+                    val body = buildString {
+                        append(u.err)
+                        append("\n\n")
+                        when {
+                            checksumFail ->
+                                append("下载包校验没通过，已丢弃不会安装。点「重试」重新下载；多次失败可到共享目录手动安装最新 APK。")
+                            u.failStage == "dl" ->
+                                append("点「重试」重新下载；如仍失败，可到共享目录手动安装最新 APK。")
+                            else ->
+                                append("请检查网络后点「重试」；连不上服务器时也可以到共享目录手动安装最新 APK。")
+                        }
+                    }
+                    UpdateDialog(title, body, null, listOf("重试", "关闭"), u.sel, scroll = updScrollState) { infoCtrl.updateAct(it) }
+                }
+                "perm" -> UpdateDialog(
+                    "需要安装权限",
+                    "请在系统设置里允许本应用安装未知应用，然后回来重试更新。",
+                    null, listOf("去设置", "关闭"), u.sel,
+                    scroll = updScrollState,
+                ) { infoCtrl.updateAct(it) }
+            }
+        }
+
+        (modal as? OverlayState.UserPick)?.let { m ->
+            UserSheet(
+                users = settings.users,
+                current = settings.current,
+                sel = m.sel,
+                onMove = { i ->
+                    val cur = modal as? OverlayState.UserPick
+                    if (cur != null && i in 0..settings.users.size && i != cur.sel) {
+                        modal = cur.copy(sel = i)
+                        sfx.play(Slot.MOVE)
+                    }
+                },
+                onConfirm = { i ->
+                    if (i == settings.users.size) userCtrl.openAddUser() else userCtrl.pickUser(i)
+                },
+                onAdd = {
+                    sfx.play(Slot.CONFIRM)
+                    userCtrl.openAddUser()
+                },
+                onEdit = {
+                    sfx.play(Slot.CONFIRM)
+                    userCtrl.openUserProfile()
+                },
+                onClose = { modal = null },
+            )
+        }
+
+        (modal as? OverlayState.UserDel)?.let { m ->
+            UserDeleteDialog(
+                name = settings.users.getOrNull(m.user)?.name ?: "",
+                index = m.sel,
+                onPick = { i ->
+                    modal = m.copy(sel = i)
+                    if (i == 1) userCtrl.confirmDeleteUser() else modal = null
+                },
+            )
+        }
+
+        (modal as? OverlayState.UserProfile)?.let { m ->
+            UserProfileDialog(
+                name = settings.nickname,
+                avatarPath = settings.users.getOrNull(settings.current)?.avatar,
+                index = m.sel,
+                canDelete = settings.users.size > 1,
+                onPick = { i ->
+                    when (i) {
+                        0 -> {
+                            modal = OverlayState.Rename(field = "user_rename", draft = settings.nickname)
+                        }
+                        1 -> {
+                            modal = m.copy(
+                                avatar = AvatarPick(avatarPickIndex(settings.users.getOrNull(settings.current)?.avatar))
+                            )
+                        }
+                        2 -> {
+                            modal = if (settings.users.size > 1) {
+                                OverlayState.UserDel(user = settings.current, sel = 0)
+                            } else {
+                                null
+                            }
+                        }
+                        else -> {
+                            modal = null
+                        }
+                    }
+                },
+            )
+        }
+
+        val avatarSelRender = when (val cur = modal) {
+            is OverlayState.UserAvatar -> cur.sel
+            is OverlayState.UserProfile -> cur.avatar?.sel
+            else -> null
+        }
+        if (avatarSelRender != null) {
+            AvatarPickerDialog(
+                name = settings.nickname,
+                avatar = settings.users.getOrNull(settings.current)?.avatar,
+                index = avatarSelRender,
+                onPick = { i -> userCtrl.chooseAvatar(i) },
+            )
+        }
+
+        if (modal is OverlayState.About) {
+            AboutOverlay(
+                versionLabel = versionLabel,
+                scroll = aboutScrollState,
+                onClose = { modal = null },
+            )
+        }
+
+        if (idleSaverOpen) {
+            IdleSaverOverlay(onWake = {
+                idleSaverOpen = false
+                UiIdle.poke()
+            })
+        }
+
+        if (lockOpen) {
+            LockScreen(
+                count = lockCount,
+                fading = lockFade,
+                taps = settings.unlockTaps.coerceIn(2, 5),
+                // 总开关（设置里「隐藏」）永远优先；锁屏只在亮屏触发，太阳图标必画。
+                showGear = settings.lockGear && lockByWake,
+                onTap = { lockPress(-100) },
+                onSleep = {
+                    scope.launch {
+                        val r = PowerCtl.sleep(ctx)
+                        if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
+                    }
+                },
+            )
+        }
+
+        (modal as? OverlayState.ClearData)?.let { m ->
+            ClearDataDialog(
+                app = m.app,
+                index = m.index,
+                onPick = { i ->
+                    modal = m.copy(index = i)
+                    if (i == 1) infoCtrl.confirmClearData() else {
+                        modal = m.under
+                    }
+                }
+            )
+        }
+
+        (modal as? OverlayState.Uninstall)?.let { m ->
+            UninstallDialog(
+                app = m.app,
+                index = m.index,
+                onPick = { i ->
+                    modal = m.copy(index = i)
+                    if (i == 1) infoCtrl.confirmUninstall() else {
+                        modal = m.under
+                    }
+                }
+            )
+        }
+
+        (modal as? OverlayState.BatchUninstall)?.let { m ->
+            val n = m.keys.size
+            ConfirmOverlay(
+                title = "批量卸载",
+                message = "确定卸载选中的 $n 个应用？卸载后应用及其数据会被移除。",
+                confirmLabel = "卸载",
+                danger = true,
+                selected = m.sel,
+                onConfirm = { libCtrl.confirmBatchUninstall() },
+                onCancel = { modal = null },
+            )
+        }
+
+        LaunchOverlayHost(state = launchOverlay, onCancel = { launchCtrl.cancelPendingLaunch() })
+    }
+}
+
+@Composable
+internal fun AppTopOverlays(host: RenderHost) {
+    with(host) {
+
+    // 首启 3 步向导：状态与按键都在 App.kt，组件只负责画；锁屏期间不弹。
+    if (modal is OverlayState.Setup && !lockOpen) {
+        val m = modal as OverlayState.Setup
+        SetupWizardOverlay(
+            step = m.step,
+            sel = m.sel,
+            netCover = settings.netCover,
+            netIntro = settings.netIntro,
+            onPick = { i ->
+                when (m.step) {
+                    0 -> if (i == 0) {
+                        modal = OverlayState.Setup(step = 1, sel = 0)
+                    } else settingsCtrl.finishSetup(false)
+                    1 -> when (i) {
+                        2 -> {
+                            modal = OverlayState.Setup(step = 0, sel = 1)
+                        }
+                        3 -> {
+                            modal = OverlayState.Setup(step = 2, sel = 0)
+                        }
+                    }
+                    else -> settingsCtrl.finishSetup(i == 1)
+                }
+            },
+            onToggle = { cover ->
+                if (cover) Store.update { it.copy(netCover = !it.netCover) }
+                else Store.update { it.copy(netIntro = !it.netIntro) }
+            },
+        )
+    }
+
+    (modal as? OverlayState.Diag)?.let { m ->
+        NoticeOverlay(title = m.title, message = m.text, onClose = { modal = null })
+    }
+
+    (modal as? OverlayState.SwitchAsk)?.let { m ->
+        ConfirmOverlay(
+            title = "正在运行其他游戏",
+            message = "正在游玩「${m.fromName}」，启动「${m.target.name}」会关闭它，未保存的进度将丢失。是否继续？",
+            confirmLabel = "关闭并开始",
+            selected = m.sel,
+            onConfirm = { launchCtrl.confirmSwitch() },
+            onCancel = { modal = null },
+        )
+    }
+
+    // 1.0.289：发现新游戏的轻提示（自动消失，不阻塞操作）。
+    LaunchedEffect(newGamesToast) {
+        val names = newGamesToast
+        if (names.isNotEmpty()) {
+            toast(ctx, "发现新游戏：${names.take(3).joinToString("、")}" + if (names.size > 3) " 等 ${names.size} 款" else "")
+            newGamesToast = emptyList()
+        }
+    }
+
+    // 1.0.289：启动失败 / 存档还原确认弹窗（画在主窗口里，手柄按键直接处理）。
+    (modal as? OverlayState.LaunchFail)?.let { m ->
+        NoticeOverlay(title = m.title, message = m.reason, onClose = { modal = null })
+    }
+    (modal as? OverlayState.SaveRestore)?.let { m ->
+        val g = m.game
+        val host = m.host
+        SaveRestoreOverlay(
+            gameName = g.name,
+            backupName = SaveBackup.latestBackup(g.titleId)?.name ?: "",
+            onConfirm = {
+                modal = m.under
+                scope.launch {
+                    val (ok, msg) = withContext(Dispatchers.IO) { SaveBackup.restoreLatest(host, g.titleId) }
+                    toast(ctx, msg)
+                    if (ok && (modal as? OverlayState.InfoGame)?.game?.key == g.key) infoCtrl.refreshSaveInfo(g)
+                }
+            },
+            onCancel = { modal = m.under },
+        )
+    }
+    }
+}

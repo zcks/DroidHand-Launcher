@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """静态检查 App.kt 手写弹层清单：state / modalUpNow / dispatchKey / BackHandler / overlaysGone。
 
-新增弹层时请同步更新 App.kt 的 5 处清单，并把状态名加入本脚本的 OVERLAYS。
+dispatchKey 独占块已抽到 AppKeyHandler.kt，其余四张清单仍在 App.kt；
+新增弹层时请同步更新这 5 处，并把状态名加入本脚本的 OVERLAYS / SEALED_OVERLAYS。
 用法：python3 tools/check_overlays.py [App.kt 路径]
 """
 from __future__ import annotations
@@ -13,44 +14,59 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 APP_KT = REPO / "app/src/main/java/app/droidhand/launcher/ui/App.kt"
+STATE_KT = APP_KT.with_name("AppUiState.kt")
+# 按键分发已抽到 AppKeyHandler.dispatchKey；5 张清单依然以 App.kt 的四张 + 该函数为准。
+KEY_KT = APP_KT.with_name("AppKeyHandler.kt")
 
-# 弹层状态（与 App.kt 的 modalUpNow 保持一致）。
+# 保留在各自 holder、不进 OverlayState.modal 的状态（仍逐一核对 5 张清单）：
+#   lockOpen / idleSaverOpen  独立最顶层（锁屏可盖在任何弹层之上；空闲屏保任意键唤醒）
+#   launchOverlay             启动遮罩（顶层拦截按键，先于普通弹层消费）
+#   libSelect                 资料库页内多选模式（页面态，不阻止根布局拿焦点）
+#   pinItem                   Page.PIN 主页管理页的页面态（见 Page.PIN 与 BackHandler）
 OVERLAYS = [
-    "setupOpen",
     "lockOpen",
     "idleSaverOpen",
-    "batchUninstallAsk",
-    "updOpen",
-    "storageOpen",
-    "manualOpen",
-    "statsOpen",
-    "userPickOpen",
-    "userDelAsk",
-    "userProfileOpen",
-    "avatarPickOpen",
-    "powerOpen",
-    "renameOpen",
-    "pickOpen",
-    "showAbout",
     "launchOverlay",
-    "albumSelOpen",
-    "albumMenu",
-    "albumViewing",
-    "albumPickAvatar",
     "libSelect",
-    "infoGame",
-    "infoApp",
-    "menuGame",
-    "menuApp",
     "pinItem",
-    "switchAsk",
-    "launchFailInfo",
-    "saveRestoreAsk",
-    "diagText",
-    "closeOpen",
-    "clearDataOpen",
-    "uninstallOpen",
 ]
+
+# 已收敛到 OverlayUiState.modal（sealed OverlayState）的叶子弹层变体：
+# 每个变体必须在 dispatchKey 独占块里有自己的 `is OverlayState.<Variant>` 分支；
+# slot 本身（modal）必须出现在 modalUpNow / BackHandler / overlaysGone。
+# 新增变体必须在这里登记，否则判失败。
+SEALED_OVERLAYS = [
+    "CloseConfirm",
+    "ClearData",
+    "Uninstall",
+    "BatchUninstall",
+    "SwitchAsk",
+    "LaunchFail",
+    "SaveRestore",
+    "Diag",
+    "About",
+    "Setup",
+    "Manual",
+    "Stats",
+    "Storage",
+    "Power",
+    "UserPick",
+    "UserProfile",
+    "UserAvatar",
+    "UserDel",
+    "GameMenu",
+    "AppMenu",
+    "Update",
+    "Pick",
+    "Rename",
+    "AlbumPickAvatar",
+    "AlbumSelect",
+    "AlbumViewing",
+    "AlbumMenu",
+    "InfoGame",
+    "InfoApp",
+]
+SEALED_SLOT = "modal"
 
 # libSelect 是资料库页内的多选模式，不是覆盖页面的弹层；它只参与 modalUpNow，
 # 不阻止根布局拿焦点，所以有意不列入 overlaysGone。
@@ -118,14 +134,23 @@ def main() -> int:
         return 1
     lines = read(path)
     source = "\n".join(lines)
+    state_path = path.with_name("AppUiState.kt")
+    state_source = "\n".join(read(state_path)) if state_path.is_file() else ""
 
-    state_vars = set(re.findall(r"\bvar\s+(\w+)\s+by\s+remember\s*\{", source))
+    # 状态可以继续写成 App.kt 里的 `var x by remember { mutableStateOf(...) }`，
+    # 也可以收进 AppUiState.kt 的域 holder（`val x = mutableStateOf(...)`），
+    # 并在 App.kt 用同名局部委托（`var x by holder.x` / `val x = holder.x`）绑定。
+    declared_in_app = set(re.findall(r"\bvar\s+(\w+)\s+by\s+remember\s*\{", source))
+    declared_in_holder = set(re.findall(r"\bval\s+(\w+)\s*=\s*mutableState(?:Of|MapOf)\b", state_source))
+    bound_in_app = set(re.findall(r"\b(?:var|val)\s+(\w+)\s+(?:by|=)\s+\w+\.\w+\b", source))
+    state_vars = declared_in_app | declared_in_holder
     modal_block = extract_assignment_block(lines, r"^\s*val\s+modalUpNow\s*=")
-    dispatch_block = extract_between(
-        lines,
-        r"^\s*dispatchKey\s*=\s*fun\b",
-        r"^\s*BackHandler\s*\(enabled\s*=\s*true\)",
-    )
+    key_lines = read(KEY_KT) if KEY_KT.is_file() else lines
+    dispatch_block = ""
+    for i, l in enumerate(key_lines):
+        if re.search(r"^\s*fun\s+dispatchKey\s*\(", l):
+            dispatch_block = "\n".join(key_lines[i:])
+            break
     back_block = extract_indented_block(lines, r"^\s*BackHandler\s*\(enabled\s*=\s*true\)\s*\{")
     gone_block = extract_assignment_block(lines, r"^\s*val\s+overlaysGone\s*=")
 
@@ -146,7 +171,9 @@ def main() -> int:
     errors: list[str] = []
     for name in OVERLAYS:
         if name not in state_vars:
-            errors.append(f"{name}: 找不到 `var {name} by remember {{ ... }}` 状态声明")
+            errors.append(f"{name}: 找不到状态声明（App.kt `var {name} by remember {{ ... }}` 或 AppUiState.kt `val {name} = mutableStateOf(...)`）")
+        elif name not in declared_in_app and name not in bound_in_app:
+            errors.append(f"{name}: 已在 AppUiState.kt 声明，但 App.kt 未用同名局部委托绑定（`var {name} by <holder>.{name}`）")
         if not has_ident(modal_block, name):
             errors.append(f"{name}: 未出现在 modalUpNow")
         if not has_ident(dispatch_block, name):
@@ -156,20 +183,49 @@ def main() -> int:
         if name not in OVERLAYS_GONE_EXEMPT and not has_ident(gone_block, name):
             errors.append(f"{name}: 未出现在 overlaysGone")
 
-    # modalUpNow 里出现的新状态必须登记到 OVERLAYS，避免新增弹层漏检。
+    # modalUpNow 里出现的新状态必须登记到 OVERLAYS / SEALED_SLOT，避免新增弹层漏检。
     modal_rhs = modal_block.split("=", 1)[1] if "=" in modal_block else modal_block
     modal_names = set(IDENT_RE.findall(modal_rhs))
     modal_names.discard("null")
-    unknown = sorted(n for n in modal_names if n not in OVERLAYS)
+    unknown = sorted(n for n in modal_names if n not in OVERLAYS and n != SEALED_SLOT)
     if unknown:
         errors.append("modalUpNow 有未登记到 OVERLAYS 的状态：" + ", ".join(unknown))
+
+    # sealed OverlayState：变体声明与登记一致、dispatchKey 有独占分支、slot 进 5 张清单。
+    sealed_body = extract_between(
+        state_source.splitlines(),
+        r"sealed\s+interface\s+OverlayState\s*\{",
+        r"^\s*\}",
+    )
+    declared_variants = set(
+        re.findall(r"\b(?:data\s+)?(?:class|object)\s+(\w+)\b", sealed_body)
+    )
+    for name in SEALED_OVERLAYS:
+        if name not in declared_variants:
+            errors.append(f"OverlayState.{name}: 在 AppUiState.kt 的 sealed OverlayState 中找不到声明")
+        if not re.search(rf"\bis\s+(?:OverlayState\.)?{re.escape(name)}\b", dispatch_block):
+            errors.append(f"OverlayState.{name}: 未出现在 dispatchKey 独占块（`is OverlayState.{name}`）")
+    for name in sorted(declared_variants - set(SEALED_OVERLAYS)):
+        errors.append(f"OverlayState.{name}: 未登记到 check_overlays.py 的 SEALED_OVERLAYS")
+    if SEALED_SLOT not in state_vars:
+        errors.append(f"{SEALED_SLOT}: 找不到 sealed OverlayState 的 slot 声明（OverlayUiState.modal = mutableStateOf(...)）")
+    elif SEALED_SLOT not in declared_in_app and SEALED_SLOT not in bound_in_app:
+        errors.append(f"{SEALED_SLOT}: 已在 AppUiState.kt 声明，但 App.kt 未用同名局部委托绑定")
+    if not has_ident(modal_block, SEALED_SLOT):
+        errors.append(f"{SEALED_SLOT}: 未出现在 modalUpNow")
+    if not has_ident(back_block, SEALED_SLOT):
+        errors.append(f"{SEALED_SLOT}: 未出现在 BackHandler")
+    if not has_ident(gone_block, SEALED_SLOT):
+        errors.append(f"{SEALED_SLOT}: 未出现在 overlaysGone")
 
     if errors:
         print("FAIL 弹层清单检查未通过：", file=sys.stderr)
         for e in errors:
             print(f" - {e}", file=sys.stderr)
         return 1
-    print(f"RESULT: OVERLAYS OK（{len(OVERLAYS)} 个弹层，5 张清单一致）")
+    print(
+        f"RESULT: OVERLAYS OK（{len(OVERLAYS)} 个散落弹层 + sealed OverlayState {len(SEALED_OVERLAYS)} 个变体，5 张清单一致）"
+    )
     return 0
 
 

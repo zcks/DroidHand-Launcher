@@ -35,7 +35,9 @@ import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.statsFor
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -222,6 +224,43 @@ internal fun buzz(ctx: Context) {
 internal fun toast(ctx: Context, msg: String) {
     // 统一走自适应胶囊轻提示；没有悬浮窗权限时内部退回系统 Toast。
     CapsuleNotify.show(ctx, msg)
+}
+
+/**
+ * 把某张图片设为当前用户头像（压到 512 的 jpg 存 files/avatars/u_<id>_<时间戳>.jpg）。
+ * 每次换图用新文件名：路径变了 Compose 才会重绘，Coil 也不会命中旧的内存缓存。
+ * 直接读 Store.state.value，不依赖组合期捕获的 settings 快照。
+ */
+internal fun saveAvatarFromUri(ctx: Context, scope: CoroutineScope, uri: Uri) {
+    val user = Store.state.value.users.getOrNull(Store.state.value.current)
+    if (user == null) {
+        toast(ctx, "当前用户不存在")
+        return
+    }
+    val targetId = user.id
+    val oldPath = user.avatar
+    scope.launch {
+        val newKey = "u_" + targetId + "_" + System.currentTimeMillis()
+        val path = withContext(Dispatchers.IO) {
+            Store.importImage(ctx, uri, "avatars", newKey)
+        }
+        if (path != null) {
+            Store.update { s ->
+                val idx = s.users.indexOfFirst { it.id == targetId }
+                if (idx >= 0) s.copy(users = s.users.toMutableList().also {
+                    it[idx] = it[idx].copy(avatar = path)
+                }) else s
+            }
+            // 只有没有任何用户再引用旧头像时才删除文件。
+            val stillUsed = Store.state.value.users.any { it.avatar == oldPath }
+            if (!oldPath.isNullOrEmpty() && oldPath != path && !stillUsed) {
+                withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+            }
+            toast(ctx, "头像已更新")
+        } else {
+            toast(ctx, "这张图读不出来，换一张试试")
+        }
+    }
 }
 
 internal fun openHomeSettingsPage(ctx: Context) {

@@ -4,7 +4,7 @@
 
 # DroidHand Launcher
 
-> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.4.5**
+> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.5.0**
 
 DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴桌面，点开磁贴时把游戏文件路径交给对应宿主启动；也支持接入 Moonlight（月光·阿西西版），把已配对的 PC 主机作为主页串流设备磁贴，一键串流 PC 游戏。
 **它不模拟游戏、不内置游戏、不提供 ROM、密钥或系统固件**；游戏由用户自行安装的宿主应用运行，本启动器只负责界面与启动编排。
@@ -102,7 +102,7 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 │   ├── ScreenshotAccessibilityService.kt  全局背键（M1/M2）与前台串流状态识别（无障碍按键过滤）
 │   ├── UpdateHelperService.kt   自更新静默安装后的拉起助手（独立进程 :upd）
 │   ├── data/                    扫描/宿主/存储/启动/更新/音效/存档/HUD 配置与监控/Moonlight 串流等数据层
-│   └── ui/                      Compose 界面（App.kt 为状态机与按键分发；QuickSettings.kt 快速设置；MoonlightScreens.kt 主机管理；CapsuleNotify.kt 统一提示）
+│   └── ui/                      Compose 界面（App.kt 入口/编排；AppUiState 状态容器；AppEffects/AppKeyHandler/AppPages 副作用、按键分发与渲染；*Controller 业务控制器；QuickSettings.kt 快速设置；MoonlightScreens.kt 主机管理；CapsuleNotify.kt 统一提示）
 ├── app/src/main/res/            资源（字体、音效、图标）
 ├── app/src/main/assets/         title-names.json、pinyin_initials.txt、licenses/
 ├── tools/                       开发辅助（make_sfx_own.py 音效合成；dev_check.sh / check_docs.py / check_overlays.py；rp6_smoke.sh / rp6_visual.py 需本地 RP6 工具 rp6.sh）

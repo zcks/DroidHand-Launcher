@@ -1,0 +1,372 @@
+package app.droidhand.launcher.ui
+
+import android.content.Context
+import app.droidhand.launcher.data.AppInfo
+import app.droidhand.launcher.data.AppList
+import app.droidhand.launcher.data.Args
+import app.droidhand.launcher.data.Caps
+import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.GameLauncher
+import app.droidhand.launcher.data.Host
+import app.droidhand.launcher.data.LibItem
+import app.droidhand.launcher.data.Liveness
+import app.droidhand.launcher.data.MoonlightList
+import app.droidhand.launcher.data.Resume
+import app.droidhand.launcher.data.ScanLog
+import app.droidhand.launcher.data.SessionGuard
+import app.droidhand.launcher.data.Sfx
+import app.droidhand.launcher.data.Slot
+import app.droidhand.launcher.data.Store
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * 主页 / 资料库启动控制器：宿主选择、启动遮罩、游戏/应用/串流启动、唤醒等待。
+ * 对启动遮罩和读秒任务的写入直接落到 LaunchUiState，设置读取用 Store.state.value 快照。
+ */
+internal class LaunchController(
+    private val ctx: Context,
+    private val scope: CoroutineScope,
+    private val sfx: Sfx,
+    private val launch: LaunchUiState,
+    private val library: LibraryUiState,
+    private val overlays: OverlayUiState,
+) {
+    /** 取消尚未发出的启动（遮罩键盘/触摸取消、生命周期暂停统一入口）。 */
+    fun cancelPendingLaunch() {
+        launch.launchJob.value?.cancel()
+        launch.launchJob.value = null
+        launch.launchOverlay.value = null
+        LaunchCover.dismiss()
+    }
+
+    /** 1.0.289：启动失败弹窗（明确原因 + 后续入口）。 */
+    fun showLaunchFail(title: String, reason: String) {
+        launch.launchOverlay.value = null
+        overlays.modal.value = OverlayState.LaunchFail(title, reason)
+    }
+
+    /** 真正启动一次：先亮启动遮罩，停留一小段让用户看清，再把游戏交给宿主。 */
+    fun startGame(e: GameEntry, host: Host) {
+        sfx.play(Slot.LAUNCH)
+        val s = Store.state.value
+        val state = LaunchOverlayState(
+            e.name, s.covers[e.key] ?: e.iconPath, host.label, "按 B 关闭遮罩",
+        )
+        // Peanuts / Banana 会在自己的 GameActivity 里再铺一层启动封面（StartCover）。
+        // 通过系统级悬浮遮罩把整个宿主启动期盖住，直到第一帧或宿主回到需要用户操作的页面。
+        if ((host.id == "peanuts" || host.id == "banana") && LaunchCover.show(
+                ctx,
+                LaunchCoverSpec(
+                    name = state.name,
+                    cover = state.cover,
+                    hostLabel = host.label,
+                    cancelHint = state.cancelHint,
+                    dark = s.dark,
+                    uiScale = s.uiScale,
+                    fontScale = s.fontScale,
+                ),
+                onCancel = { cancelPendingLaunch() },
+            )
+        ) {
+            launch.launchJob.value?.cancel()
+            launch.launchJob.value = null
+            launch.launchOverlay.value = null
+            val userArgs = Args.resolve(s.gameArgs[e.key], s.hostArgs[host.id])
+            if (GameLauncher.launch(ctx, e, host, userArgs)) {
+                Store.markPlayed(e)
+                Store.noteLaunch(e.key)
+                Store.markRunning(e.key, host.packages)
+                Liveness.launched()
+                LaunchCover.watch(ctx, host.packages, e.titleId)
+            } else {
+                LaunchCover.dismiss()
+                val why = GameLauncher.lastError
+                showLaunchFail(
+                    "启动失败",
+                    "「${e.name}」交给 ${host.label} 启动失败：${why?.take(160) ?: "宿主没有接住启动请求"}"
+                )
+            }
+            return
+        }
+        launch.launchJob.value?.cancel()
+        launch.launchOverlay.value = state
+        launch.launchJob.value = scope.launch {
+            // 先让遮罩真正画到屏幕上并停留约 0.3s（宿主起得快时否则一帧都看不到）；
+            // 之后把 intent 发出去，遮罩留着替启动器窗口挡到宿主接管（ON_STOP）。
+            delay(300)
+            launch.launchJob.value = null
+            // 按下 A 的那一声：qlaunch 的长音，不是短促的按钮确认音。
+            // 启动参数：每游戏的覆盖优先，其次宿主级默认；合成引擎负责去重与安全规则。
+            val cur = Store.state.value
+            val userArgs = Args.resolve(cur.gameArgs[e.key], cur.hostArgs[host.id])
+            if (GameLauncher.launch(ctx, e, host, userArgs)) {
+                Store.markPlayed(e)
+                Store.noteLaunch(e.key)
+                // P4-1：另存一份不消费的运行记录，主页据此画「正在游玩」；结算逻辑不受影响。
+                Store.markRunning(e.key, host.packages)
+                Liveness.launched()
+            } else {
+                val why = GameLauncher.lastError
+                showLaunchFail(
+                    "启动失败",
+                    "「${e.name}」交给 ${host.label} 启动失败：${why?.take(160) ?: "宿主没有接住启动请求"}"
+                )
+            }
+        }
+    }
+
+    /** 解析这台机器上该用哪个宿主；被拦下的情况这里已经弹过提示，返回 null。 */
+    fun hostFor(e: GameEntry): Host? {
+        val s = Store.state.value
+        val wanted = s.hostOf(e)
+        // The app a game wants may not be on this device any more; anything installed of the same
+        // family will do, and only when nothing at all is installed is there a real problem.
+        val base = Host.fallbackFor(ctx, wanted)
+        if (base == null) {
+            showLaunchFail("没有可用的宿主", "这台机器上没有安装 ${wanted.label}，无法运行 ${e.format.label} 游戏。请先安装 ${wanted.label} 后再回来启动。")
+            ScanLog.write(ctx, "launch", "launch SKIP ${e.name.replace('\n', ' ')} | reason=没有安装任何宿主（${e.format.label}）")
+            return null
+        }
+        // 能力表把关：只有能打开这个文件形态的宿主才负责启动。
+        // 自动选的宿主若是确定不支持，就换成装了的、能开的；用户手动指定的宿主尊重选择，
+        // 但确定不兼容时先说一声再试。谁也读不了就直接拦下，不浪费一次必然失败的启动。
+        val manual = s.hostOverride[e.key] != null
+        val host = when {
+            Caps.canLaunch(e, base) -> base
+            manual -> base
+            else -> Host.installed(ctx).firstOrNull { Caps.prefers(e, it) }
+                ?: Host.installed(ctx).firstOrNull { Caps.canLaunch(e, it) }
+        }
+        when {
+            host == null -> {
+                showLaunchFail("没有可用的宿主", "已安装的宿主都不支持打开发 ${e.format.label} 文件。请在「设置 → 宿主与数据」检查已装宿主，或在游戏菜单里指定其他宿主。")
+                ScanLog.write(
+                    ctx, "launch",
+                    "launch SKIP ${e.name.replace('\n', ' ')} | reason=没有已安装宿主能打开 ${e.format.label}"
+                )
+                return null
+            }
+            host.id != base.id -> toast(ctx, "${base.label} 读不了 ${e.format.label}，改用 ${host.label}")
+            !Caps.canLaunch(e, host) -> toast(ctx, "${host.label} 可能读不了 ${e.format.label}，仍尝试启动")
+        }
+        return host
+    }
+
+    fun launch(e: GameEntry) {
+        // 1.0.289：文件不在了直接说清楚（移动/删除了），别等到宿主启动失败。
+        if (e.path.isNotBlank() && !File(e.path).exists()) {
+            showLaunchFail("找不到游戏文件", "「${e.name}」的文件已经不在原来的位置（可能被移动或删除了）：${e.path}\n请回到主页重新扫描，或检查扫描目录。")
+            return
+        }
+        val host = hostFor(e) ?: return
+        val running = Store.runningOrNull()
+        // P4-2：这一局就是本机正在跑的那一个 → 把它的任务栈提上来，不重启。
+        // 只有真找到它的任务才算数；进程已被杀 / 任务已被清时 Resume 返回 false，照旧启动。
+        if (running?.key == e.key) {
+            sfx.play(Slot.LAUNCH)
+            scope.launch {
+                val back = withContext(Dispatchers.IO) { Resume.bringToFront(ctx, host) }
+                if (back) {
+                    SessionGuard.mark(ctx, host.packages, "emu")
+                } else {
+                    startGame(e, host)
+                }
+            }
+            return
+        }
+        // 换游戏：这一局还没退出就要被顶掉，先问一句。
+        // 判死交给存活检测，这里只要「有记录」就提示——宁可多问一次，也别默默把没存档的进度删了。
+        if (running != null) {
+            overlays.modal.value = OverlayState.SwitchAsk(
+                fromName = library.games.value.firstOrNull { it.key == running.key }?.name ?: "另一个游戏",
+                target = e,
+                sel = 0,
+            )
+            return
+        }
+        startGame(e, host)
+    }
+
+    /** 换游戏确认框的「关闭并开始」：结束上一局后启动目标。弹窗按钮和手柄 A 键共用。 */
+    fun confirmSwitch() {
+        val target = (overlays.modal.value as? OverlayState.SwitchAsk)?.target ?: return
+        sfx.play(Slot.CONFIRM)
+        overlays.modal.value = null
+        scope.launch {
+            val host = hostFor(target) ?: return@launch
+            // 宿主同一时刻通常只跑一个游戏：先把上一局的进程结束、并等它真的
+            // 从 /proc 里消失，否则 am start 只会把旧的那一局顶回前台，新游戏起不来。
+            val prev = Store.runningOrNull()
+            if (prev != null && prev.key != target.key) {
+                val done = SessionGuard.stopAndWait(ctx, prev.pkgs)
+                if (!done) toast(ctx, "没能结束上一个游戏，启动可能失败")
+            }
+            startGame(target, host)
+        }
+    }
+
+    /** 启动一个 AppInfo：普通应用直接打开；Moonlight 串流游戏走封面遮罩 + 启动等待。 */
+    fun launchApp(a: AppInfo) {
+        if (!a.isMoonlight) {
+            if (!AppList.launch(ctx, a.pkg)) {
+                toast(ctx, "打不开这个软件")
+            } else {
+                // 普通应用 / DroidDeck Steam 游戏也记最近游玩与时长，统计口径与主页一致。
+                Store.markPlayedKey(a.key)
+                Store.noteLaunch(a.key)
+            }
+            return
+        }
+        sfx.play(Slot.LAUNCH)
+        val s = Store.state.value
+        val cover = s.covers[a.key] ?: a.artPath
+        val hostLabel = listOfNotNull("Moonlight", a.moonlightHostName?.takeIf { it.isNotBlank() })
+            .joinToString(" · ")
+        val state = LaunchOverlayState(a.label, cover, hostLabel, "按 B 关闭遮罩")
+        val spec = LaunchCoverSpec(
+            name = a.label,
+            cover = cover,
+            hostLabel = hostLabel,
+            cancelHint = state.cancelHint,
+            dark = s.dark,
+            uiScale = s.uiScale,
+            fontScale = s.fontScale,
+        )
+        if (LaunchCover.show(ctx, spec, onCancel = { cancelPendingLaunch() })) {
+            launch.launchJob.value?.cancel()
+            launch.launchJob.value = null
+            launch.launchOverlay.value = null
+            launch.launchJob.value = scope.launch {
+                delay(250)
+                launch.launchJob.value = null
+                if (AppList.launch(ctx, a.pkg)) {
+                    recordMoonlightLaunch(a)
+                    LaunchCover.watchStream(ctx, listOf(a.moonlightPkg ?: "com.limelight.unofficialA"))
+                } else {
+                    LaunchCover.dismiss()
+                    showLaunchFail("启动失败", "打不开「${a.label}」：Moonlight 未安装或没有接住请求")
+                }
+            }
+            return
+        }
+        // 没有悬浮窗权限时回退到启动器自己的窗口内遮罩。
+        launch.launchJob.value?.cancel()
+        launch.launchOverlay.value = state
+        launch.launchJob.value = scope.launch {
+            delay(300)
+            launch.launchJob.value = null
+            if (AppList.launch(ctx, a.pkg)) {
+                recordMoonlightLaunch(a)
+            } else {
+                launch.launchOverlay.value = null
+                showLaunchFail("启动失败", "打不开「${a.label}」：Moonlight 未安装或没有接住请求")
+            }
+        }
+    }
+
+    /** 启动一台 Moonlight 主机的 Desktop 串流（设备磁贴点击 / 唤醒后自动调用）。 */
+    fun launchStreamHost(host: MoonlightList.Host) {
+        sfx.play(Slot.LAUNCH)
+        val s = Store.state.value
+        // 加载页使用当前树屋封面（在线白天 / 离线夜晚），和主页磁贴保持一致。
+        val cover = streamCoverFile(ctx, host.online)
+        val state = LaunchOverlayState(host.label, cover, "Moonlight 串流", "按 B 关闭遮罩")
+        val spec = LaunchCoverSpec(
+            name = host.label,
+            cover = cover,
+            hostLabel = "Moonlight 串流",
+            cancelHint = state.cancelHint,
+            dark = s.dark,
+            uiScale = s.uiScale,
+            fontScale = s.fontScale,
+        )
+        if (LaunchCover.show(ctx, spec, onCancel = { cancelPendingLaunch() })) {
+            launch.launchJob.value?.cancel()
+            launch.launchJob.value = null
+            launch.launchOverlay.value = null
+            launch.launchJob.value = scope.launch {
+                delay(250)
+                launch.launchJob.value = null
+                val (h, appId) = resolveDesktopApp(ctx, host)
+                if (appId == null) {
+                    LaunchCover.dismiss()
+                    showLaunchFail("找不到 Desktop 应用", "请到 主机管理 → 打开 Moonlight 应用列表，让 Moonlight 拉取一次应用列表后重试")
+                } else if (MoonlightList.launchDesktop(ctx, h, appId)) {
+                    LaunchCover.watchStream(ctx, listOf(MoonlightList.installedPackage(ctx) ?: "com.limelight.unofficialA"))
+                } else {
+                    LaunchCover.dismiss()
+                    showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")
+                }
+            }
+            return
+        }
+        // 没有悬浮窗权限时回退到启动器自己的窗口内遮罩。
+        launch.launchJob.value?.cancel()
+        launch.launchOverlay.value = state
+        launch.launchJob.value = scope.launch {
+            delay(300)
+            launch.launchJob.value = null
+            val (h, appId) = resolveDesktopApp(ctx, host)
+            if (appId == null) {
+                launch.launchOverlay.value = null
+                showLaunchFail("找不到 Desktop 应用", "请到 主机管理 → 打开 Moonlight 应用列表，让 Moonlight 拉取一次应用列表后重试")
+            } else if (!MoonlightList.launchDesktop(ctx, h, appId)) {
+                launch.launchOverlay.value = null
+                showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")
+            }
+        }
+    }
+
+    /** 串流设备磁贴：唤醒中 → 取消；在线 → 进串流；离线 → 唤醒并等上线自动串流。 */
+    fun activateStreamTile(host: MoonlightList.Host) {
+        if (host.waking) {
+            sfx.play(Slot.BACK)
+            MoonlightList.cancelWake(host.uuid)
+            toast(ctx, "已取消唤醒")
+            return
+        }
+        if (host.online) {
+            launchStreamHost(host)
+            return
+        }
+        sfx.play(Slot.CONFIRM)
+        val s = Store.state.value
+        val url = s.remoteWakeUrl
+        val token = s.remoteWakeToken
+        launch.wakeWaitJob.value?.cancel()
+        launch.wakeWaitJob.value = scope.launch {
+            val err = withContext(Dispatchers.IO) { MoonlightList.wakeHost(ctx, host.uuid, url, token) }
+            if (err != null) {
+                toast(ctx, err)
+                return@launch
+            }
+            toast(ctx, "正在唤醒 ${host.label}…")
+            while (true) {
+                delay(1000)
+                val h = MoonlightList.findHost(host.uuid) ?: break
+                if (h.online) {
+                    launchStreamHost(h)
+                    break
+                }
+                if (!h.waking) {
+                    h.wakeError?.let { toast(ctx, it) }
+                    break
+                }
+            }
+        }
+    }
+
+    /** A/确认 starts whatever kind of tile is selected; both columns share the key. */
+    fun launchItem(item: LibItem) {
+        sfx.play(Slot.CONFIRM)
+        when (item) {
+            is LibItem.Game -> launch(item.e)
+            is LibItem.App -> launchApp(item.a)
+        }
+    }
+}

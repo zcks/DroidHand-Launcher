@@ -1,0 +1,332 @@
+package app.droidhand.launcher.ui
+
+import android.net.Uri
+import android.os.Environment
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import app.droidhand.launcher.data.AppInfo
+import app.droidhand.launcher.data.DetailPart
+import app.droidhand.launcher.data.Gallery
+import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.Host
+import app.droidhand.launcher.data.LibItem
+import app.droidhand.launcher.data.LibTab
+import app.droidhand.launcher.data.Settings
+import app.droidhand.launcher.data.StorageReport
+import app.droidhand.launcher.data.Updater
+import kotlinx.coroutines.Job
+import java.io.File
+
+/**
+ * AppRoot 的按域状态容器。
+ *
+ * 这里只搬运状态声明（由 AppRoot 用同名局部委托绑定，行为与原先散落的
+ * `remember { mutableStateOf(...) }` 完全一致），不包含业务逻辑；后续 controller
+ * 拆分和弹层状态收敛（sealed OverlayState）都以这些 holder 为落点。
+ */
+
+/** 主页焦点、状态栏与按键测试页。 */
+internal class HomeUiState {
+    val zone = mutableStateOf(Zone.TILES)
+    val tileIndex = mutableStateOf(0)
+    val barIndex = mutableStateOf(0)
+    /** 当前选中的主页卡片 key（重排时光标跟同一款游戏走）。 */
+    val selectedHomeKey = mutableStateOf<String?>(null)
+    /** 新游戏提示（扫描后发现比上次多出的游戏名）。 */
+    val newGamesToast = mutableStateOf<List<String>>(emptyList())
+    /** 记住上次扫描到的游戏 key，用于发现新游戏（冷启动第一次不提示）。 */
+    val knownGameKeys = mutableStateOf<Set<String>?>(null)
+    /** 手柄按键测试页：当前按住的键码 → true；lastPadKey 是最近按下的那个（显示用）。 */
+    val padPressed = mutableStateMapOf<Int, Boolean>()
+    val lastPadKey = mutableStateOf<Int?>(null)
+    val clock = mutableStateOf(nowClock())
+    val battery = mutableStateOf(100)
+    val charging = mutableStateOf(false)
+    /** 设备是否带电池；false（无电池的盒子/电视）时主页右上角整组电池信息隐藏。 */
+    val batteryPresent = mutableStateOf(true)
+}
+
+/** 扫描结果与资料库 / 详情页 / 列表菜单。 */
+internal class LibraryUiState(initialAllFiles: Boolean) {
+    val games = mutableStateOf<List<GameEntry>>(emptyList())
+    val loading = mutableStateOf(true)
+    val allFiles = mutableStateOf(initialAllFiles)
+    val apps = mutableStateOf<List<AppInfo>>(emptyList())
+    val libIndex = mutableStateOf(0)
+    /** 资料库当前栏（我的游戏 / 安卓软件）。 */
+    val libTab = mutableStateOf(LibTab.GAMES)
+    val libLetter = mutableStateOf<String?>(null)
+    /** 资料库搜索词：非空时在当前标签页内按名称/包名/key 过滤。 */
+    val libSearch = mutableStateOf("")
+    /** 资料库多选模式：选中的项目 key 集合；长按卡片或 MENU 进入。 */
+    val libSelect = mutableStateOf(false)
+    val libSel = mutableStateOf(emptySet<String>())
+    val detailGame = mutableStateOf<GameEntry?>(null)
+    val detailParts = mutableStateOf<List<DetailPart>>(emptyList())
+    val detailScanning = mutableStateOf(false)
+    val detailIndex = mutableStateOf(0)
+    /** 从 软件信息 打开详情页时 B 回到软件信息（保留当时的分类/条目焦点）。 */
+    val detailBackToInfo = mutableStateOf<OverlayState.InfoGame?>(null)
+    /** 资料库 → + 主页管理页。 */
+    val pinItem = mutableStateOf<LibItem?>(null)
+    val pinIndex = mutableStateOf(0)
+}
+
+/** 相册页：列表、排序筛选与光标（弹层/预览/选择头像模式已并入 OverlayState）。 */
+internal class AlbumUiState {
+    val albumShots = mutableStateOf<List<Gallery.Shot>>(emptyList())
+    /** 原始列表：排序/筛选只重排 albumShots，删除时两边一起摘。 */
+    val albumRaw = mutableStateOf<List<Gallery.Shot>>(emptyList())
+    val albumSortNewest = mutableStateOf(true)
+    /** 0 全部 / 1 图片 / 2 视频。 */
+    val albumFilter = mutableStateOf(0)
+    /** 0 全部存储 / 1 内部存储 / 2 外接存储（SD 卡 / U 盘）。 */
+    val albumStorage = mutableStateOf(0)
+    val albumIndex = mutableStateOf(0)
+    val albumLoading = mutableStateOf(false)
+    /** 系统删除确认的目标 URI：确认期间媒体列表变化也按 URI 移除，不按可能已错位的索引。 */
+    val albumPendingDeleteUri = mutableStateOf<Uri?>(null)
+}
+
+/** 设置页焦点。 */
+internal class SettingsUiState {
+    val setIndex = mutableStateOf(0)
+    val setGroup = mutableStateOf(0)
+    /** 设置焦点层级：0 = 左侧分组列表，1 = 右侧设置行。 */
+    val setLevel = mutableStateOf(0)
+}
+
+/** 预置头像选择弹层的光标：0..11 = 预置网格，12 = 从相册选择，13 = 取消。 */
+internal data class AvatarPick(val sel: Int)
+
+/** 用户管理：冷启动选人标记（弹层状态已并入 OverlayState）。 */
+internal class UserUiState {
+    /** 冷启动自动选人只弹一次。 */
+    val bootUserAsked = mutableStateOf(false)
+}
+
+/** 宿主与 Moonlight 主机管理页。 */
+internal class HostUiState(initialHosts: List<Host>) {
+    val hosts = mutableStateOf(initialHosts)
+    /** Moonlight 主机管理页：0 = 左侧主机列表，1 = 右侧操作列表。 */
+    val moonHostIndex = mutableStateOf(0)
+    val moonFocus = mutableStateOf(0)
+    val moonActionIndex = mutableStateOf(0)
+    val hostHubIndex = mutableStateOf(0)
+    val moonBackPage = mutableStateOf(Page.HOSTS)
+}
+
+/**
+ * 顶层「叶子弹层」（确认框 / 通知 / 关于）的收敛状态。
+ *
+ * 同一时刻只有一个叶子弹层占最上层，所以收进 sealed 接口：5 张清单不再逐个核对
+ * 布尔量，而是核对每个变体在 dispatchKey 有独占分支、slot 出现在 modalUpNow /
+ * BackHandler / overlaysGone。其余弹层（软件信息、更新、设置类等）后续按层并入。
+ */
+internal sealed interface OverlayState {
+    /** 主页 → X：关闭正在运行软件的确认框。 */
+    data class CloseConfirm(val index: Int = 1) : OverlayState
+    /** 数据管理 → 清除数据（危险操作，默认聚焦取消）；under 是底下的 InfoApp，确认/取消后回去。 */
+    data class ClearData(
+        val index: Int = 0,
+        val app: AppInfo? = null,
+        val under: OverlayState? = null,
+    ) : OverlayState
+    /** 数据管理 → 卸载软件（默认聚焦取消）；under 是底下的 InfoApp。 */
+    data class Uninstall(
+        val index: Int = 0,
+        val app: AppInfo? = null,
+        val under: OverlayState? = null,
+    ) : OverlayState
+    /** 资料库批量卸载确认。 */
+    data class BatchUninstall(val keys: List<String>, val sel: Int = 0) : OverlayState
+    /** 换游戏确认：正在玩的游戏名 → 要启动的那一个。 */
+    data class SwitchAsk(val fromName: String, val target: GameEntry, val sel: Int = 0) : OverlayState
+    /** 启动失败弹窗（标题 + 原因）。 */
+    data class LaunchFail(val title: String, val reason: String) : OverlayState
+    /** 存档还原确认（游戏 + 宿主）；under 是底下的 InfoGame。 */
+    data class SaveRestore(
+        val game: GameEntry,
+        val host: Host,
+        val under: OverlayState? = null,
+    ) : OverlayState
+    /** 诊断结果弹层（Root 能力自检）。 */
+    data class Diag(val title: String, val text: String) : OverlayState
+    /** 关于弹层。 */
+    data object About : OverlayState
+    /** 首启 3 步向导：step 0 欢迎 / 1 联网与隐私 / 2 准备就绪；sel 为当步焦点。 */
+    data class Setup(val step: Int = 0, val sel: Int = 0) : OverlayState
+    /** 使用说明书弹层（scroll 是窗口顶行）。 */
+    data class Manual(val scroll: Int = 0) : OverlayState
+    /** 游玩统计弹层（scroll 是窗口顶行）。 */
+    data class Stats(val scroll: Int = 0) : OverlayState
+    /** 存储与数据面板：打开时测一次占用，清理后重测。 */
+    data class Storage(val sel: Int = 0, val report: StorageReport? = null) : OverlayState
+    /** 电源菜单：level 0 是简短菜单，level 1 是展开项。 */
+    data class Power(val level: Int = 0, val index: Int = 0) : OverlayState
+    /** 用户选择弹层（主页头像 / 设置「切换用户」/ 冷启动）。 */
+    data class UserPick(val sel: Int = 0) : OverlayState
+    /** 当前用户弹层（改名 / 换头像 / 删除）；avatar 非空时其上叠着预置头像选择弹层。 */
+    data class UserProfile(val sel: Int = 0, val avatar: AvatarPick? = null) : OverlayState
+    /** 预置头像选择弹层（从设置直接打开，没有用户卡片垫底）。 */
+    data class UserAvatar(val sel: Int = 0) : OverlayState
+    /** 删除用户确认框：user 为被删用户下标；sel 0 取消 / 1 删除。 */
+    data class UserDel(val user: Int, val sel: Int = 0) : OverlayState
+    /** 资料库游戏选项菜单。 */
+    data class GameMenu(val game: GameEntry, val index: Int = 0) : OverlayState
+    /** 资料库安卓软件选项菜单。 */
+    data class AppMenu(val app: AppInfo, val index: Int = 0) : OverlayState
+    /**
+     * 自更新弹窗：清单 → 比 versionCode → 下载 → 校验 → 系统安装器。
+     * kind: check / avail / dl / latest / fail / perm；
+     * failStage 区分失败发生在「检查清单(check)」还是「下载/安装(dl)」。
+     */
+    data class Update(
+        val kind: String = "check",
+        val manifest: Updater.Manifest? = null,
+        val pct: Int = 0,
+        val err: String = "",
+        val sel: Int = 0,
+        val failStage: String = "check",
+    ) : OverlayState
+    /** 内置文件/目录选择器（替代系统 DocumentsUI，见 FilePickerOverlay.kt）。 */
+    data class Pick(
+        val mode: String,
+        val dir: File,
+        val entries: List<File> = emptyList(),
+        val index: Int = 0,
+        val error: String? = null,
+    ) : OverlayState
+    /**
+     * 改名 / 文本输入弹层（文字输入交给系统输入法）。
+     * field: args / user_add / user_rename / app_rename / lib_search / update_url / cover_base / ml_wake_url / ml_wake_token；
+     * targetKey 仅 field == "args" 时是目标游戏 key。
+     */
+    data class Rename(
+        val field: String,
+        val draft: String,
+        val targetKey: String? = null,
+        val under: OverlayState? = null,
+    ) : OverlayState
+    /** 相册页「选择头像」模式（网格层：只列图片，确认后回主页）。 */
+    data object AlbumPickAvatar : OverlayState
+    /** 相册排序/筛选/存储面板（8 行）。 */
+    data class AlbumSelect(val sel: Int = 0, val pickAvatar: Boolean = false) : OverlayState
+    /** 相册大图预览。 */
+    data class AlbumViewing(val index: Int, val pickAvatar: Boolean = false) : OverlayState
+    /** 相册选项菜单（分享 / 删除 / 取消）；viewing 非空时表示底下保持大图预览。 */
+    data class AlbumMenu(val index: Int = 0, val viewing: AlbumViewing? = null) : OverlayState
+    /** 软件信息弹层（游戏）：level 0 聚焦左侧分类，level 1 右侧条目。 */
+    data class InfoGame(
+        val game: GameEntry,
+        val level: Int = 0,
+        val menu: Int = 0,
+        val row: Int = 0,
+    ) : OverlayState
+    /** 软件信息弹层（安卓软件 / Steam / Moonlight）。 */
+    data class InfoApp(
+        val app: AppInfo,
+        val level: Int = 0,
+        val menu: Int = 0,
+        val row: Int = 0,
+    ) : OverlayState
+}
+
+/** 当前最上层若是「软件信息(游戏)」或其子弹层（改名 / 存档还原），返回该 sheet 状态。 */
+internal fun OverlayState?.infoGameSheet(): OverlayState.InfoGame? = when (this) {
+    is OverlayState.InfoGame -> this
+    is OverlayState.Rename -> under as? OverlayState.InfoGame
+    is OverlayState.SaveRestore -> under as? OverlayState.InfoGame
+    else -> null
+}
+
+/** 当前最上层若是「软件信息(应用)」或其子弹层（改名 / 清除数据 / 卸载），返回该 sheet 状态。 */
+internal fun OverlayState?.infoAppSheet(): OverlayState.InfoApp? = when (this) {
+    is OverlayState.InfoApp -> this
+    is OverlayState.Rename -> under as? OverlayState.InfoApp
+    is OverlayState.ClearData -> under as? OverlayState.InfoApp
+    is OverlayState.Uninstall -> under as? OverlayState.InfoApp
+    else -> null
+}
+
+/** 当前是否处于相册「选择头像」模式（网格层 / 排序面板 / 大图预览变体里都可能带此标记）。 */
+internal fun OverlayState?.albumPickAvatarMode(): Boolean = when (this) {
+    is OverlayState.AlbumPickAvatar -> true
+    is OverlayState.AlbumSelect -> pickAvatar
+    is OverlayState.AlbumViewing -> pickAvatar
+    else -> false
+}
+
+/**
+ * 顶层弹层 / 确认框 / 面板的状态。
+ *
+ * 已收敛的弹层走 [modal]（sealed [OverlayState]）；其余散落状态仍由
+ * tools/check_overlays.py 逐项核对 5 张清单，后续逐步并入。
+ */
+internal class OverlayUiState(firstRunSeen: Boolean) {
+    /** 当前顶层弹层；null = 没有。首次启动直接进 3 步首启向导。 */
+    val modal = mutableStateOf<OverlayState?>(if (firstRunSeen) null else OverlayState.Setup())
+
+    /** Real on-disk size of the sheet's app, read through root; null while counting. */
+    val appSize = mutableStateOf<String?>(null)
+    val infoBusy = mutableStateOf(false)
+    /** 软件信息页的存档大小缓存 + 是否有备份（打开时异步测）。 */
+    val saveSizeText = mutableStateOf<String?>(null)
+    val saveHasBackup = mutableStateOf(false)
+
+    // 自更新检查 / 下载协程句柄（弹层状态已并入 OverlayState.Update）。
+    val updJob = mutableStateOf<Job?>(null)
+}
+
+/** 内置文件/目录选择器的待处理封面 key（选择器弹层状态已并入 OverlayState.Pick）。 */
+internal class PickerUiState {
+    val pendingCover = mutableStateOf<String?>(null)
+}
+
+/**
+ * 供 Activity 层按键回调读取的最新快照（在组合层由 effect 同步）。
+ * 按键处理跑在组合之外，局部函数直接捕获普通列表/设置会冻结在首次组合，
+ * 因此统一经这些 State 中转。
+ */
+internal class RootLiveState(initialSettings: Settings) {
+    val homeTiles = mutableStateOf<List<HomeTile>>(emptyList())
+    val settings = mutableStateOf(initialSettings)
+    val groups = mutableStateOf<List<SettingsGroup>>(emptyList())
+    val rows = mutableStateOf<List<SettingRow>>(emptyList())
+    val shownLib = mutableStateOf<List<LibItem>>(emptyList())
+}
+
+/** 启动遮罩与后台等待任务。 */
+internal class LaunchUiState {
+    /** 启动遮罩：从按 A 到宿主把画面接过去之前那段黑窗，由前端自己画「正在启动」。 */
+    val launchOverlay = mutableStateOf<LaunchOverlayState?>(null)
+    /** 还没把 intent 发出去的启动（遮罩最少显示那几百毫秒里）；null 表示已经在路上或没有。 */
+    val launchJob = mutableStateOf<Job?>(null)
+    /** 离线主机唤醒后等上线自动串流的轮询任务（HOME 回主页时取消）。 */
+    val wakeWaitJob = mutableStateOf<Job?>(null)
+}
+
+/**
+ * 解锁屏与空闲屏保。
+ *
+ * 解锁屏只在「熄屏后再亮屏」时弹出（参照掌机/NS 主机的睡眠锁），冷启动、从游戏回到主页都不锁。
+ */
+internal class LockUiState {
+    val lockOpen = mutableStateOf(false)
+    /** 这次锁屏是不是「熄屏后亮屏」唤出来的（未触发锁屏/解锁后会复位）。 */
+    val lockByWake = mutableStateOf(false)
+    /**
+     * 解锁后先"消音"：第一个按下的键连它的松开一起吃掉，之后立刻恢复正常。
+     * 用"等松手"而不是固定时长：手指按着 A 时的余波一定是"按下+松开"，
+     * 整段吃掉最稳；同时给个 1.5s 上限，避免松开事件丢了以后一直没反应。
+     */
+    val unlockSilence = mutableStateOf(false)
+    val unlockSilenceUntil = mutableStateOf(0L)
+    /** 本次解锁是否需要消音：只有按键解锁（手指还按着）需要，触摸解锁不该吞下一个按键。 */
+    val unlockSilenceOnFade = mutableStateOf(true)
+    val lockCount = mutableStateOf(0)
+    val lockKey = mutableStateOf(-1)
+    val lockFade = mutableStateOf(false)
+    /** 空闲时钟屏保是否显示中；任意键/触摸唤醒。 */
+    val idleSaverOpen = mutableStateOf(false)
+}
