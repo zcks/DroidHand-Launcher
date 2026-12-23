@@ -1,16 +1,13 @@
 package app.droidhand.launcher.ui
 
 import android.app.Activity
-import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Environment
 import android.provider.DocumentsContract
-import android.provider.Settings as SysSettings
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -91,16 +88,12 @@ import app.droidhand.launcher.data.PowerCtl
 import app.droidhand.launcher.data.RootCapability
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.HomeKeyMonitor
-import app.droidhand.launcher.data.QuickSys
-import app.droidhand.launcher.data.WifiDetail
-import app.droidhand.launcher.data.BleDetail
 import app.droidhand.launcher.data.ScanLog
 import app.droidhand.launcher.data.ScanStats
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameLauncher
-import app.droidhand.launcher.data.HudConfig
 import app.droidhand.launcher.data.SaveBackup
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.Caps
@@ -368,40 +361,6 @@ private fun AppRoot(
     var powerLevel by remember { mutableStateOf(0) }
     var powerIndex by remember { mutableStateOf(0) }
 
-    // 旧版应用内快速设置面板状态（当前入口已由 GlobalQuickPanel 承担，保留字段兼容旧分支）。
-    // 每次改动后读回），改不动的项会 toast 提示；见 data/QuickSys.kt。
-    var quickOpen by remember { mutableStateOf(false) }
-    var quickIndex by remember { mutableStateOf(0) }
-    var quickBright by remember { mutableStateOf(70) }
-    // 亮度持久化失败（非 root 兜底路径）时只提示一次，别每次拖都弹。
-    var quickBrightHinted by remember { mutableStateOf(false) }
-    var quickVolume by remember { mutableStateOf(50) }
-    var quickFlight by remember { mutableStateOf(false) }
-    var quickBluetooth by remember { mutableStateOf(false) }
-    var quickWifi by remember { mutableStateOf(true) }
-    // 「性能监控」二级页（原监控面板设置）：开关 + 页内焦点行（0 性能监控开关，1 透明度，2..9 栏位，10 布局）。
-    var quickHudSub by remember { mutableStateOf(false) }
-    var quickHudIndex by remember { mutableStateOf(0) }
-    // 「性能选项」二级页：性能模式 / 风扇模式（系统 settings，root 写入）。
-    var quickPerfSub by remember { mutableStateOf(false) }
-    var quickPerfIndex by remember { mutableStateOf(0) }
-    var quickPerfMode by remember { mutableStateOf(0) }
-    var quickFanMode by remember { mutableStateOf(1) }
-    // 亮度/音量左右键无级调节：当前按住方向（0 松手 / -1 左 / 1 右）。
-    var quickSlideDir by remember { mutableStateOf(0) }
-    // 已按下（乐观显示中）的开关行：切换落定前，后台轮询/同步不覆盖它的显示。
-    val quickPending = remember { mutableSetOf<Int>() }
-    // 亮度持久化防抖任务（拖动/按住时每帧只改窗口亮度，停手 180ms 再落系统）。
-    val quickBrightSave = remember { Ref<Job?>() }
-    // Wi-Fi / 蓝牙二级页（与性能监控/性能选项同构：开关在二级页顶部，一级只显示连接状态 + ›）。
-    var quickWifiSub by remember { mutableStateOf(false) }
-    var quickWifiIndex by remember { mutableStateOf(0) }
-    var quickBleSub by remember { mutableStateOf(false) }
-    var quickBleIndex by remember { mutableStateOf(0) }
-    var quickWifiDetail by remember { mutableStateOf(WifiDetail()) }
-    var quickBleDetail by remember { mutableStateOf(BleDetail()) }
-
-
     var pendingCover by remember { mutableStateOf<String?>(null) }
     // chooseAvatar 定义在 openPick 之前，用一个前向引用转一手。
     val openPickRef = remember { mutableStateOf<((String) -> Unit)?>(null) }
@@ -560,11 +519,6 @@ private fun AppRoot(
                 lockCount = 0
                 lockKey = -1
                 lockFade = false
-                quickOpen = false
-                quickHudSub = false
-                quickPerfSub = false
-                quickWifiSub = false
-                quickBleSub = false
             }
         }
     }
@@ -2119,7 +2073,7 @@ private fun AppRoot(
 
     // 顶层弹层是否打开。与 handleKey 同一处判定，避免各处各写一遍漏掉新弹层。
     val modalUpNow = lockOpen || closeOpen || clearDataOpen || uninstallOpen || batchUninstallAsk || updOpen ||
-        storageOpen || manualOpen || statsOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || quickOpen || renameOpen || pickOpen ||
+        storageOpen || manualOpen || statsOpen || userPickOpen || userDelAsk >= 0 || userProfileOpen || avatarPickOpen || powerOpen || renameOpen || pickOpen ||
         showAbout || setupOpen || launchOverlay != null || idleSaverOpen || albumSelOpen || albumMenu ||
         albumViewing >= 0 || albumPickAvatar || libSelect ||
         infoGame != null || infoApp != null || menuGame != null || menuApp != null ||
@@ -2137,11 +2091,6 @@ private fun AppRoot(
     // （锁屏和首启向导不在这里跳过，避免按 HOME 绕过。）
     fun goHomeFromAnywhere() {
         val changed = page != Page.HOME || modalUpNow
-        quickOpen = false
-        quickHudSub = false
-        quickPerfSub = false
-        quickWifiSub = false
-        quickBleSub = false
         closeOpen = false
         clearDataOpen = false
         uninstallOpen = false
@@ -2166,7 +2115,6 @@ private fun AppRoot(
         wakeWaitJob = null
         padPressed.clear()
         lastPadKey = null
-        quickSlideDir = 0
         pickOpen = false
         showAbout = false
         infoGame = null
@@ -3589,361 +3537,6 @@ private fun AppRoot(
         )
     }
 
-    /** 快速设置里开关性能 HUD：先确认 Root 增强可用，未授权时给引导而不是假装打开。 */
-    fun setPerfHud(want: Boolean) {
-        if (!want) {
-            Store.update { it.copy(perfHud = false) }
-            applyPerfHud(false, ctx)
-            return
-        }
-        if (!RootEnhance.enabled) {
-            toast(ctx, "性能 HUD：${RootCapability.requirement()}")
-            return
-        }
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) { RootEnhance.active() }
-            if (!ok) {
-                toast(ctx, "性能 HUD：${RootCapability.requirement()}")
-                return@launch
-            }
-            Store.update { it.copy(perfHud = true) }
-            applyPerfHud(true, ctx)
-        }
-    }
-
-    /** 二级页：HUD 透明度 / 栏位 / 布局；写 Store 后 HUD 服务实时跟随。 */
-    fun setHudAlpha(v: Int) {
-        val nv = HudConfig.clampAlpha(v)
-        Store.update { it.copy(perfHudAlpha = nv) }
-    }
-
-    fun toggleHudItem(id: Int) {
-        val cur = HudConfig.effectiveMask(settings.perfHudItems)
-        val bit = 1 shl id
-        val next = if (cur and bit != 0) cur and bit.inv() else cur or bit
-        if (next == 0) {
-            toast(ctx, "至少保留 1 项")
-            return
-        }
-        Store.update { it.copy(perfHudItems = next and HudConfig.ITEMS_ALL) }
-    }
-
-    fun setHudLayout(v: Int) {
-        val nv = ((v % 3) + 3) % 3
-        Store.update { it.copy(perfHudLayout = nv) }
-    }
-
-    /** 把 QuickSys 读到的真实状态回填到面板（正在切换中的开关行不覆盖，避免乐观显示被旧值打回去）。 */
-    fun applyQuickState(s: QuickSys.State) {
-        quickBright = s.bright
-        quickVolume = s.volume
-        if (QuickItems.FLIGHT !in quickPending) quickFlight = s.flight
-        if (QuickItems.BLUETOOTH !in quickPending) quickBluetooth = s.bluetooth
-        if (QuickItems.WIFI !in quickPending) quickWifi = s.wifi
-        quickPerfMode = s.perfMode
-        quickFanMode = s.fanMode
-    }
-
-    /** 从系统读一次真实状态（读取时只复用已有 root 缓存，不主动探测或申请权限）。 */
-    suspend fun syncQuick() {
-        applyQuickState(withContext(Dispatchers.IO) { QuickSys.read(ctx) })
-    }
-
-    /** Wi-Fi / 蓝牙详情（一级状态副标题 + 二级页内容）；su / 系统 API 都放 IO 线程。 */
-    suspend fun syncWifiDetail() {
-        quickWifiDetail = withContext(Dispatchers.IO) { QuickSys.readWifiDetail(ctx) }
-    }
-
-    suspend fun syncBleDetail() {
-        quickBleDetail = withContext(Dispatchers.IO) { QuickSys.readBleDetail(ctx) }
-    }
-
-    /** 只刷新三只系统开关的真实状态（Wi-Fi / 蓝牙 / 飞行模式），面板打开期间周期 + 广播调用。 */
-    suspend fun syncQuickToggles() {
-        val (w, b, f) = withContext(Dispatchers.IO) {
-            Triple(QuickSys.isWifiOn(ctx), QuickSys.isBluetoothOn(ctx), QuickSys.isFlightOn(ctx))
-        }
-        if (QuickItems.WIFI !in quickPending) quickWifi = w
-        if (QuickItems.BLUETOOTH !in quickPending) quickBluetooth = b
-        if (QuickItems.FLIGHT !in quickPending) quickFlight = f
-    }
-
-    // 快速设置打开期间：Wi-Fi / 蓝牙 / 飞行模式的系统状态实时跟手——
-    // 系统广播是即时的；RP6 上部分 ROM 不投递 WIFI_STATE_CHANGED，再补一条 1 秒轮询兜底。
-    DisposableEffect(quickOpen) {
-        if (!quickOpen) {
-            onDispose { }
-        } else {
-            val recv = object : android.content.BroadcastReceiver() {
-                override fun onReceive(c: Context?, intent: Intent?) {
-                    scope.launch { syncQuickToggles() }
-                }
-            }
-            val filter = IntentFilter().apply {
-                addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
-                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
-                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
-            }
-            runCatching {
-                androidx.core.content.ContextCompat.registerReceiver(
-                    ctx, recv, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
-                )
-            }
-            onDispose { runCatching { ctx.unregisterReceiver(recv) } }
-        }
-    }
-    LaunchedEffect(quickOpen) {
-        if (quickOpen) {
-            while (true) {
-                syncQuickToggles()
-                delay(1000)
-            }
-        }
-    }
-    // 面板打开期间刷新 Wi-Fi 连接详情（root cmd wifi）和蓝牙设备：主页面 3 秒、Wi-Fi 二级页 2 秒。
-    LaunchedEffect(quickOpen, quickWifiSub) {
-        if (quickOpen) {
-            while (true) {
-                syncBleDetail()
-                syncWifiDetail()
-                delay(if (quickWifiSub) 2000 else 3000)
-            }
-        }
-    }
-
-    /** 性能选项：写入系统 performance_mode / fan_mode（root），改完回读真实值。 */
-    fun setPerfMode(v: Int) {
-        val nv = v.coerceIn(0, 2)
-        quickPerfMode = nv
-        scope.launch {
-            val ok = QuickSys.setPerfMode(ctx, nv)
-            syncQuick()
-            if (!ok) toast(ctx, "性能模式：没能切换（${RootCapability.requirement()}）")
-        }
-    }
-
-    fun setFanMode(v: Int) {
-        val nv = v.coerceIn(0, 4)
-        quickFanMode = nv
-        scope.launch {
-            val ok = QuickSys.setFanMode(ctx, nv)
-            syncQuick()
-            if (!ok) toast(ctx, "风扇模式：没能切换（${RootCapability.requirement()}）")
-        }
-    }
-
-    /** 打开面板：先定位焦点并显示，再异步同步系统真实状态。 */
-    fun openQuick(at: Int = 0) {
-        sfx.play(Slot.BACK)
-        quickIndex = at.coerceIn(0, QuickItems.COUNT - 1)
-        quickHudSub = false
-        quickHudIndex = 0
-        quickPerfSub = false
-        quickPerfIndex = 0
-        quickWifiSub = false
-        quickWifiIndex = 0
-        quickBleSub = false
-        quickBleIndex = 0
-        quickSlideDir = 0
-        quickOpen = true
-        // 打开面板只读取系统状态，不主动探测或申请 root；写操作由用户明确触发。
-        // 上次拖动留下的窗口级亮度会压住系统亮度，打开面板先交还给系统，面板显示的才是真实值。
-        QuickSys.clearWindowBrightness(activity)
-        scope.launch { syncQuick() }
-    }
-
-    /**
-     * 开关行：真正去改系统（QuickSys 走 root），改完读回真实值；改不动就提示一下，
-     * 不留「看起来开了其实没开」的假状态。
-     */
-    /**
-     * 非 root 兜底：Wi-Fi / 蓝牙 / 飞行模式这三项普通应用没有写权限，改不动时跳系统
-     * 自带的面板或设置页，用户在那里一按就成——不再是「点了没反应」。返回是否成功跳转。
-     */
-    fun openSystemQuick(item: Int): Boolean {
-        val direct: Intent? = when (item) {
-            QuickItems.WIFI -> Intent(SysSettings.Panel.ACTION_INTERNET_CONNECTIVITY)
-            QuickItems.BLUETOOTH -> Intent(SysSettings.ACTION_BLUETOOTH_SETTINGS)
-            QuickItems.FLIGHT -> Intent(SysSettings.ACTION_AIRPLANE_MODE_SETTINGS)
-            else -> null
-        } ?: return false
-        val fallback: Intent? = when (item) {
-            QuickItems.WIFI -> Intent(SysSettings.ACTION_WIFI_SETTINGS)
-            else -> null
-        }
-        val target = listOfNotNull(direct, fallback).firstOrNull {
-            runCatching { it.resolveActivity(ctx.packageManager) != null }.getOrDefault(false)
-        } ?: return false
-        return runCatching {
-            quickOpen = false
-            quickHudSub = false
-            quickPerfSub = false
-            quickWifiSub = false
-            quickBleSub = false
-            activity.startActivity(target)
-            true
-        }.getOrDefault(false)
-    }
-
-    /** 蓝牙权限被拒时：跳系统应用详情页让用户补授「附近的设备」权限。 */
-    fun openAppPermissionSettings(): Boolean = runCatching {
-        quickOpen = false
-        quickHudSub = false
-        quickPerfSub = false
-        quickWifiSub = false
-        quickBleSub = false
-        val i = Intent(
-            SysSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", ctx.packageName, null)
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        activity.startActivity(i)
-        true
-    }.getOrDefault(false)
-
-    fun toggleQuick(item: Int, want: Boolean) {
-        if (item != QuickItems.FLIGHT && item != QuickItems.BLUETOOTH && item != QuickItems.WIFI) return
-        // 上一次切换还没落定（svc/cmd 异步生效要 1–2 秒）：忽略连按，避免两条命令互相打架。
-        if (!quickPending.add(item)) return
-        // 乐观显示：开关立刻翻过去，动画不卡；真实值回来后由 syncQuick 校正（失败则翻回原状态）。
-        when (item) {
-            QuickItems.FLIGHT -> quickFlight = want
-            QuickItems.BLUETOOTH -> quickBluetooth = want
-            QuickItems.WIFI -> quickWifi = want
-        }
-        scope.launch {
-            val ok = when (item) {
-                QuickItems.FLIGHT -> QuickSys.setFlight(ctx, want)
-                QuickItems.BLUETOOTH -> QuickSys.setBluetooth(ctx, want)
-                QuickItems.WIFI -> QuickSys.setWifi(ctx, want)
-                else -> true
-            }
-            quickPending.remove(item)
-            syncQuick()
-            if (item == QuickItems.WIFI) syncWifiDetail()
-            if (item == QuickItems.BLUETOOTH) syncBleDetail()
-            if (ok) return@launch
-            // root 机器正常不会走到这里；非 root 时跳系统面板兜底，别留「点了没反应」。
-            val hint = if (QuickSys.hasRootCached() == false) {
-                "系统限制：应用不能直接切换，已打开系统设置，请在这里切换"
-            } else {
-                "没能直接切换，已打开系统设置，请在那里操作"
-            }
-            toast(ctx, "${QuickItems.labels[item]}：$hint")
-            openSystemQuick(item)
-        }
-    }
-
-    /** 滑条行：立刻更新界面值，再落到系统（亮度窗口级立即生效；持久化做 180ms 防抖）。 */
-    fun slideQuick(item: Int, value: Int) {
-        when (item) {
-            QuickItems.BRIGHT -> {
-                quickBright = value.coerceIn(0, 100)
-                val v = quickBright
-                // 先窗口级立即见效（拖动/按住键每帧都跟手），停手 180ms 再持久化到系统；
-                // 持久化成功就把窗口覆盖撤掉交给系统（root: su），避免每帧都 spawn 一条 su。
-                QuickSys.applyWindowBrightness(activity, v)
-                quickBrightSave.value?.cancel()
-                quickBrightSave.value = scope.launch {
-                    delay(180)
-                    if (QuickSys.persistBrightness(activity, v)) {
-                        QuickSys.clearWindowBrightness(activity)
-                    } else if (!quickBrightHinted) {
-                        quickBrightHinted = true
-                        toast(ctx, "亮度目前只在本界面生效；允许「修改系统设置」后会全局保存")
-                    }
-                }
-            }
-            QuickItems.VOLUME -> {
-                quickVolume = value.coerceIn(0, 100)
-                val v = quickVolume
-                if (QuickSys.applyVolume(ctx, v)) return
-                scope.launch { QuickSys.setVolume(ctx, v) }
-            }
-        }
-    }
-
-    /** 按下左右键的即时一步（2%）；按住后的连续无级滑动交给下面的 ticker。 */
-    fun nudgeQuickSlider(item: Int, dir: Int) {
-        val cur = if (item == QuickItems.BRIGHT) quickBright else quickVolume
-        val nv = (cur + dir * 2).coerceIn(0, 100)
-        if (nv != cur) slideQuick(item, nv)
-    }
-
-    // 亮度 / 音量：按住左右键无级调节（起始 50%/秒，按住 0.55 秒后加速到 115%/秒）；
-    // 松手（quickSlideDir 归零）或焦点/页面变化即停。
-    LaunchedEffect(quickSlideDir, quickIndex, quickOpen, quickHudSub, quickPerfSub, quickWifiSub, quickBleSub) {
-        val dir = quickSlideDir
-        if (dir == 0 || !quickOpen || quickHudSub || quickPerfSub || quickWifiSub || quickBleSub) return@LaunchedEffect
-        val item = quickIndex
-        if (item != QuickItems.BRIGHT && item != QuickItems.VOLUME) return@LaunchedEffect
-        var acc = 0f
-        var heldMs = 0
-        val tickMs = 32L
-        while (true) {
-            delay(tickMs)
-            heldMs += tickMs.toInt()
-            val rate = if (heldMs < 550) 50f else 115f
-            acc += dir * rate * (tickMs / 1000f)
-            val step = acc.toInt()
-            if (step != 0) {
-                acc -= step
-                val cur = if (item == QuickItems.BRIGHT) quickBright else quickVolume
-                val nv = (cur + step).coerceIn(0, 100)
-                if (nv != cur) slideQuick(item, nv)
-            }
-        }
-    }
-
-    /**
-     * 快速设置面板里「激活」当前行：开关行翻转，滑条行只调值（左右键），
-     * 「全部设置」直接落到设置页第一层。触摸点按和 A 键共用这一个入口。
-     */
-    fun activateQuick(i: Int) {
-        sfx.play(Slot.CONFIRM)
-        quickSlideDir = 0
-        quickIndex = i.coerceIn(0, QuickItems.COUNT - 1)
-        when (i) {
-            QuickItems.BRIGHT, QuickItems.VOLUME -> Unit   // 滑条只用左右键调
-            QuickItems.FLIGHT -> { toggleQuick(i, !quickFlight) }
-            QuickItems.BLUETOOTH -> {
-                quickPerfSub = false
-                quickHudSub = false
-                quickWifiSub = false
-                quickBleSub = true
-                quickBleIndex = 0
-            }
-            QuickItems.WIFI -> {
-                quickPerfSub = false
-                quickHudSub = false
-                quickBleSub = false
-                quickWifiSub = true
-                quickWifiIndex = 0
-            }
-            QuickItems.PERF -> {
-                quickWifiSub = false
-                quickBleSub = false
-                quickPerfSub = true
-                quickPerfIndex = 0
-            }
-            QuickItems.HUD -> {
-                quickWifiSub = false
-                quickBleSub = false
-                quickHudSub = true
-                quickHudIndex = 0
-            }
-            QuickItems.ALL -> {
-                quickOpen = false
-                quickHudSub = false
-                quickPerfSub = false
-                quickWifiSub = false
-                quickBleSub = false
-                page = Page.SETTINGS
-                setLevel = 0
-                setIndex = 0
-            }
-        }
-    }
-
     // ── 按键归属：全 app 唯一的判定点 ─────────────────────────────────────
     // 只有这里的规则决定"这个键归谁"，界面/弹层不再各自负责吞键，所以新增页面
     // 或弹层天然继承下面的两条保证，不需要（也无法）忘记写：
@@ -3963,11 +3556,6 @@ private fun AppRoot(
     // 全局快速设置面板里点「全部设置」：跳到设置页（面板先关）；冷启动时面板先把请求记在
     // KeyRouter.pendingOpenSettings，前端组合起来后在这里消费。
     KeyRouter.openSettings = {
-        quickOpen = false
-        quickHudSub = false
-        quickPerfSub = false
-        quickWifiSub = false
-        quickBleSub = false
         page = Page.SETTINGS
         setLevel = 0
         setIndex = 0
@@ -4020,7 +3608,7 @@ private fun AppRoot(
         // 改名弹窗：文字输入整体交给系统输入法（内置手柄键盘已移除），
         // 我们只收回 BACK / ESC——收键盘并关掉弹层，其余键全部让给 IME。
         // 但更顶层的弹层（向导/启动遮罩/启动失败/存档还原/诊断）出现时让它们先收键。
-        if (renameOpen && !setupOpen && !quickOpen && launchOverlay == null && launchFailInfo == null &&
+        if (renameOpen && !setupOpen && launchOverlay == null && launchFailInfo == null &&
             saveRestoreAsk == null && diagText == null) {
             val isBack = code == android.view.KeyEvent.KEYCODE_BACK || ev.key == Key.Escape
             if (!isBack) return false
@@ -4056,11 +3644,6 @@ private fun AppRoot(
         val ret = when (ev.type) {
             KeyEventType.KeyUp -> {
                 val wasDown = keyConsumed.remove(code)
-                // 快速设置亮度/音量按住左右键：松开即停无级调节。
-                if (quickOpen && (ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)) {
-                    val dir = if (ev.key == Key.DirectionRight) 1 else -1
-                    if (quickSlideDir == dir) quickSlideDir = 0
-                }
                 owned || wasDown
             }
             KeyEventType.KeyDown -> {
@@ -4093,119 +3676,6 @@ private fun AppRoot(
         val right = k == Key.DirectionRight
         val up = k == Key.DirectionUp
         val down = k == Key.DirectionDown
-        // 快速设置面板：永远在最高层（可盖在锁屏/向导/启动遮罩/任意弹层上），独占按键。
-        // 上下选行、左右调亮度/音量滑条、A 翻转开关/进全部设定、B（或 BACK/X）收起面板；其余键一律吞掉。
-        if (quickOpen) {
-            val quickStart = ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_START
-            val quickOk = !quickStart && (k == Key.ButtonA || k == Key.DirectionCenter || k == Key.Enter ||
-                    k == Key.NumPadEnter || k == Key.Spacebar)
-            val quickBack = k == Key.ButtonB || k == Key.Escape ||
-                ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK
-            val quickX = k == Key.ButtonX
-            val step = if (right) 5 else -5
-            if (quickWifiSub) {
-                when {
-                    up || down -> quickWifiIndex = (quickWifiIndex + 1) % QuickWifi.ROW_COUNT
-                    quickOk -> when (quickWifiIndex) {
-                        QuickWifi.SWITCH_ROW -> toggleQuick(QuickItems.WIFI, !quickWifi)
-                        QuickWifi.OPEN_ROW -> { openSystemQuick(QuickItems.WIFI) }
-                        else -> Unit
-                    }
-                    quickBack || quickX -> quickWifiSub = false
-                    else -> Unit
-                }
-                return true
-            }
-            if (quickBleSub) {
-                when {
-                    up || down -> quickBleIndex = (quickBleIndex + 1) % QuickBle.ROW_COUNT
-                    quickOk -> when (quickBleIndex) {
-                        QuickBle.SWITCH_ROW -> toggleQuick(QuickItems.BLUETOOTH, !quickBluetooth)
-                        QuickBle.OPEN_ROW -> { openSystemQuick(QuickItems.BLUETOOTH) }
-                        else -> Unit
-                    }
-                    quickBack || quickX -> quickBleSub = false
-                    else -> Unit
-                }
-                return true
-            }
-            if (quickPerfSub) {
-                val perfNow = quickPerfMode.coerceIn(0, 2)
-                val fanNow = quickFanMode.coerceIn(0, 4)
-                when {
-                    up || down -> quickPerfIndex = (quickPerfIndex + 1) % QuickPerf.ROW_COUNT
-                    left || right -> {
-                        val dir = if (right) 1 else -1
-                        when (quickPerfIndex) {
-                            QuickPerf.PERF_ROW -> setPerfMode((perfNow + dir + 3) % 3)
-                            QuickPerf.FAN_ROW -> setFanMode((fanNow + dir + 5) % 5)
-                        }
-                    }
-                    quickOk -> when (quickPerfIndex) {
-                        QuickPerf.PERF_ROW -> setPerfMode((perfNow + 1) % 3)
-                        QuickPerf.FAN_ROW -> setFanMode((fanNow + 1) % 5)
-                    }
-                    quickBack || quickX -> quickPerfSub = false
-                    else -> Unit
-                }
-                return true
-            }
-            if (quickHudSub) {
-                val layoutNow = HudConfig.clampLayout(settings.perfHudLayout)
-                when {
-                    up -> quickHudIndex = (quickHudIndex - 1 + QuickHud.ROW_COUNT) % QuickHud.ROW_COUNT
-                    down -> quickHudIndex = (quickHudIndex + 1) % QuickHud.ROW_COUNT
-                    left || right -> when (quickHudIndex) {
-                        QuickHud.ALPHA_ROW -> setHudAlpha(settings.perfHudAlpha + step)
-                        QuickHud.LAYOUT_ROW -> setHudLayout(layoutNow + (if (right) 1 else -1))
-                        else -> Unit
-                    }
-                    quickOk -> when {
-                        quickHudIndex == QuickHud.PERF_ROW -> setPerfHud(!settings.perfHud)
-                        quickHudIndex == QuickHud.ALPHA_ROW -> Unit
-                        quickHudIndex == QuickHud.LAYOUT_ROW -> setHudLayout(layoutNow + 1)
-                        quickHudIndex in QuickHud.ITEM_BASE until QuickHud.LAYOUT_ROW -> {
-                            // 复选框的视觉顺序是 displayOrder，bit id 与之不同。
-                            val pos = quickHudIndex - QuickHud.ITEM_BASE
-                            val id = HudConfig.displayOrder.getOrElse(pos) { pos }
-                            toggleHudItem(id)
-                        }
-                        else -> Unit
-                    }
-                    quickBack || quickX -> quickHudSub = false
-                    else -> Unit
-                }
-                return true
-            }
-            when {
-                up -> {
-                    quickSlideDir = 0
-                    quickIndex = (quickIndex - 1 + QuickItems.COUNT) % QuickItems.COUNT
-                }
-                down -> {
-                    quickSlideDir = 0
-                    quickIndex = (quickIndex + 1) % QuickItems.COUNT
-                }
-                left || right -> {
-                    val item = quickIndex
-                    if (item == QuickItems.BRIGHT || item == QuickItems.VOLUME) {
-                        val dir = if (right) 1 else -1
-                        // 首次按下：立刻走 2%；按住（系统重复 KeyDown 同一方向）由 ticker 连续滑动。
-                        if (quickSlideDir != dir) {
-                            quickSlideDir = dir
-                            nudgeQuickSlider(item, dir)
-                        }
-                    }
-                }
-                quickOk -> activateQuick(quickIndex)
-                quickBack || quickX -> {
-                    quickSlideDir = 0
-                    quickOpen = false
-                }
-                else -> Unit
-            }
-            return true
-        }
         // 空闲屏保接管任意按键：任意按一下只负责唤醒，不穿透到背后的页面。
         if (idleSaverOpen) {
             idleSaverOpen = false
@@ -4214,7 +3684,7 @@ private fun AppRoot(
         }
         // 改名弹层：文字输入交给系统输入法（内置手柄键盘已移除），
         // 手柄按键在这里一律吞掉，避免方向键/AB 穿透到底层页面。
-        if (renameOpen && !setupOpen && !quickOpen && launchOverlay == null && launchFailInfo == null &&
+        if (renameOpen && !setupOpen && launchOverlay == null && launchFailInfo == null &&
             saveRestoreAsk == null && diagText == null) return true
         // 解锁后的静默期：这期间的按键全部吃掉，免得手指还没松开就把主页上的游戏又启动了。
         if (unlockSilence) {
@@ -5280,7 +4750,7 @@ private fun AppRoot(
         !idleSaverOpen &&
         !renameOpen && !closeOpen && !clearDataOpen && !uninstallOpen && !batchUninstallAsk && !updOpen && !storageOpen &&
         !userPickOpen && userDelAsk < 0 && !userProfileOpen && !avatarPickOpen && !manualOpen && !statsOpen && !pickOpen &&
-        !albumSelOpen && !albumMenu && albumViewing < 0 && !albumPickAvatar && !powerOpen && !quickOpen && !showAbout &&
+        !albumSelOpen && !albumMenu && albumViewing < 0 && !albumPickAvatar && !powerOpen && !showAbout &&
         launchOverlay == null &&
         switchAsk == null && diagText == null &&
         launchFailInfo == null && saveRestoreAsk == null &&
@@ -5345,12 +4815,6 @@ private fun AppRoot(
     BackHandler(enabled = true) {
         if (lockOpen) {
             if (!lockFade) lockPress(android.view.KeyEvent.KEYCODE_BACK)
-        } else if (quickOpen) {
-            if (quickHudSub) quickHudSub = false
-            else if (quickPerfSub) quickPerfSub = false
-            else if (quickWifiSub) quickWifiSub = false
-            else if (quickBleSub) quickBleSub = false
-            else quickOpen = false
         } else if (setupOpen) {
             finishSetup(false)
         } else if (idleSaverOpen) {
@@ -6285,66 +5749,6 @@ private fun AppRoot(
                 }
             },
             onCancel = { saveRestoreAsk = null },
-        )
-    }
-    // 快速设置面板画在最后：盖在锁屏 / 首启向导 / 启动遮罩 / 任意弹层之上（1.0.284）。
-    if (quickOpen) {
-        QuickSettings(
-            index = quickIndex,
-            onSlide = { item, v -> slideQuick(item, v) },
-            st = QuickState(
-                clock = clock,
-                battery = battery,
-                charging = charging,
-                brightness = quickBright,
-                volume = quickVolume,
-                flight = quickFlight,
-                bluetooth = quickBluetooth,
-                wifi = quickWifi,
-                perfHud = settings.perfHud && settings.rootEnhance && rootStatus == RootEnhance.Status.GRANTED,
-                hudAlpha = settings.perfHudAlpha,
-                hudItems = settings.perfHudItems,
-                hudLayout = settings.perfHudLayout,
-                perfMode = quickPerfMode,
-                fanMode = quickFanMode,
-                wifiDetail = quickWifiDetail,
-                bleDetail = quickBleDetail,
-            ),
-            onPick = { activateQuick(it) },
-            onClose = { quickOpen = false; quickHudSub = false; quickPerfSub = false; quickWifiSub = false; quickBleSub = false },
-            hudSubOpen = quickHudSub,
-            hudSubIndex = quickHudIndex,
-            onHudSubPick = { quickHudIndex = it },
-            onHudSubClose = { quickHudSub = false },
-            onHudAlpha = { setHudAlpha(it) },
-            onHudPerf = { want -> setPerfHud(want) },
-            onHudItem = { id, wantOn ->
-                val cur = HudConfig.effectiveMask(settings.perfHudItems)
-                if (HudConfig.hasItem(cur, id) != wantOn) toggleHudItem(id)
-            },
-            onHudLayout = { setHudLayout(it) },
-            perfSubOpen = quickPerfSub,
-            perfSubIndex = quickPerfIndex,
-            onPerfSubPick = { quickPerfIndex = it },
-            onPerfSubClose = { quickPerfSub = false },
-            onPerfMode = { setPerfMode(it) },
-            onFanMode = { setFanMode(it) },
-            wifiSubOpen = quickWifiSub,
-            wifiSubIndex = quickWifiIndex,
-            onWifiSubPick = { quickWifiIndex = it },
-            onWifiSubClose = { quickWifiSub = false },
-            onWifiToggle = { want -> toggleQuick(QuickItems.WIFI, want) },
-            onOpenWifiSettings = { openSystemQuick(QuickItems.WIFI) },
-            onWifiRefresh = { scope.launch { syncWifiDetail() } },
-            bleSubOpen = quickBleSub,
-            bleSubIndex = quickBleIndex,
-            onBleSubPick = { quickBleIndex = it },
-            onBleSubClose = { quickBleSub = false },
-            onBleToggle = { want -> toggleQuick(QuickItems.BLUETOOTH, want) },
-            onOpenBleSettings = {
-                if (quickBleDetail.permissionOk) openSystemQuick(QuickItems.BLUETOOTH)
-                else openAppPermissionSettings()
-            },
         )
     }
 

@@ -286,6 +286,8 @@ private class HudView(
     private val rowLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(24, 255, 255, 255)
     }
+    private val bgRect = RectF()
+    private val borderRect = RectF()
 
     private fun applyScale(s: Float) {
         scale = s
@@ -558,10 +560,12 @@ private class HudView(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        bgRect.set(0f, 0f, w, h)
+        borderRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
         if (side == 0) {
             val r = h / 2f
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), r, r, bgPaint)
-            canvas.drawRoundRect(RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), r, r, borderPaint)
+            canvas.drawRoundRect(bgRect, r, r, bgPaint)
+            canvas.drawRoundRect(borderRect, r, r, borderPaint)
             val cy = h / 2f
             var cx = hPad()
             val n = items.size
@@ -587,8 +591,8 @@ private class HudView(
             }
         } else {
             val r = 16f * scale
-            canvas.drawRoundRect(RectF(0f, 0f, w, h), r, r, bgPaint)
-            canvas.drawRoundRect(RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), r, r, borderPaint)
+            canvas.drawRoundRect(bgRect, r, r, bgPaint)
+            canvas.drawRoundRect(borderRect, r, r, borderPaint)
             val n = items.size
             items.forEachIndexed { i, e ->
                 val cy = vPadY() + vRowH() * i + vRowH() / 2f

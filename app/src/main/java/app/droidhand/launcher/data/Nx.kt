@@ -243,16 +243,6 @@ object Nx {
         }
     }
 
-    /** 别的程序的 `.nx` 不该被误列：嗅探两页头部，都没有 NXAR 就当没有这个游戏。 */
-    fun sniff(f: File): Boolean = try {
-        RandomAccessFile(f, "r").use { raf ->
-            val s = Src(raf, raf.length())
-            slot(s, 0)?.magicOk == true || slot(s, 4096)?.magicOk == true
-        }
-    } catch (e: Exception) {
-        false
-    }
-
     private fun parse(s: Src): Info? {
         if (s.size < 4096 + 256) {
             lastError = "short"
@@ -372,6 +362,13 @@ object Nx {
         val appFlags = u8(cat, appRow + 9)
         val name = str(appRow + 28, MAX_TEXT)
         val publisher = str(appRow + 36, MAX_TEXT)
+        // 规范：应用行 48/52 给出本应用的本地化条目范围；越界时退回整张 localised 表。
+        val locRangeStartL = u32(cat, appRow + 48)
+        val locRangeCountL = u32(cat, appRow + 52)
+        val useAppLoc = locRangeStartL <= locN.toLong() &&
+            locRangeCountL <= locN.toLong() - locRangeStartL && locRangeCountL > 0L
+        val locStart = if (useAppLoc) locRangeStartL.toInt() else 0
+        val locCount = if (useAppLoc) locRangeCountL.toInt() else locN
 
         // 快照：每个都是游戏的一个完整版本，或一个 DLC。
         val firstSnapL = u32(cat, appRow + 20)
@@ -428,7 +425,7 @@ object Nx {
         if (media != null) {
             icon = loadBlob(s, mediaRecord(s, media, u32(cat, appRow + 44), 1, 2))
             if (icon == null) {
-                for (i in 0 until locN) {
+                for (i in locStart until locStart + locCount) {
                     icon = loadBlob(s, mediaRecord(s, media, u32(cat, locT + i * 24 + 16), 1, 2))
                     if (icon != null) break
                 }
@@ -437,7 +434,7 @@ object Nx {
         // 名称兜底：应用行没给就用第一个语言条目的标题。
         var finalName = name
         if (finalName == null) {
-            for (i in 0 until locN) {
+            for (i in locStart until locStart + locCount) {
                 val title = str(locT + i * 24 + 8, MAX_TEXT)
                 if (title != null) {
                     finalName = title

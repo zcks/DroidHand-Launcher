@@ -521,8 +521,8 @@ fun GameTile(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    val file = cover?.let { File(it) }
-                    if (file != null && file.isFile) {
+                    val file = remember(cover) { cover?.let { File(it) }?.takeIf { it.isFile } }
+                    if (file != null) {
                         AsyncImage(
                             model = file,
                             contentDescription = entry.name,

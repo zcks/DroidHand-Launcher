@@ -7,11 +7,14 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontSynthesis
@@ -169,26 +172,23 @@ fun DroidHandTheme(
     symbolPath: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val ctx = LocalContext.current
     val colors = if (dark) Dark else Light
-    // A font the user handed us (any .ttf/.otf) replaces the system one for every string on
-    // screen; without one the theme uses the bundled MiSans.
-    val family = remember(fontPath) {
-        // 默认使用内置 MiSans 静态字体（Medium / Demibold / Bold）；
-        // 用户在设置里自选了字体文件时以用户字体为准。
+    // 默认使用内置 MiSans 静态字体；用户字体文件在 IO 线程加载，避免主线程组合时读字体卡顿。
+    val bundled = remember { bundledMiSans() }
+    val customFamily by produceState<FontFamily?>(initialValue = null, fontPath) {
         val path = fontPath?.takeIf { java.io.File(it).isFile }
-        if (path != null) {
+        value = if (path == null) null else withContext(Dispatchers.IO) {
             try {
                 FontFamily(Typeface.createFromFile(path))
             } catch (e: Exception) {
-                bundledMiSans()
+                null
             }
-        } else {
-            bundledMiSans()
         }
     }
-    val symbols = remember(symbolPath) {
-        symbolPath?.let { path ->
+    val family = customFamily ?: bundled
+    val symbols by produceState<FontFamily?>(initialValue = null, symbolPath) {
+        val path = symbolPath?.takeIf { java.io.File(it).isFile }
+        value = if (path == null) null else withContext(Dispatchers.IO) {
             try {
                 FontFamily(Typeface.createFromFile(path))
             } catch (e: Exception) {

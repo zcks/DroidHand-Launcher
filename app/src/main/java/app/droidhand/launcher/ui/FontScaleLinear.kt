@@ -36,8 +36,8 @@ object FontScaleLinear {
                 "put", Int::class.javaPrimitiveType, Any::class.java
             )
             for (s in SCALES) {
-                // 表的 key 是 (fontScale * 100) 取整，见 FontScaleConverterFactory.getKey()
-                put.invoke(tables, (s * 100).toInt(), Linear(s))
+                // 表的 key 是 (fontScale * 100) 四舍五入，见 FontScaleConverterFactory.getKey()
+                put.invoke(tables, Math.round(s * 100f), Linear(s))
             }
         } catch (_: Throwable) {
             // 反射不到就算了，保持 Compose 原行为（大字号的档位会退化成几乎不变）

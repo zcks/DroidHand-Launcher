@@ -1,5 +1,5 @@
 // 版本号只改这一行：尾数 +1。versionCode 自动推导，保证能覆盖安装。
-val appVersion = "0.4.3"
+val appVersion = "0.4.4"
 
 plugins {
     id("com.android.application")
@@ -13,9 +13,18 @@ val appVersionCode: Int = run {
     p[0] * 10000 + p[1] * 100 + p[2]
 }
 
-// 本地固定签名：仅当工作区里存在 ../signing/droidhand-debug.keystore 时启用（保证本地设备可覆盖升级）；
-// 别人 clone 后没有这个文件，debug 构建自动回退 Gradle 默认 debug 签名，一样能编能装。
-val localDebugKeystore = rootProject.file("../signing/droidhand-debug.keystore")
+// 正式 release 签名：沿用 0.4.0 起线上版本使用的同一张证书
+// （SHA-256 537e408373de72685b3a22e819d79701001ad14393b069c9c5bef0fc2bb782d7，CN=Android Debug）。
+// 该证书是已发布版本的升级身份：除全量迁移外不得更换，否则已安装用户无法覆盖升级。
+// 优先读取 ../signing/droidhand-release.keystore，旧目录仅保留 droidhand-debug.keystore 时仍兼容；
+// 两者都不存在（如别人 clone 仓库）时 release 产出未签名包，debug 回退 Gradle 默认 debug 签名。
+val legacyDebugKeystore = rootProject.file("../signing/droidhand-debug.keystore")
+val releaseKeystore = rootProject.file("../signing/droidhand-release.keystore")
+val localSigningKeystore = when {
+    releaseKeystore.isFile -> releaseKeystore
+    legacyDebugKeystore.isFile -> legacyDebugKeystore
+    else -> null
+}
 
 android {
     namespace = "app.droidhand.launcher"
@@ -23,11 +32,10 @@ android {
     buildToolsVersion = "35.0.0"
 
     // 本地固定签名，避免 Gradle 自动 debug keystore 随构建环境变化。
-    // 仓库外没有 ../signing/droidhand-debug.keystore 时不建这个配置，debug 回退默认 debug 签名。
     signingConfigs {
-        if (localDebugKeystore.isFile) {
-            create("localDebug") {
-                storeFile = localDebugKeystore
+        if (localSigningKeystore != null) {
+            create("droidhandRelease") {
+                storeFile = localSigningKeystore
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
@@ -50,11 +58,11 @@ android {
 
     buildTypes {
         debug {
-            if (localDebugKeystore.isFile) signingConfig = signingConfigs.getByName("localDebug")
+            if (localSigningKeystore != null) signingConfig = signingConfigs.getByName("droidhandRelease")
         }
         release {
-            // 本地有固定 keystore 时给 release 也签上，方便本地覆盖升级；没有则产出未签名包（自行配置 release keystore）。
-            if (localDebugKeystore.isFile) signingConfig = signingConfigs.getByName("localDebug")
+            // 本地有正式签名 keystore 时签上（与 0.4.0 同一证书，保证老用户覆盖升级）；没有则产出未签名包。
+            if (localSigningKeystore != null) signingConfig = signingConfigs.getByName("droidhandRelease")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -90,10 +98,11 @@ android {
         jniLibs { useLegacyPackaging = false }
     }
 
-    // lint 不阻断出包
+    // lint 接入发布门禁：已知兼容写法/误报记录在 lint-baseline.xml；新增 error 会阻断构建。
     lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+        abortOnError = true
+        checkReleaseBuilds = true
+        baseline = file("lint-baseline.xml")
     }
 }
 

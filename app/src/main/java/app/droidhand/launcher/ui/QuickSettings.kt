@@ -53,6 +53,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -801,7 +806,8 @@ private fun MainBody(
                             SliderControl(
                                 value = value,
                                 pal = pal,
-                                modifier = Modifier.weight(1f).height(64.dp)
+                                modifier = Modifier.weight(1f).height(64.dp),
+                                label = row.title,
                             ) { onSlide(row.id, it) }
                             Text(
                                 "$value%",
@@ -1217,6 +1223,17 @@ private fun HudAlphaSlider(
     val range = (HudConfig.ALPHA_MAX - HudConfig.ALPHA_MIN).toFloat()
     Box(
         modifier
+            .semantics {
+                contentDescription = "HUD 透明度"
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    (alpha - HudConfig.ALPHA_MIN).toFloat() / range,
+                    0f..1f,
+                )
+                setProgress { target ->
+                    cb(HudConfig.ALPHA_MIN + Math.round(target.coerceIn(0f, 1f) * range))
+                    true
+                }
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -2165,11 +2182,19 @@ private fun SliderControl(
     value: Int,
     pal: QsPalette,
     modifier: Modifier = Modifier,
+    label: String = "滑条",
     onSlide: (Int) -> Unit,
 ) {
     val slide by rememberUpdatedState(onSlide)
     Box(
-        modifier.pointerInput(Unit) {
+        modifier.semantics {
+            contentDescription = label
+            progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0, 100) / 100f, 0f..1f)
+            setProgress { target ->
+                slide((target.coerceIn(0f, 1f) * 100f).toInt().coerceIn(0, 100))
+                true
+            }
+        }.pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 fun pct(x: Float): Int = ((x / size.width) * 100f).toInt().coerceIn(0, 100)

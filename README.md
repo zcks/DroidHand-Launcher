@@ -87,7 +87,7 @@ echo "sdk.dir=/path/to/Android/SDK" > local.properties   # 必填；每台机器
 
 - 包名 `app.droidhand.launcher`，显示名 `DroidHand`。
 - 正式版用 `assembleRelease`；`assembleDebug`（输出在 `app/build/outputs/apk/debug/`）只用于开发调试。
-- **签名**：工作区存在 `../signing/droidhand-debug.keystore` 时，release 构建也会用这个本地测试签名，方便覆盖升级；别人 clone 后没有该文件，需自行配置 release keystore（否则产出未签名的 release 包），debug 构建则自动回退 Gradle 默认 debug 签名可直接安装。不要把 keystore 提交到仓库；公开分发请使用自己的 release keystore。
+- **签名**：release 构建使用 `../signing/droidhand-release.keystore`（与 0.4.0 起线上版本同一张证书，SHA-256 `537e408373de72685b3a22e819d79701001ad14393b069c9c5bef0fc2bb782d7`），保证老用户可直接覆盖升级；该文件不存在时兼容读取旧的 `../signing/droidhand-debug.keystore`。别人 clone 后没有这两个文件，需自行配置 release keystore（否则产出未签名的 release 包），debug 构建则自动回退 Gradle 默认 debug 签名可直接安装。不要把 keystore 提交到仓库；**切勿更换正式签名证书**，否则已安装用户必须卸载重装并丢失数据。
 - 工程路径含中文时 Linux 下需 `export LC_ALL=C.UTF-8`，否则 JVM 可能加载原生库失败。
 
 ## 目录结构

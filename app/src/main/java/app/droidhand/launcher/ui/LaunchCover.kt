@@ -258,7 +258,7 @@ object LaunchCover {
                 } else {
                     trampolineSince = 0L
                 }
-                delay(120)
+                delay(if (StreamState.accessibilityAlive) 120 else 400)
             }
             main.post { if (generation == gen) dismissInternal() }
         }
@@ -372,8 +372,19 @@ private class LaunchCoverView(
     private val titleColor = if (spec.dark) 0xFF56C4DE.toInt() else 0xFF1B1B1B.toInt()
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+    }
+    private val bodyTypeface = textPaint.typeface
     private val hintRect = RectF()
+    private val coverRect = RectF()
+    private val barRect = RectF()
+    private val srcRect = Rect()
+    private val coverClipPath = Path()
+    private val barClipPath = Path()
+    private var barShader: LinearGradient? = null
+    private var barShaderSeg = -1f
+    private val barMatrix = android.graphics.Matrix()
     private var coverBitmap: Bitmap? = null
 
     init {
@@ -466,7 +477,7 @@ private class LaunchCoverView(
         val barW = 720f * s
         val barH = 12f * s
 
-        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        textPaint.typeface = bodyTypeface
 
         fun heightOf(size: Float): Float {
             textPaint.textSize = size
@@ -480,26 +491,27 @@ private class LaunchCoverView(
 
         // 封面（无图时画前两个字符）
         val left = (w - coverSide) / 2f
-        val coverRect = RectF(left, y, left + coverSide, y + coverSide)
+        coverRect.set(left, y, left + coverSide, y + coverSide)
         paint.shader = null
         paint.style = Paint.Style.FILL
         paint.color = surfaceColor
         canvas.drawRoundRect(coverRect, radius, radius, paint)
         val bmp = coverBitmap
         if (bmp != null) {
-            val path = Path().apply { addRoundRect(coverRect, radius, radius, Path.Direction.CW) }
+            coverClipPath.reset()
+            coverClipPath.addRoundRect(coverRect, radius, radius, Path.Direction.CW)
             canvas.save()
-            canvas.clipPath(path)
+            canvas.clipPath(coverClipPath)
             val bw = bmp.width.toFloat()
             val bh = bmp.height.toFloat()
             val scale = maxOf(coverSide / bw, coverSide / bh)
             val sw = coverSide / scale
             val sh = coverSide / scale
-            val src = Rect(
+            srcRect.set(
                 ((bw - sw) / 2f).toInt(), ((bh - sh) / 2f).toInt(),
                 ((bw + sw) / 2f).toInt(), ((bh + sh) / 2f).toInt(),
             )
-            canvas.drawBitmap(bmp, src, coverRect, paint)
+            canvas.drawBitmap(bmp, srcRect, coverRect, paint)
             canvas.restore()
         } else {
             val label = coverLabel(spec.name)
@@ -533,21 +545,28 @@ private class LaunchCoverView(
         // 扫动条（与 LaunchOverlay.SweepBar 同款 1.4s 周期）
         val barLeft = (w - barW) / 2f
         val barTop = y
-        val barRect = RectF(barLeft, barTop, barLeft + barW, barTop + barH)
+        barRect.set(barLeft, barTop, barLeft + barW, barTop + barH)
         val r = barH / 2f
         paint.color = Color.argb(46, Color.red(titleColor), Color.green(titleColor), Color.blue(titleColor))
         canvas.drawRoundRect(barRect, r, r, paint)
         val seg = barW * 0.38f
         val t = (SystemClock.uptimeMillis() % 1400L) / 1400f
         val x = (barW + seg) * t - seg
-        val clip = Path().apply { addRoundRect(barRect, r, r, Path.Direction.CW) }
+        barClipPath.reset()
+        barClipPath.addRoundRect(barRect, r, r, Path.Direction.CW)
         canvas.save()
-        canvas.clipPath(clip)
-        paint.shader = LinearGradient(
-            barLeft + x, 0f, barLeft + x + seg, 0f,
-            intArrayOf(Color.TRANSPARENT, titleColor, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
-        )
+        canvas.clipPath(barClipPath)
+        if (barShader == null || barShaderSeg != seg) {
+            barShaderSeg = seg
+            barShader = LinearGradient(
+                0f, 0f, seg, 0f,
+                intArrayOf(Color.TRANSPARENT, titleColor, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
+            )
+        }
+        barMatrix.setTranslate(barLeft + x, 0f)
+        barShader?.setLocalMatrix(barMatrix)
+        paint.shader = barShader
         canvas.drawRect(barLeft + x, barTop, barLeft + x + seg, barTop + barH, paint)
         paint.shader = null
         canvas.restore()
