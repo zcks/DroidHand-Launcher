@@ -17,7 +17,7 @@
 ### Banana Native / Peanuts Native（GPL-3.0-or-later 系列）
 
 - 关系：`Nup.kt` 按 Banana Native 公开的 `android/NUP.md`（NUP 容器规格 1.0-draft）实现 `.nup` 读取；
-  `Model.kt` 的宿主启动接口（`Launch` + `-e game` / `-e title_id`）参照 Banana Native `android/FRONTENDS.md`。
+  `Model.kt` 的宿主启动接口（`Launch` + `-e game`）参照 Banana Native `android/FRONTENDS.md`。
   仅按公开格式/接口文档实现，未复制其代码；致谢这两款宿主与 nxnative 生态。
 
 ### DroidDeck 前端文件协议（互操作）
