@@ -132,6 +132,8 @@ data class Settings(
     val updateUrl: String = "",
     /** 封面源基址（以 / 结尾的 https 地址；按 <基址><titleId>.jpg 取封面）；留空 = 不联网下标题封面。 */
     val coverBase: String = "",
+    /** 商店清单地址（store.json 的完整地址；https，局域网 NAS 可用 http://IP:端口）；留空 = 未配置。 */
+    val storeUrl: String = "",
     /** 性能监控悬浮 HUD：快速设置里的开关。 */
     val perfHud: Boolean = false,
     /** HUD 左上角坐标（px）；-1 表示还没手动拖过（默认顶部居中）。 */
@@ -410,6 +412,7 @@ object Store {
             netIntro = sp.getBoolean("netIntro", true),
             updateUrl = sp.getString("updateUrl", "") ?: "",
             coverBase = sp.getString("coverBase", "") ?: "",
+            storeUrl = sp.getString("storeUrl", "") ?: "",
             perfHud = sp.getBoolean("perfHud", false),
             perfHudX = sp.getInt("perfHudX", -1),
             perfHudY = sp.getInt("perfHudY", -1),
@@ -477,6 +480,7 @@ object Store {
                 .putBoolean("netIntro", next.netIntro)
                 .putString("updateUrl", next.updateUrl)
                 .putString("coverBase", next.coverBase)
+                .putString("storeUrl", next.storeUrl)
                 .putBoolean("perfHud", next.perfHud)
                 .putInt("perfHudX", next.perfHudX)
                 .putInt("perfHudY", next.perfHudY)

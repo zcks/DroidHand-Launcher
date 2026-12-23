@@ -168,6 +168,7 @@ private fun AppRoot(
     val picker = remember { PickerUiState() }
     val launch = remember { LaunchUiState() }
     val lockUi = remember { LockUiState() }
+    val storeUi = remember { StoreUiState() }
     val albumCtrl = remember { AlbumController(ctx, scope, sfx, pageState, album, overlays) }
     val moonCtrl = remember { MoonlightController(ctx, scope, sfx, pageState, hostUi, overlays) }
     val userCtrl = remember { UserController(ctx, scope, sfx, albumCtrl, overlays) }
@@ -183,10 +184,13 @@ private fun AppRoot(
     val catalogCtrl = remember {
         CatalogController(ctx, scope, sfx, pageState, library, home, hostUi, overlays)
     }
+    val shopCtrl = remember {
+        ShopController(ctx, scope, sfx, pageState, storeUi, library, settingsUi, catalogCtrl)
+    }
     val shellCtrl = remember {
         ShellController(
             ctx, scope, sfx, pageState, home, library, settingsUi, hostUi, overlays, picker, launch, lockUi,
-            albumCtrl, moonCtrl, libCtrl, infoCtrl, launchCtrl, pickerCtrl,
+            albumCtrl, moonCtrl, libCtrl, infoCtrl, launchCtrl, pickerCtrl, shopCtrl,
         )
     }
 
@@ -475,6 +479,7 @@ private fun AppRoot(
             ctx, scope, sfx, pageState, home, library, album, settingsUi, userUi, hostUi, overlays, picker, launch, lockUi,
             live, updScrollState, aboutScrollState, imeVisible,
             albumCtrl, moonCtrl, userCtrl, libCtrl, settingsCtrl, launchCtrl, pickerCtrl, infoCtrl, catalogCtrl, shellCtrl,
+            storeUi, shopCtrl,
         )
     }
     keyHandler.hideIme = { hideIme() }
@@ -570,6 +575,7 @@ private fun AppRoot(
         ctx, scope, sfx, settings, running, runAlive == true, mlHosts, rootStatus,
         pageState, home, library, album, settingsUi, userUi, hostUi, overlays, picker, launch, lockUi, live,
         albumCtrl, moonCtrl, userCtrl, libCtrl, settingsCtrl, launchCtrl, pickerCtrl, infoCtrl, catalogCtrl, shellCtrl,
+        storeUi, shopCtrl,
         homeTiles, libColumns, libItems, shownLib, groups, rows, statsList, extraHosts, versionLabel,
         updScrollState, aboutScrollState,
     )

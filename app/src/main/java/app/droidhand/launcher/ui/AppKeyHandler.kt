@@ -64,6 +64,8 @@ internal class AppKeyHandler(
     private val infoCtrl: InfoController,
     private val catalogCtrl: CatalogController,
     private val shellCtrl: ShellController,
+    private val storeUi: StoreUiState,
+    private val shopCtrl: ShopController,
 ) {
     /** 由组合层刷新（LocalSoftwareKeyboardController 可用后）。 */
     var hideIme: () -> Unit = {}
@@ -1123,6 +1125,43 @@ internal class AppKeyHandler(
                     backKey -> {
                         pinItem = null
                         page = Page.LIBRARY
+                    }
+                    else -> return false
+                }
+                true
+            }
+
+            Page.STORE -> {
+                val shown = shopVisible(storeUi.catalog.value, library.games.value, storeUi.filter.value)
+                val last = shown.lastIndex.coerceAtLeast(0)
+                if (storeUi.index.value > last) storeUi.index.value = last
+                when {
+                    left -> {
+                        if (storeUi.index.value > 0) storeUi.index.value =
+                            (storeUi.index.value - 1).coerceAtMost(last)
+                    }
+                    right -> {
+                        if (storeUi.index.value < last) storeUi.index.value++
+                    }
+                    up -> {
+                        storeUi.index.value = (storeUi.index.value - SHOP_COLS).coerceAtLeast(0)
+                    }
+                    down -> {
+                        storeUi.index.value = (storeUi.index.value + SHOP_COLS).coerceAtMost(last)
+                    }
+                    xKey -> shopCtrl.cycleFilter()
+                    startKey -> shopCtrl.refresh()
+                    optKey -> shopCtrl.openStoreSourceSetting()
+                    okKey -> {
+                        when {
+                            settings.storeUrl.isBlank() -> shopCtrl.openStoreSourceSetting()
+                            storeUi.catalog.value == null -> shopCtrl.refresh()
+                            else -> shown.getOrNull(storeUi.index.value)?.let { shopCtrl.activate(it) }
+                        }
+                    }
+                    backKey -> {
+                        sfx.play(Slot.BACK)
+                        page = Page.HOME
                     }
                     else -> return false
                 }

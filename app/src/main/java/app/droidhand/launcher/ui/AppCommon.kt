@@ -8,7 +8,7 @@ import java.util.Locale
 /** 普通可变引用持有者：用于按键回调这类「组合期间刷新、回调里读取」的值，避免被 Compose 快照冻结。 */
 internal class Ref<T>(var value: T? = null)
 
-enum class Page { HOME, LIBRARY, PIN, SETTINGS, ALBUM, DETAIL, PAD, HOSTS, MOONLIGHT }
+enum class Page { HOME, LIBRARY, PIN, SETTINGS, ALBUM, DETAIL, PAD, HOSTS, MOONLIGHT, STORE }
 
 /** 缩放档位循环：85% → 90% → … → 115% → 回到 85%。 */
 private val SCALE_STEPS = floatArrayOf(0.85f, 0.9f, 0.95f, 1.0f, 1.05f, 1.1f, 1.15f)

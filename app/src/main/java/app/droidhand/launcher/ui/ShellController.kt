@@ -45,6 +45,7 @@ internal class ShellController(
     private val infoCtrl: InfoController,
     private val launchCtrl: LaunchController,
     private val pickerCtrl: PickerController,
+    private val shopCtrl: ShopController,
 ) {
     /** 由组合层刷新。 */
     var hideIme: () -> Unit = {}
@@ -167,11 +168,11 @@ internal class ShellController(
         }
     }
 
-    /** 底栏 6 键：全部游戏 / 启动器更新 / 相册 / 手柄 / 设置 / 电源。 */
+    /** 底栏 7 键：全部游戏 / 商店 / 启动器更新 / 相册 / 手柄 / 设置 / 电源。 */
     fun activateBar(idx: Int) {
         sfx.play(Slot.CONFIRM)
         when (idx) {
-            // HOME_BAR 顺序：全部游戏 / 更新 / 相册 / 手柄 / 设置 / 电源
+            // HOME_BAR 顺序：全部游戏 / 商店 / 更新 / 相册 / 手柄 / 设置 / 电源
             0 -> {
                 pageState.value = Page.LIBRARY
                 library.libTab.value = LibTab.GAMES
@@ -185,15 +186,16 @@ internal class ShellController(
                     library.apps.value = fresh
                 }
             }
-            1 -> infoCtrl.beginUpdateCheck()
-            2 -> albumCtrl.open()
-            3 -> moonCtrl.openHostsHub()
-            4 -> {
+            1 -> shopCtrl.open()
+            2 -> infoCtrl.beginUpdateCheck()
+            3 -> albumCtrl.open()
+            4 -> moonCtrl.openHostsHub()
+            5 -> {
                 pageState.value = Page.SETTINGS
                 settingsUi.setLevel.value = 0
                 settingsUi.setIndex.value = 0
             }
-            5 -> overlays.modal.value = OverlayState.Power(level = 0, index = 0)
+            6 -> overlays.modal.value = OverlayState.Power(level = 0, index = 0)
             else -> toast(ctx, "这个按钮还没接上功能")
         }
     }

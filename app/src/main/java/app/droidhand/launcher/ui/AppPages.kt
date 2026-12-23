@@ -65,6 +65,8 @@ internal class RenderHost(
     val infoCtrl: InfoController,
     val catalogCtrl: CatalogController,
     val shellCtrl: ShellController,
+    val storeUi: StoreUiState,
+    val shopCtrl: ShopController,
     val homeTiles: List<HomeTile>,
     val libColumns: Pair<List<LibItem>, List<LibItem>>,
     val libItems: List<LibItem>,
@@ -562,6 +564,31 @@ internal fun AppPageContent(host: RenderHost) {
                 )
             }
 
+            Page.STORE -> ShopScreen(
+                catalog = storeUi.catalog.value,
+                loading = storeUi.loading.value,
+                error = storeUi.error.value,
+                configured = settings.storeUrl.isNotBlank(),
+                games = library.games.value,
+                filter = storeUi.filter.value,
+                selected = storeUi.index.value,
+                downloads = storeUi.downloads,
+                onSelect = { i ->
+                    if (i != storeUi.index.value) {
+                        storeUi.index.value = i
+                        sfx.play(Slot.MOVE)
+                    }
+                },
+                onActivate = { item -> shopCtrl.activate(item) },
+                onFilter = { f -> shopCtrl.setFilter(f) },
+                onRefresh = { shopCtrl.refresh() },
+                onOpenSettings = { shopCtrl.openStoreSourceSetting() },
+                onBack = {
+                    sfx.play(Slot.BACK)
+                    page = Page.HOME
+                },
+            )
+
             Page.SETTINGS -> SettingsScreen(
                 groups = groups,
                 groupIndex = setGroup,
@@ -773,6 +800,7 @@ internal fun AppBoxOverlays(host: RenderHost) {
                     field == "lib_search" -> "搜索资料库"
                     field == "update_url" -> "更新源地址"
                     field == "cover_base" -> "封面源地址"
+                    field == "store_url" -> "商店源地址"
                     field == "ml_wake_url" -> "远程唤醒地址"
                     field == "ml_wake_token" -> "远程唤醒密钥"
                     else -> "更改名称"
@@ -792,6 +820,8 @@ internal fun AppBoxOverlays(host: RenderHost) {
                         "填写 update.json 的完整 https 地址；留空 = 未配置更新源（Dock「启动器更新」会提示未配置，可自行下载新版）。"
                     field == "cover_base" ->
                         "填写封面源基址（以 / 结尾，按 <基址><标题ID>.jpg 取图）；留空 = 不联网下载标题封面，优先用本地容器图标（NUP/NX/明文 NSP·XCI）。"
+                    field == "store_url" ->
+                        "填写商店清单（store.json）的完整地址；公网需 https://，家里 NAS 可用 http://NAS的IP:端口/store.json。留空 = 未配置，Dock「商店」会提示去设置。"
                     field == "ml_wake_url" ->
                         "填写允许远程唤醒的 HTTPS 接口地址（可走 frp 到 NAS）；留空 = 只尝试本机局域网广播 WoL。"
                     field == "ml_wake_token" ->
@@ -805,12 +835,13 @@ internal fun AppBoxOverlays(host: RenderHost) {
                     field == "lib_search" -> 60
                     field == "update_url" -> 300
                     field == "cover_base" -> 300
+                    field == "store_url" -> 300
                     field == "ml_wake_url" -> 300
                     field == "ml_wake_token" -> 200
                     else -> null
                 },
                 allowEmpty = field == "args" || field == "lib_search" ||
-                    field == "update_url" || field == "cover_base" ||
+                    field == "update_url" || field == "cover_base" || field == "store_url" ||
                     field == "ml_wake_url" || field == "ml_wake_token",
                 onDraft = { v ->
                     modal = r.copy(draft = v)
@@ -821,6 +852,7 @@ internal fun AppBoxOverlays(host: RenderHost) {
                         field == "args" -> settingsCtrl.saveGameArgs()
                         field == "update_url" -> settingsCtrl.saveUpdateUrl()
                         field == "cover_base" -> settingsCtrl.saveCoverBase()
+                        field == "store_url" -> settingsCtrl.saveStoreUrl()
                         field == "ml_wake_url" -> settingsCtrl.saveMlWakeUrl()
                         field == "ml_wake_token" -> settingsCtrl.saveMlWakeToken()
                         field == "user_rename" || field == "user_add" -> userCtrl.saveUserField()

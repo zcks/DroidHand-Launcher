@@ -154,7 +154,7 @@ fun sweepBrush(w: Float, h: Float, angle: Float): Brush {
 enum class Glyph {
     ALBUM, LIST, TV, GEAR, POWER, WIFI, BATTERY, BLUETOOTH, PLUS, CONTROLLER, GLOBE, BAG, CLOUD, PHONE,
     /** Bottom-bar art: C-frame, chat, stacked cards, sun. */
-    CFRAME, CHAT, STACK, SUN, APP_GRID,
+    CFRAME, CHAT, STACK, SUN, APP_GRID, STORE,
     /** 十字键四向：十字框 + 该方向臂上的小三角。 */
     PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT,
 }
@@ -435,6 +435,34 @@ fun Glyph(g: Glyph, tint: Color, size: Dp, modifier: Modifier = Modifier, stroke
                         Offset(c.x + (s * 0.38f * Math.cos(a)).toFloat(), c.y + (s * 0.38f * Math.sin(a)).toFloat()),
                         lw, StrokeCap.Round)
                 }
+            }
+            Glyph.STORE -> {
+                // 商店：屋顶雨棚 + 店体 + 门
+                val w = s * 0.62f
+                val top = c.y - s * 0.28f
+                val bottom = c.y + s * 0.28f
+                val left = c.x - w / 2f
+                drawPath(Path().apply {
+                    moveTo(left, top + s * 0.14f)
+                    lineTo(left + s * 0.06f, top)
+                    lineTo(left + w - s * 0.06f, top)
+                    lineTo(left + w, top + s * 0.14f)
+                    close()
+                }, tint, style = stroke)
+                drawRoundRect(
+                    tint,
+                    Offset(left + s * 0.02f, top + s * 0.14f),
+                    Size(w - s * 0.04f, s * 0.34f),
+                    androidx.compose.ui.geometry.CornerRadius(s * 0.04f),
+                    style = stroke,
+                )
+                drawRoundRect(
+                    tint,
+                    Offset(c.x - s * 0.075f, bottom - s * 0.12f),
+                    Size(s * 0.15f, s * 0.12f),
+                    androidx.compose.ui.geometry.CornerRadius(s * 0.02f),
+                    style = stroke,
+                )
             }
             Glyph.PAD_UP -> drawPad(tint, s, lw, PadDir.UP)
             Glyph.PAD_DOWN -> drawPad(tint, s, lw, PadDir.DOWN)
@@ -1227,6 +1255,37 @@ fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
                 lineTo(px(50f), py(63f))
                 lineTo(px(61f), py(51f))
             }, col, style = Stroke(lw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        // 商店：雨棚 + 店体 + 门（与顶栏小图标同一造型，底栏用暖金色）
+        Glyph.STORE -> Canvas(Modifier.size(size)) {
+            val u = this.size.minDimension / 100f
+            val ox = (this.size.width - 100f * u) / 2f
+            val oy = (this.size.height - 100f * u) / 2f
+            fun px(x: Float) = ox + x * u
+            fun py(y: Float) = oy + y * u
+            val col = tint ?: Color(0xFFD9A03C)
+            val stroke = Stroke(6.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawPath(Path().apply {
+                moveTo(px(16f), py(36f))
+                lineTo(px(23f), py(18f))
+                lineTo(px(77f), py(18f))
+                lineTo(px(84f), py(36f))
+                close()
+            }, col, style = stroke)
+            drawRoundRect(
+                color = col,
+                topLeft = Offset(px(20f), py(36f)),
+                size = Size(60f * u, 46f * u),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(7f * u),
+                style = stroke,
+            )
+            drawRoundRect(
+                color = col,
+                topLeft = Offset(px(41f), py(58f)),
+                size = Size(18f * u, 24f * u),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f * u),
+                style = stroke,
+            )
         }
         // 相册：单相框 + 太阳 + 山
         Glyph.ALBUM -> Canvas(Modifier.size(size)) {

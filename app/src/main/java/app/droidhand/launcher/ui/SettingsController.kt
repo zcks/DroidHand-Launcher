@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.MutableState
 import app.droidhand.launcher.PerfHudService
 import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.GameShop
 import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.KeyRouter
@@ -255,6 +256,9 @@ internal class SettingsController(
             "cover_base" -> {
                 overlays.modal.value = OverlayState.Rename(field = "cover_base", draft = s.coverBase)
             }
+            "store_url" -> {
+                overlays.modal.value = OverlayState.Rename(field = "store_url", draft = s.storeUrl)
+            }
             "about" -> overlays.modal.value = OverlayState.About
             "apps" -> openApps()
             "default_home" -> openHomeSettingsPage(ctx)
@@ -435,6 +439,21 @@ internal class SettingsController(
         hideIme()
         Store.update { it.copy(coverBase = text) }
         toast(ctx, if (text.isEmpty()) "已清空封面源，仅用本地图标" else "封面源已保存，重新扫描后生效")
+    }
+
+    /** 保存商店清单地址（Rename.field == "store_url"）：公网 https，家里 NAS 可用 http 私有地址。 */
+    fun saveStoreUrl() {
+        sfx.play(Slot.CONFIRM)
+        val cur = overlays.modal.value as? OverlayState.Rename
+        val text = cur?.draft?.trim().orEmpty()
+        if (text.isNotEmpty() && !GameShop.urlAllowed(text)) {
+            toast(ctx, "商店源地址需以 https:// 开头（局域网可用 http://192.168.x.x:端口）")
+            return
+        }
+        overlays.modal.value = cur?.under
+        hideIme()
+        Store.update { it.copy(storeUrl = text) }
+        toast(ctx, if (text.isEmpty()) "已清空商店源地址" else "商店源地址已保存")
     }
 
     /** 保存远程唤醒地址（Rename.field == "ml_wake_url"）：留空则只走本机 WoL。 */

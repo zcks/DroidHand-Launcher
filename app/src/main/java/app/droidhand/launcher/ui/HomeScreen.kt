@@ -110,6 +110,7 @@ sealed class HomeTile {
  */
 val HOME_BAR: List<BarItem> = listOf(
     BarItem(Glyph.CHAT, "全部游戏", tint = Color(0xFF3FA96B)),
+    BarItem(Glyph.STORE, "商店", tint = Color(0xFFD9A03C)),
     BarItem(Glyph.BAG, "启动器更新", tint = Color(0xFFE2544C)),
     BarItem(Glyph.ALBUM, "相册", tint = Color(0xFF3468E6)),
     BarItem(Glyph.CONTROLLER, "手柄", tint = Color(0xFFE8873C)),

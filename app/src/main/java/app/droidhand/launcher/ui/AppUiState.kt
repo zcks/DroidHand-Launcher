@@ -8,6 +8,7 @@ import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.DetailPart
 import app.droidhand.launcher.data.Gallery
 import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.GameShop
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.LibTab
@@ -199,7 +200,7 @@ internal sealed interface OverlayState {
     ) : OverlayState
     /**
      * 改名 / 文本输入弹层（文字输入交给系统输入法）。
-     * field: args / user_add / user_rename / app_rename / lib_search / update_url / cover_base / ml_wake_url / ml_wake_token；
+     * field: args / user_add / user_rename / app_rename / lib_search / update_url / cover_base / store_url / ml_wake_url / ml_wake_token；
      * targetKey 仅 field == "args" 时是目标游戏 key。
      */
     data class Rename(
@@ -255,6 +256,24 @@ internal fun OverlayState?.albumPickAvatarMode(): Boolean = when (this) {
     is OverlayState.AlbumSelect -> pickAvatar
     is OverlayState.AlbumViewing -> pickAvatar
     else -> false
+}
+
+/** 商店里一条游戏的下载进度/错误。 */
+internal data class ShopDownload(
+    val progress: Int = 0,
+    val active: Boolean = false,
+    val error: String? = null,
+)
+
+/** 游戏商店页：清单、加载状态、筛选/光标与每条游戏的下载进度。 */
+internal class StoreUiState {
+    val catalog = mutableStateOf<GameShop.Catalog?>(null)
+    val loading = mutableStateOf(false)
+    val error = mutableStateOf<String?>(null)
+    val index = mutableStateOf(0)
+    /** 0 全部 / 1 可下载 / 2 已安装。 */
+    val filter = mutableStateOf(0)
+    val downloads = mutableStateMapOf<String, ShopDownload>()
 }
 
 /**

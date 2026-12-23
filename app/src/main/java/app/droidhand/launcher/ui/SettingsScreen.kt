@@ -303,6 +303,12 @@ fun settingsGroups(
                     "cover_base",
                     hint = "按 <基址><标题ID>.jpg 下载封面（自动补 /）；留空只用本地容器图标",
                 ))
+                add(SettingRow(
+                    "store_url", "商店源地址",
+                    s.storeUrl.ifBlank { "未配置" },
+                    "store_url",
+                    hint = "Dock「商店」的 store.json 地址；公网需 https，家里 NAS 可用 http://IP:端口/store.json；留空 = 未配置",
+                ))
             }
         )
     )
