@@ -1,11 +1,5 @@
 package app.droidhand.launcher.data
 
-/**
- * How a game file reaches a host. 目前支持的原生前端宿主 Banana/Peanuts 直接接收明文路径。
- * （旧的 content URI / bootPath 交接方式保留枚举兼容，但不再有对应宿主。）
- */
-enum class Handoff { URI_DATA, URI_EXTRA, PATH_EXTRA }
-
 /** Host family: 目前只保留原生前端宿主。 */
 enum class Family { NATIVE }
 
@@ -22,7 +16,6 @@ data class Host(
     val activity: String,
     val action: String,
     val extra: String? = null,
-    val handoff: Handoff = Handoff.URI_DATA,
     val family: Family = Family.NATIVE,
     /** The app's own home screen, for the "go and press Prepare" detour. */
     val home: String,
@@ -32,11 +25,6 @@ data class Host(
      * 宿主导出的「前端清单」格式，见 [FrontendExport]；null 表示未声明。
      */
     val exportFormat: String? = null,
-    /**
-     * 按标题 ID 启动时放的 extra 键；null = 这个宿主还不支持。
-     * Peanuts 的契约是 `-e title_id <标题ID>`（FRONTENDS.md「What the app accepts」）。
-     */
-    val titleIdExtra: String? = null,
 ) {
     val pkg: String get() = packages.first()
 
@@ -58,7 +46,6 @@ data class Host(
             activity = "dev.bananative.android.Launch",
             action = "android.intent.action.MAIN",
             extra = "game",
-            handoff = Handoff.PATH_EXTRA,
             family = Family.NATIVE,
             home = "dev.nxnative.android.MainActivity",
             fallbacks = listOf("dev.bananative.android.Launch"),
@@ -72,13 +59,11 @@ data class Host(
             activity = "dev.nxnative.android.peanuts.Launch",
             action = "android.intent.action.MAIN",
             extra = "game",
-            handoff = Handoff.PATH_EXTRA,
             family = Family.NATIVE,
             home = "dev.nxnative.android.MainActivity",
             fallbacks = listOf("dev.peanuts.launch.LaunchActivity"),
             // 通用前端清单（frontend）；宿主准备状态由 HostLibrary 只读扫描。
             exportFormat = "frontend",
-            titleIdExtra = "title_id",
         )
 
         val ALL = listOf(BANANA, PEANUTS)
@@ -177,13 +162,8 @@ data class GameEntry(
     val readyState: FrontendExport.State = FrontendExport.State.UNKNOWN,
     /** 这条状态是从哪个宿主的清单读到的；null = 不是外部读来的。 */
     val exportSource: Host? = null,
-    /**
-     * 只有清单条目、本机没有游戏文件（path 为空）：不能读文件、不能打开文件详情，
-     * 启动时只能把标题 ID 交给宿主，由宿主自己找游戏（宿主库模式）。
-     */
-    val exportOnly: Boolean = false,
 ) {
-    val key: String get() = if (path.isEmpty()) "tid:$titleId" else path
+    val key: String get() = path
 
     /** Two letters for the placeholder tile. */
     val initials: String

@@ -8,7 +8,8 @@ import java.util.Locale
 /**
  * 内置的游戏名 ↔ 标题 ID 索引（title-names.json）。
  * - [resolve]：仅当手动导入的文件 / 文件夹自身没有标题 ID 时，按显示名补全标题 ID，便于匹配封面与元数据；
- * - [nameFor]：反向查名字，文件/文件夹名只有 16 位标题 ID 时用来显示可读游戏名。
+ *   为避免 `ai`、`fe`、`cat` 这类 1–3 字符短键误匹配，只有归一化后长度 ≥ [MIN_RESOLVE_KEY_LEN] 的名字参与；
+ * - [nameFor]：反向查名字，文件/文件夹名只有 16 位标题 ID 时用来显示可读游戏名（完整表仍保留）。
  *
  * 索引里的名字带抓取遗留的 `™` 被转成的 `tm`（如 "landtm deluxe"）和平台后缀
  * （"nintendo switch 2 edition"），查询时统一做归一化/去后缀再匹配。
@@ -21,6 +22,7 @@ object TitleIds {
     private var names: Map<String, String>? = null
 
     private const val TID = "[0-9a-fA-F]{16}"
+    private const val MIN_RESOLVE_KEY_LEN = 4
 
     private val PLATFORM_SUFFIXES = listOf(
         " nintendo switch 2 edition",
@@ -31,9 +33,11 @@ object TitleIds {
 
     fun resolve(assets: AssetManager?, name: String): String? {
         val key = normalize(name)
-        if (key.isEmpty() || assets == null) return null
+        if (key.length < MIN_RESOLVE_KEY_LEN || assets == null) return null
         val map = loadedIndex(assets)
-        for (v in keyVariants(key)) map[v]?.let { return it }
+        for (v in keyVariants(key)) {
+            if (v.length >= MIN_RESOLVE_KEY_LEN) map[v]?.let { return it }
+        }
         return null
     }
 
@@ -56,8 +60,10 @@ object TitleIds {
                 val map = HashMap<String, String>(32768)
                 for ((rawKey, tid) in readPairs(assets)) {
                     val base = normalize(rawKey)
-                    if (base.isEmpty()) continue
-                    for (v in keyVariants(base)) map.putIfAbsent(v, tid)
+                    if (base.length < MIN_RESOLVE_KEY_LEN) continue
+                    for (v in keyVariants(base)) {
+                        if (v.length >= MIN_RESOLVE_KEY_LEN) map.putIfAbsent(v, tid)
+                    }
                 }
                 map
             }.getOrNull() ?: emptyMap()

@@ -1189,10 +1189,6 @@ private fun AppRoot(
         detailScanning = true
         page = Page.DETAIL
         scope.launch {
-            if (e.exportOnly) {
-                if (detailGame?.key == key) detailScanning = false
-                return@launch
-            }
             val parts: List<DetailPart> = withContext(Dispatchers.IO) {
                 try {
                     val f = File(e.path)
@@ -1452,13 +1448,6 @@ private fun AppRoot(
     /** 真正启动一次：先亮启动遮罩，停留一小段让用户看清，再把游戏交给宿主。 */
     fun startGame(e: GameEntry, host: Host) {
         sfx.play(Slot.LAUNCH)
-        val tid = e.titleId
-        // 宿主库条目但没有标题 ID 契约：不用遮罩，直接退回宿主主页。
-        if (e.exportOnly && (tid == null || host.titleIdExtra == null)) {
-            toast(ctx, "这件只在 ${host.label} 的库里；已打开 ${host.label}，请在里面准备或启动")
-            GameLauncher.openHome(ctx, host)
-            return
-        }
         val state = LaunchOverlayState(
             e.name, settings.covers[e.key] ?: e.iconPath, host.label, "按 B 关闭遮罩",
         )
@@ -1481,21 +1470,6 @@ private fun AppRoot(
             launchJob?.cancel()
             launchJob = null
             launchOverlay = null
-            if (e.exportOnly) {
-                val args = Args.resolve(settings.gameArgs[e.key], settings.hostArgs[host.id])
-                if (GameLauncher.launchTitleId(ctx, host, tid!!, args)) {
-                    Store.markPlayed(e)
-                    Store.noteLaunch(e.key)
-                    Store.markRunning(e.key, host.packages)
-                    Liveness.launched()
-                    LaunchCover.watch(ctx, host.packages, tid)
-                } else {
-                    LaunchCover.dismiss()
-                    toast(ctx, "这件只在 ${host.label} 的库里；已打开 ${host.label}，请在里面准备或启动")
-                    GameLauncher.openHome(ctx, host)
-                }
-                return
-            }
             val userArgs = Args.resolve(settings.gameArgs[e.key], settings.hostArgs[host.id])
             if (GameLauncher.launch(ctx, e, host, userArgs)) {
                 Store.markPlayed(e)
@@ -1520,22 +1494,6 @@ private fun AppRoot(
             // 之后把 intent 发出去，遮罩留着替启动器窗口挡到宿主接管（ON_STOP）。
             delay(300)
             launchJob = null
-            // 宿主库条目：本机没有游戏文件，只能把标题 ID 交给宿主，由宿主自己去找游戏；
-            // 宿主还没接住就退回它的主页，让用户在里面准备（和以前「去宿主准备」一个意思）。
-            if (e.exportOnly) {
-                val args = Args.resolve(settings.gameArgs[e.key], settings.hostArgs[host.id])
-                if (GameLauncher.launchTitleId(ctx, host, tid!!, args)) {
-                    Store.markPlayed(e)
-                    Store.noteLaunch(e.key)
-                    Store.markRunning(e.key, host.packages)
-                    Liveness.launched()
-                } else {
-                    launchOverlay = null
-                    toast(ctx, "这件只在 ${host.label} 的库里；已打开 ${host.label}，请在里面准备或启动")
-                    GameLauncher.openHome(ctx, host)
-                }
-                return@launch
-            }
             // 按下 A 的那一声：qlaunch 的长音，不是短促的按钮确认音。
             // 启动参数：每游戏的覆盖优先，其次宿主级默认；合成引擎负责去重与安全规则。
             val userArgs = Args.resolve(settings.gameArgs[e.key], settings.hostArgs[host.id])
@@ -1593,7 +1551,7 @@ private fun AppRoot(
 
     fun launch(e: GameEntry) {
         // 1.0.289：文件不在了直接说清楚（移动/删除了），别等到宿主启动失败。
-        if (!e.exportOnly && e.path.isNotBlank() && !File(e.path).exists()) {
+        if (e.path.isNotBlank() && !File(e.path).exists()) {
             showLaunchFail("找不到游戏文件", "「${e.name}」的文件已经不在原来的位置（可能被移动或删除了）：${e.path}\n请回到主页重新扫描，或检查扫描目录。")
             return
         }
@@ -3242,7 +3200,7 @@ private fun AppRoot(
                 openDetail(g)
             }
             "eshop" -> openWebSearch(g.name)
-            "path" -> toast(ctx, if (g.exportOnly) "宿主库里的游戏，本机没有文件" else g.path)
+            "path" -> toast(ctx, g.path)
             "version" -> toast(ctx, "当前版本 " + (g.version ?: "1.0.0"))
             "size" -> toast(ctx, "软件大小 " + g.sizeBytes / 1024 / 1024 + " MB")
             "home_toggle" -> {
@@ -5799,7 +5757,7 @@ private fun GameMenu(
                 .padding(32.dp)
         ) {
             Text(g.name, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-            Text(if (g.exportOnly) "宿主库（本机没有游戏文件）" else g.path, color = c.sub, fontSize = 19.sp)
+            Text(g.path, color = c.sub, fontSize = 19.sp)
             val facts = listOfNotNull(
                 settings.hostOf(g).label,
                 g.titleId?.let { "ID $it" },

@@ -106,7 +106,6 @@ fun GameDetailScreen(
                         FrontendExport.State.NEEDS_SETUP -> "准备状态  需要先在宿主里准备"
                         FrontendExport.State.UNKNOWN -> null
                     },
-                    if (entry.exportOnly) "宿主库（本机没有游戏文件）" else null,
                     sizeText(entry.sizeBytes),
                 )
                 for (f in facts) {
@@ -128,8 +127,6 @@ fun GameDetailScreen(
                 Text(
                     when {
                         scanning -> "正在读取包信息…"
-                        entry.exportOnly ->
-                            "这件在宿主库里：包表由宿主自己管，本机看不到更新与 DLC 明细"
                         entry.path.lowercase().endsWith(".nsp") ->
                             "零售 .nsp：包表在加密区里，本地读不出来（游戏能玩，只是列不出更新和 DLC）"
                         else -> "读不出包信息"

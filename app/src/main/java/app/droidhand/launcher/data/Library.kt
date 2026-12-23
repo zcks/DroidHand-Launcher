@@ -84,8 +84,7 @@ object Library {
 
     /**
      * 把宿主准备记录并进扫描结果：给本机有文件的同标题条目补上 `readyState`/`exportSource`。
-     * 1.0.289 起不再生成只存在于清单、本机没有文件的 `exportOnly` 条目。
-     * 读不到宿主记录（基础模式）时状态未知，保留游戏不隐藏。
+     * 只合并本机已有文件的条目；读不到宿主记录（基础模式）时状态未知，保留游戏不隐藏。
      */
     private fun mergeExports(
         games: List<GameEntry>,
