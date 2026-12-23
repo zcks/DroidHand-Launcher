@@ -179,19 +179,68 @@ internal object ContainerFixtures {
     fun nsp(entries: List<Pair<String, ByteArray>>): ByteArray = pfs0(entries)
 
     /**
-     * 明文 NCA：0xC00 头 + 单个 PFS0 section（默认 section 起点直接是 PFS0；
-     * layered=true 时走 HierarchicalSha256Data 的 layer 偏移路径）。
+     * 最小 RomFS：根目录平铺 [entries]，0x50 头 + 目录元数据 + 文件元数据 + 数据区。
+     * 对应 Nsp.romfsFiles 的明文解析路径。
+     */
+    fun romfs(entries: List<Pair<String, ByteArray>>): ByteArray {
+        require(entries.isNotEmpty())
+        val dirMetaOff = 0x50
+        val dirMetaSize = 0x18
+        val fileMetaOff = align16(dirMetaOff + dirMetaSize)
+        val metas = entries.map { (name, data) ->
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            nameBytes to data
+        }
+        val fileMetaSize = metas.sumOf { 0x20 + it.first.size }
+        val dataOff = align16(fileMetaOff + fileMetaSize)
+        val dataTotal = entries.sumOf { it.second.size }
+        val out = ByteArray(dataOff + dataTotal)
+        put64(out, 0, 0x50)
+        put64(out, 0x18, dirMetaOff.toLong())
+        put64(out, 0x20, dirMetaSize.toLong())
+        put64(out, 0x38, fileMetaOff.toLong())
+        put64(out, 0x40, fileMetaSize.toLong())
+        put64(out, 0x48, dataOff.toLong())
+        // 根目录头：无子目录（0xFFFFFFFF），第一个文件位于 fmeta 偏移 0。
+        put32(out, dirMetaOff + 8, 0xFFFFFFFFL)
+        put32(out, dirMetaOff + 12, 0L)
+        var fpos = 0
+        var dataRel = 0L
+        for ((i, meta) in metas.withIndex()) {
+            val (nameBytes, data) = meta
+            val entryLen = 0x20 + nameBytes.size
+            val at = fileMetaOff + fpos
+            val next = if (i + 1 < metas.size) (fpos + entryLen).toLong() else 0xFFFFFFFFL
+            put32(out, at + 4, next)
+            put64(out, at + 8, dataRel)
+            put64(out, at + 16, data.size.toLong())
+            put32(out, at + 28, nameBytes.size.toLong())
+            System.arraycopy(nameBytes, 0, out, at + 32, nameBytes.size)
+            System.arraycopy(data, 0, out, dataOff + dataRel.toInt(), data.size)
+            fpos += entryLen
+            dataRel += data.size
+        }
+        return out
+    }
+
+    /**
+     * 明文 NCA：0xC00 头 + 单个 section（默认 section 起点直接是 PFS0；
+     * layered=true 时走 HierarchicalSha256Data 的 layer 偏移路径；
+     * romfs=true 改用 RomFS，ivfc=true 时再包一层 IVFC hashData 偏移）。
      */
     fun nca(
         contentType: Int,
         programId: Long,
         files: List<Pair<String, ByteArray>>,
         layered: Boolean = false,
+        romfs: Boolean = false,
+        ivfc: Boolean = false,
+        magic: String = "NCA3",
     ): ByteArray {
-        val fs = pfs0(files)
+        val fs = if (romfs) romfs(files) else pfs0(files)
         val section: ByteArray
         val header = ByteArray(0xC00)
-        writeAscii(header, 0x200, "NCA3")
+        writeAscii(header, 0x200, magic)
         header[0x205] = contentType.toByte()
         put64(header, 0x210, programId)
         if (layered) {
@@ -202,6 +251,15 @@ internal object ContainerFixtures {
             put32(header, 0x408 + 0x24, 1)
             put64(header, 0x408 + 0x28, off.toLong())
             put64(header, 0x408 + 0x30, fs.size.toLong())
+        } else if (ivfc) {
+            val off = 0x200
+            section = ByteArray(off + fs.size)
+            System.arraycopy(fs, 0, section, off, fs.size)
+            // IVFC 头：magic 在 hashData[0]，maxLayers 在 [0x0C]，data level 偏移/大小在 [0x10]。
+            writeAscii(header, 0x408, "IVFC")
+            put32(header, 0x408 + 0x0C, 2)
+            put64(header, 0x408 + 0x10, off.toLong())
+            put64(header, 0x408 + 0x18, fs.size.toLong())
         } else {
             section = fs
         }
@@ -228,8 +286,12 @@ internal object ContainerFixtures {
         return out
     }
 
-    fun ncaMeta(cnmt: ByteArray, name: String = "meta.cnmt", layered: Boolean = false): ByteArray =
-        nca(1, 0L, listOf(name to cnmt), layered)
+    fun ncaMeta(
+        cnmt: ByteArray,
+        name: String = "meta.cnmt",
+        layered: Boolean = false,
+        magic: String = "NCA3",
+    ): ByteArray = nca(1, 0L, listOf(name to cnmt), layered, magic = magic)
 
     fun ncaControl(
         programId: Long,

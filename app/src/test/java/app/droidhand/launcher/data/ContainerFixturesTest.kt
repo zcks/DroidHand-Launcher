@@ -8,6 +8,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 
 /**
@@ -336,6 +338,76 @@ class ContainerFixturesTest {
     }
 
     @Test
+    fun nspReadsControlSectionFromRomfs() {
+        val meta = ContainerFixtures.ncaMeta(ContainerFixtures.cnmt(baseId, 0x00010203L, 0x80))
+
+        // section 起点直接是 RomFS。
+        val direct = ContainerFixtures.nca(
+            2, baseId,
+            listOf(
+                "control.nacp" to ContainerFixtures.nacp16("RomFS Game", "RomFS Publisher", "1.4.0"),
+                "icon_SimplifiedChinese.dat" to ContainerFixtures.PNG,
+            ),
+            romfs = true,
+        )
+        withFile("romfs.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to direct))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertEquals("RomFS Game", info!!.name)
+            assertEquals("RomFS Publisher", info.publisher)
+            assertEquals("1.4.0", info.versionText)
+            assertNotNull(info.icon)
+            assertEquals("png", info.iconExt)
+            assertEquals("0100ABCDEF120000", info.titleId)
+        }
+
+        // IVFC hashData 里的 data level 指向 RomFS（layered RomFS 路径）。
+        val ivfc = ContainerFixtures.nca(
+            2, baseId,
+            listOf(
+                "control.nacp" to ContainerFixtures.nacp16("IVFC Game", "IVFC Publisher", "2.0.0"),
+                "icon_AmericanEnglish.dat" to ContainerFixtures.JPEG,
+            ),
+            romfs = true,
+            ivfc = true,
+        )
+        withFile("ivfc.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to ivfc))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertEquals("IVFC Game", info!!.name)
+            assertEquals("IVFC Publisher", info.publisher)
+            assertEquals("2.0.0", info.versionText)
+            assertNotNull(info.icon)
+            assertEquals("jpg", info.iconExt)
+        }
+    }
+
+    @Test
+    fun nspAcceptsNca2AndNca0Headers() {
+        for (magic in listOf("NCA2", "NCA0")) {
+            val meta = ContainerFixtures.ncaMeta(
+                ContainerFixtures.cnmt(baseId, 0x00010203L, 0x80),
+                magic = magic,
+            )
+            val control = ContainerFixtures.nca(
+                2, baseId,
+                listOf(
+                    "control.nacp" to ContainerFixtures.nacp16("$magic Game", "Pub", "1.0.0"),
+                    "icon_AmericanEnglish.dat" to ContainerFixtures.PNG,
+                ),
+                magic = magic,
+            )
+            withFile("$magic.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to control))) { f ->
+                val info = Nsp.read(f)
+                assertNotNull("$magic: ${Nsp.lastError}", info)
+                assertEquals("$magic Game", info!!.name)
+                assertEquals("0100ABCDEF120000", info.titleId)
+                assertEquals("1.0.0", info.versionText)
+            }
+        }
+    }
+
+    @Test
     fun nspReadsXciSecurePartition() {
         val (meta, control, _) = baseNspParts()
         val bytes = ContainerFixtures.xci(listOf("meta.nca" to meta, "control.nca" to control))
@@ -576,6 +648,87 @@ class ContainerFixturesTest {
         withFile("invalid.nx", invalid) { f ->
             assertNull(Nx.read(f))
             assertEquals("header invalid", Nx.lastError)
+        }
+    }
+
+    /** 改 Catalog 字节后同步两页头里的 sha256 与 CRC，确保失败来自被测字段本身。 */
+    private fun mutateNxCatalog(bytes: ByteArray, block: (ByteBuffer, ByteArray) -> Unit): ByteArray {
+        val out = bytes.copyOf()
+        val hdr = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        val catOff = hdr.getLong(24).toInt()
+        val catSize = hdr.getLong(32).toInt()
+        val cat = out.copyOfRange(catOff, catOff + catSize)
+        block(ByteBuffer.wrap(cat).order(ByteOrder.LITTLE_ENDIAN), cat)
+        System.arraycopy(cat, 0, out, catOff, catSize)
+        val digest = ContainerFixtures.sha256(cat)
+        System.arraycopy(digest, 0, out, 120, 32)
+        System.arraycopy(digest, 0, out, 4096 + 120, 32)
+        ContainerFixtures.refreshHeaderCrc(out, 0)
+        ContainerFixtures.refreshHeaderCrc(out, 4096)
+        return out
+    }
+
+    @Test
+    fun nxRejectsMalformedOversizedLengths() {
+        val valid = ContainerFixtures.nx(
+            apps = listOf(
+                ContainerFixtures.NxAppSpec(
+                    appId = baseId,
+                    name = "Huge Test",
+                    snaps = listOf(
+                        ContainerFixtures.NxSnapSpec(type = 0, version = 0x00010000L, display = "1.0.0")
+                    ),
+                    appIconRecord = 0,
+                )
+            ),
+            media = listOf(ContainerFixtures.NxMediaSpec(1, ContainerFixtures.PNG)),
+        )
+
+        // 快照展示版本字符串长度 = 0xFFFFFFFF：超过字符串上限，判 catalog string 而不是尝试分配巨型缓冲。
+        val hugeStr = mutateNxCatalog(valid) { bb, _ ->
+            val snapT = bb.getLong(64).toInt()
+            bb.putInt(snapT + 28, -1)
+        }
+        withFile("huge-str.nx", hugeStr) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("catalog string", Nx.lastError)
+        }
+
+        // Catalog 长度字段超上限（> 16 MiB）→ 头部校验直接判 invalid。
+        val hugeCat = valid.copyOf().also {
+            ContainerFixtures.put64(it, 32, (16L shl 20) + 1)
+            ContainerFixtures.put64(it, 4096 + 32, (16L shl 20) + 1)
+            ContainerFixtures.refreshHeaderCrc(it, 0)
+            ContainerFixtures.refreshHeaderCrc(it, 4096)
+        }
+        withFile("huge-cat.nx", hugeCat) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("header invalid", Nx.lastError)
+        }
+
+        // 快照范围起点 = 0xFFFFFFFF → snapshot range。
+        val hugeSnap = mutateNxCatalog(valid) { bb, _ ->
+            bb.putInt(128 + 20, -1)
+        }
+        withFile("huge-snap.nx", hugeSnap) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("snapshot range", Nx.lastError)
+        }
+
+        // Media 记录声明 1 TiB 载荷：拒绝该记录但其余元数据仍可读出（不 OOM、不崩溃）。
+        val hugeBlob = valid.copyOf().also {
+            val bb = ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN)
+            val mediaOff = bb.getLong(40).toInt()
+            val rec = mediaOff + 32
+            val huge = 1L shl 40
+            bb.putLong(rec + 4, huge)
+            bb.putLong(rec + 12, huge)
+        }
+        withFile("huge-blob.nx", hugeBlob) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("Huge Test", info!!.name)
+            assertNull(info.icon)
         }
     }
 }

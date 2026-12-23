@@ -10,24 +10,30 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import app.droidhand.launcher.PerfHudService
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.AppList
 import app.droidhand.launcher.data.AutoCovers
 import app.droidhand.launcher.data.Gallery
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.Host
+import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.Library
 import app.droidhand.launcher.data.MoonlightList
+import app.droidhand.launcher.data.PowerCtl
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.SteamList
@@ -491,6 +497,160 @@ internal fun LockEffects(settings: Settings, overlays: OverlayUiState, lockUi: L
             lockUi.unlockSilenceUntil.value = if (lockUi.unlockSilenceOnFade.value) {
                 android.os.SystemClock.uptimeMillis() + 1500
             } else 0L
+        }
+    }
+}
+
+/** 把 AppRoot 的按键回调挂到 Activity 全局路由（KeyRouter）。 */
+@Composable
+internal fun AppKeyRouterEffect(
+    handleKeyRef: Ref<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>,
+    homeShortPressRef: Ref<() -> Unit>,
+) {
+    DisposableEffect(Unit) {
+        // 只清自己装的 handler：组合重建时旧组合的 onDispose 可能晚到，不能把新装的抹掉。
+        val mine: (android.view.KeyEvent) -> Boolean = { native ->
+            // 可打印字符（软键盘/普通键盘输入框）不拦截，交给输入框自己。
+            if (native.isPrintingKey && native.unicodeChar != 0) {
+                false
+            } else {
+                handleKeyRef.value?.invoke(androidx.compose.ui.input.key.KeyEvent(native)) ?: false
+            }
+        }
+        KeyRouter.handler = mine
+        KeyRouter.homeShortPress = { homeShortPressRef.value?.invoke() }
+        KeyRouter.armed = true
+        KeyLog.write("ui install h=${System.identityHashCode(mine)}")
+        onDispose {
+            val stillMine = KeyRouter.handler === mine
+            KeyLog.write("ui dispose stillMine=$stillMine")
+            if (stillMine) {
+                KeyRouter.handler = null
+                KeyRouter.homeShortPress = null
+                KeyRouter.openSettings = null
+                KeyRouter.armed = false
+            }
+        }
+    }
+}
+
+/** 全局面板「全部设置」入口：刷新跳转回调并消费冷启动时的待处理请求。 */
+@Composable
+internal fun OpenSettingsEffect(pageState: MutableState<Page>, settingsUi: SettingsUiState) {
+    KeyRouter.openSettings = {
+        pageState.value = Page.SETTINGS
+        settingsUi.setLevel.value = 0
+        settingsUi.setIndex.value = 0
+    }
+    LaunchedEffect(Unit) {
+        if (KeyRouter.pendingOpenSettings) {
+            KeyRouter.pendingOpenSettings = false
+            KeyRouter.openSettings?.invoke()
+        }
+    }
+}
+
+/** 性能监控 HUD 前台服务启停（跟随设置；仅 Root 增强已授权时启动）。 */
+@Composable
+internal fun PerfHudEffect(ctx: Context, settings: Settings, rootStatus: RootEnhance.Status) {
+    LaunchedEffect(settings.perfHud, settings.rootEnhance, rootStatus) {
+        val on = settings.perfHud && settings.rootEnhance && rootStatus == RootEnhance.Status.GRANTED
+        if (on && RootEnhance.activeCached()) PerfHudService.start(ctx) else PerfHudService.stop(ctx)
+    }
+}
+
+/** 根布局焦点：首次进入请求焦点；弹层全部关闭后把焦点还给根布局。 */
+@Composable
+internal fun RootFocusEffect(fr: FocusRequester, overlaysGone: Boolean) {
+    LaunchedEffect(Unit) {
+        try {
+            fr.requestFocus()
+        } catch (e: Exception) {
+        }
+    }
+    // Dialog 关掉后焦点可能留在系统窗口，等弹层全部退场再把焦点还给根布局。
+    LaunchedEffect(overlaysGone) {
+        if (overlaysGone) {
+            delay(120)
+            try {
+                fr.requestFocus()
+            } catch (e: Exception) {
+            }
+        }
+    }
+}
+
+/** 每次换一屏更新弹层都从正文顶部开始看。 */
+@Composable
+internal fun UpdateScrollEffect(modal: OverlayState?, updScrollState: ScrollState) {
+    val updCur = modal as? OverlayState.Update
+    LaunchedEffect(updCur != null, updCur?.kind) {
+        if (updCur != null) updScrollState.scrollTo(0)
+    }
+}
+
+/**
+ * 冷启动多用户自动选人（只弹一次）。
+ * 锁屏 / 首启向导期间不弹，避免按键被弹层吃掉。
+ */
+@Composable
+internal fun BootUserEffect(
+    settings: Settings,
+    userUi: UserUiState,
+    overlays: OverlayUiState,
+    lockUi: LockUiState,
+) {
+    val isSetup = overlays.modal.value is OverlayState.Setup
+    LaunchedEffect(isSetup, lockUi.lockOpen.value) {
+        if (!userUi.bootUserAsked.value && overlays.modal.value !is OverlayState.Setup && !lockUi.lockOpen.value) {
+            userUi.bootUserAsked.value = true
+            // 只在冷启动就绪的那一刻判断一次；会话中途新增用户不自动弹层。
+            if (settings.users.size > 1) {
+                overlays.modal.value = OverlayState.UserPick(settings.current)
+            }
+        }
+    }
+}
+
+/**
+ * 空闲屏保与自动熄屏：每 2 秒看一次自上次输入过了多久（分钟级定时，2 秒精度足够）。
+ * 任务只在启动器前台时运行（MainActivity 的 onResume/onPause 维护 UiIdle.foreground）。
+ */
+@Composable
+internal fun IdleSaverEffect(
+    ctx: Context,
+    settings: Settings,
+    lockUi: LockUiState,
+    overlays: OverlayUiState,
+    page: Page,
+    modalUpNow: Boolean,
+) {
+    val lockOpen = lockUi.lockOpen.value
+    val isSetup = overlays.modal.value is OverlayState.Setup
+    LaunchedEffect(settings.idleSaverMin, settings.sleepTimerMin, page, modalUpNow, lockOpen, isSetup) {
+        var sleeping = false
+        while (true) {
+            delay(2_000L)
+            if (!UiIdle.foreground) {
+                sleeping = false
+                continue
+            }
+            val idle = android.os.SystemClock.uptimeMillis() - UiIdle.last
+            if (settings.sleepTimerMin > 0 && !sleeping &&
+                idle >= settings.sleepTimerMin * 60_000L
+            ) {
+                sleeping = true
+                val r = PowerCtl.sleep(ctx)
+                if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
+                continue
+            }
+            if (!lockUi.idleSaverOpen.value && settings.idleSaverMin > 0 &&
+                idle >= settings.idleSaverMin * 60_000L &&
+                page == Page.HOME && !modalUpNow && !lockUi.lockOpen.value &&
+                overlays.modal.value !is OverlayState.Setup
+            ) {
+                lockUi.idleSaverOpen.value = true
+            }
         }
     }
 }

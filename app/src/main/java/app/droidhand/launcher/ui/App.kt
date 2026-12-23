@@ -1,147 +1,57 @@
 package app.droidhand.launcher.ui
 
 import android.app.Activity
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.net.Uri
-import android.os.BatteryManager
 import android.os.Environment
-import android.provider.DocumentsContract
-import android.provider.MediaStore
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import app.droidhand.launcher.R
-import app.droidhand.launcher.data.AppInfo
-import app.droidhand.launcher.data.AppList
-import app.droidhand.launcher.data.AutoCovers
-import app.droidhand.launcher.data.ConfigBackup
-import app.droidhand.launcher.data.SharedGames
-import app.droidhand.launcher.data.Gallery
-import app.droidhand.launcher.data.GameIntro
-import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.KeyRouter
-import app.droidhand.launcher.data.PadAxes
-import app.droidhand.launcher.data.Nup
-import app.droidhand.launcher.data.PowerCtl
-import app.droidhand.launcher.data.RootCapability
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.HomeKeyMonitor
-import app.droidhand.launcher.data.ScanLog
-import app.droidhand.launcher.data.ScanStats
 import app.droidhand.launcher.data.Sfx
-import app.droidhand.launcher.data.Slot
-import app.droidhand.launcher.data.GameEntry
-import app.droidhand.launcher.data.GameLauncher
-import app.droidhand.launcher.data.SaveBackup
 import app.droidhand.launcher.data.Host
-import app.droidhand.launcher.data.Caps
-import app.droidhand.launcher.data.Args
-import app.droidhand.launcher.data.DetailPart
-import app.droidhand.launcher.data.DumpFormat
-import app.droidhand.launcher.data.Nx
-import app.droidhand.launcher.data.Nsp
-import app.droidhand.launcher.data.Sniff
-import app.droidhand.launcher.data.User
-import app.droidhand.launcher.data.UserSave
-import app.droidhand.launcher.data.libSortLabel
-import app.droidhand.launcher.data.nextLibSort
-import app.droidhand.launcher.data.LIB_LETTERS
-import app.droidhand.launcher.data.LibItem
-import app.droidhand.launcher.data.LibKind
 import app.droidhand.launcher.data.Liveness
-import app.droidhand.launcher.data.Resume
 import app.droidhand.launcher.data.LibTab
-import app.droidhand.launcher.data.Library
-import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.byLetter
-import app.droidhand.launcher.data.kindOf
 import app.droidhand.launcher.data.libraryColumns
 import app.droidhand.launcher.data.libraryOrder
 import app.droidhand.launcher.data.Settings
-import app.droidhand.launcher.data.statsFor
-import app.droidhand.launcher.data.rekeyByTitleIds
 import app.droidhand.launcher.data.SteamList
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.Store
-import app.droidhand.launcher.data.StorageReport
-import app.droidhand.launcher.data.StorageUsage
 import app.droidhand.launcher.data.Pinyin
 import app.droidhand.launcher.data.matchesSearch
 import app.droidhand.launcher.data.UiIdle
-import app.droidhand.launcher.PerfHudService
-import app.droidhand.launcher.data.Updater
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false) {
@@ -348,31 +258,7 @@ private fun AppRoot(
     val handleKeyRef = remember { Ref<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>() }
     // 短按 HOME：退出快速设置。
     val homeShortPressRef = remember { Ref<() -> Unit>() }
-    DisposableEffect(Unit) {
-        // 只清自己装的 handler：组合重建时旧组合的 onDispose 可能晚到，不能把新装的抹掉。
-        val mine: (android.view.KeyEvent) -> Boolean = { native ->
-            // 可打印字符（软键盘/普通键盘输入框）不拦截，交给输入框自己。
-            if (native.isPrintingKey && native.unicodeChar != 0) {
-                false
-            } else {
-                handleKeyRef.value?.invoke(androidx.compose.ui.input.key.KeyEvent(native)) ?: false
-            }
-        }
-        KeyRouter.handler = mine
-        KeyRouter.homeShortPress = { homeShortPressRef.value?.invoke() }
-        KeyRouter.armed = true
-        KeyLog.write("ui install h=${System.identityHashCode(mine)}")
-        onDispose {
-            val stillMine = KeyRouter.handler === mine
-            KeyLog.write("ui dispose stillMine=$stillMine")
-            if (stillMine) {
-                KeyRouter.handler = null
-                KeyRouter.homeShortPress = null
-                KeyRouter.openSettings = null
-                KeyRouter.armed = false
-            }
-        }
-    }
+    AppKeyRouterEffect(handleKeyRef, homeShortPressRef)
     /** 1.0.289：新游戏提示（扫描后发现比上次多出的游戏名）。 */
     var newGamesToast by home.newGamesToast
     /** 1.0.289：记住上次扫描到的游戏 key，用于发现新游戏（冷启动第一次不提示）。 */
@@ -538,15 +424,6 @@ private fun AppRoot(
     // 相册系统删除回执 + MediaStore 变化监听。
     AlbumSystemEffects(ctx, page, scope, album, albumCtrl)
 
-    fun openGallery() {
-        val i = Intent(Intent.ACTION_VIEW).setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
-        try {
-            ctx.startActivity(i)
-        } catch (e: Exception) {
-            toast(ctx, "没有可用的相册应用")
-        }
-    }
-
     // 顶层弹层是否打开。与 handleKey 同一处判定，避免各处各写一遍漏掉新弹层。
     val modalUpNow = lockOpen || modal != null ||
         launchOverlay != null || idleSaverOpen || libSelect ||
@@ -564,19 +441,10 @@ private fun AppRoot(
     settingsCtrl.hideIme = { hideIme() }
     settingsCtrl.scrapeIntro = { g, force -> infoCtrl.scrapeIntro(g, force) }
     infoCtrl.homeTilesProvider = { homeTiles }
-
-    /** 性能监控 HUD 前台服务启停（跟随设置；仅 Root 增强已授权时启动）。 */
-    fun applyPerfHud(on: Boolean, c: Context) {
-        if (on && RootEnhance.activeCached()) PerfHudService.start(c) else PerfHudService.stop(c)
-    }
+    shellCtrl.modalUpNow = { modalUpNow }
 
     // 启动/设置变化时同步 HUD 服务的启停；关闭 Root 增强或未授权时自动停掉。
-    LaunchedEffect(settings.perfHud, settings.rootEnhance, rootStatus) {
-        applyPerfHud(
-            settings.perfHud && settings.rootEnhance && rootStatus == RootEnhance.Status.GRANTED,
-            ctx,
-        )
-    }
+    PerfHudEffect(ctx, settings, rootStatus)
 
     // ── 按键归属：全 app 唯一的判定点 ─────────────────────────────────────
     // 只有这里的规则决定"这个键归谁"，界面/弹层不再各自负责吞键，所以新增页面
@@ -591,18 +459,8 @@ private fun AppRoot(
     }
 
     // 全局快速设置面板里点「全部设置」：跳到设置页（面板先关）；冷启动时面板先把请求记在
-    // KeyRouter.pendingOpenSettings，前端组合起来后在这里消费。
-    KeyRouter.openSettings = {
-        page = Page.SETTINGS
-        setLevel = 0
-        setIndex = 0
-    }
-    LaunchedEffect(Unit) {
-        if (KeyRouter.pendingOpenSettings) {
-            KeyRouter.pendingOpenSettings = false
-            KeyRouter.openSettings?.invoke()
-        }
-    }
+    // KeyRouter.pendingOpenSettings，前端组合起来后消费。
+    OpenSettingsEffect(pageState, settingsUi)
 
     // 系统输入法是否可见。WindowInsets.ime 是状态读取：IME 弹出/收起都会触发重组并刷新此值，
     // 事件回调里读到的永远是最新值（局部函数会被 Compose 缓存，捕获的普通值会冻结，必须走 State）。
@@ -624,13 +482,6 @@ private fun AppRoot(
     handleKeyRef.value = keyHandler::handleKey
 
     val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        try {
-            fr.requestFocus()
-        } catch (e: Exception) {
-        }
-    }
-
     // Dialogs that grab Compose focus (the rename field above all) leave the root unfocused when
     // they close, and then every hardware key dies with the UI still animating. Whenever the last
     // overlay is gone, hand focus back to the root box.
@@ -638,61 +489,16 @@ private fun AppRoot(
         modal == null && !idleSaverOpen &&
         launchOverlay == null &&
         pinItem == null
-    LaunchedEffect(overlaysGone) {
-        if (overlaysGone) {
-            kotlinx.coroutines.delay(120)
-            try {
-                fr.requestFocus()
-            } catch (e: Exception) {
-            }
-        }
-    }
+    RootFocusEffect(fr, overlaysGone)
 
     // 每次换一屏更新弹层都从正文顶部开始看（重试/发现新版本后不沿用上次滚动位置）。
-    val updCur = modal as? OverlayState.Update
-    LaunchedEffect(updCur != null, updCur?.kind) {
-        if (updCur != null) updScrollState.scrollTo(0)
-    }
+    UpdateScrollEffect(modal, updScrollState)
 
     // 冷启动时若配置了多个用户，解锁后自动弹一次选人（v1.0.267 恢复多用户）。
-    // 只弹一次：回游戏/回桌面不重弹；锁屏/首启向导期间不弹，避免按键被弹层吃掉。
-    LaunchedEffect(modal is OverlayState.Setup, lockOpen) {
-        if (!bootUserAsked && modal !is OverlayState.Setup && !lockOpen) {
-            bootUserAsked = true
-            // 只在冷启动就绪的那一刻判断一次；会话中途新增用户不自动弹层。
-            if (settings.users.size > 1) {
-                modal = OverlayState.UserPick(settings.current)
-            }
-        }
-    }
+    BootUserEffect(settings, userUi, overlays, lockUi)
 
-    // 空闲屏保与自动熄屏：每 2 秒看一次自上次输入过了多久（分钟级定时，2 秒精度足够）。
-    // 任务只在启动器前台时运行（MainActivity 的 onResume/onPause 维护 UiIdle.foreground）。
-    LaunchedEffect(settings.idleSaverMin, settings.sleepTimerMin, page, modalUpNow, lockOpen, modal is OverlayState.Setup) {
-        var sleeping = false
-        while (true) {
-            delay(2_000L)
-            if (!UiIdle.foreground) {
-                sleeping = false
-                continue
-            }
-            val idle = android.os.SystemClock.uptimeMillis() - UiIdle.last
-            if (settings.sleepTimerMin > 0 && !sleeping &&
-                idle >= settings.sleepTimerMin * 60_000L
-            ) {
-                sleeping = true
-                val r = PowerCtl.sleep(ctx)
-                if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
-                continue
-            }
-            if (!idleSaverOpen && settings.idleSaverMin > 0 &&
-                idle >= settings.idleSaverMin * 60_000L &&
-                page == Page.HOME && !modalUpNow && !lockOpen && modal !is OverlayState.Setup
-            ) {
-                idleSaverOpen = true
-            }
-        }
-    }
+    // 空闲屏保与自动熄屏。
+    IdleSaverEffect(ctx, settings, lockUi, overlays, page, modalUpNow)
 
     BackHandler(enabled = true) {
         if (lockOpen) {

@@ -149,7 +149,11 @@ def main() -> int:
     dispatch_block = ""
     for i, l in enumerate(key_lines):
         if re.search(r"^\s*fun\s+dispatchKey\s*\(", l):
-            dispatch_block = "\n".join(key_lines[i:])
+            end = next(
+                (j for j in range(i + 1, len(key_lines)) if "dispatchKey-end" in key_lines[j]),
+                len(key_lines),
+            )
+            dispatch_block = "\n".join(key_lines[i:end])
             break
     back_block = extract_indented_block(lines, r"^\s*BackHandler\s*\(enabled\s*=\s*true\)\s*\{")
     gone_block = extract_assignment_block(lines, r"^\s*val\s+overlaysGone\s*=")

@@ -1391,4 +1391,5 @@ internal class AppKeyHandler(
         if (!pageHandled) return false
         return true
     }
+    // dispatchKey-end（tools/check_overlays.py 扫描结束标记，勿删）
 }

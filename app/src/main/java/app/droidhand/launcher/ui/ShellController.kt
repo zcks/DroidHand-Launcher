@@ -48,6 +48,8 @@ internal class ShellController(
 ) {
     /** 由组合层刷新。 */
     var hideIme: () -> Unit = {}
+    /** 与 handleKey 同一处口径：当前是否有顶层弹层 / 锁屏 / 屏保 / 启动遮罩（由 AppRoot 刷新）。 */
+    var modalUpNow: () -> Boolean = { false }
 
     fun setHost(e: GameEntry, host: Host?) {
         Store.update { s ->
@@ -56,12 +58,6 @@ internal class ShellController(
             s.copy(hostOverride = m)
         }
     }
-
-    /** 与 handleKey 同一处口径：当前是否有顶层弹层/锁屏/屏保/启动遮罩。 */
-    private fun modalUpNow(): Boolean =
-        lockUi.lockOpen.value || overlays.modal.value != null ||
-            launch.launchOverlay.value != null || lockUi.idleSaverOpen.value ||
-            library.libSelect.value || library.pinItem.value != null
 
     // 短按 HOME / 系统 HOME 键：面板开着先收起；其余任何页面/弹层一律回到前端主页。
     // （锁屏和首启向导不在这里跳过，避免按 HOME 绕过。）
