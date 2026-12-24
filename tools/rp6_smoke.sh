@@ -99,7 +99,7 @@ sleep 0.6
 expect_focus 'app\.droidhand\.launcher.*MainActivity' "设置返回主页"
 
 step "资料库进出"
-"$R" tap 650 840 >/dev/null 2>&1 || true
+"$R" tap 594 806 >/dev/null 2>&1 || true
 sleep 1
 shot "04-library"
 "$R" key back >/dev/null 2>&1 || true
@@ -114,7 +114,7 @@ if [ "$CHECK_GAME" = 1 ]; then
   "$R" key left left left left left left left left left left >/dev/null 2>&1 || true
   sleep 0.4
   "$R" key A >/dev/null 2>&1 || true
-  sleep 2.5
+  sleep 4.0
   f="$(focus_now)"
   if echo "$f" | grep -qE 'dev\.nxnative\.android|dev\.bananative\.android|GameActivity'; then
     echo "OK   已进入宿主：$f"
