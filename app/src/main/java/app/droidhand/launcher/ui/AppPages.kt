@@ -404,6 +404,14 @@ internal fun AppPageContent(host: RenderHost) {
                     lastPadKey = null
                     page = Page.HOME
                 },
+                onCapturedKey = { code, down ->
+                    if (down) {
+                        padPressed[code] = true
+                        lastPadKey = code
+                    } else {
+                        padPressed.remove(code)
+                    }
+                },
             )
 
             Page.DETAIL -> detailGame?.let { g ->

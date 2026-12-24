@@ -27,6 +27,7 @@ import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.KeyLog
+import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.PadAxes
 import app.droidhand.launcher.data.ScanLog
@@ -58,8 +59,10 @@ class MainActivity : ComponentActivity() {
 
         super.onCreate(savedInstanceState)
         val viaHomeLaunch = intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
+        val resumePadTest = viaHomeLaunch && PadKeyCapture.mounted
         skipInitialLock = viaHomeLaunch && processHadAnyActivity
         processHadAnyActivity = true
+        if (resumePadTest) PadKeyCapture.requestHomeFlash()
         KeyLog.init(applicationContext)
         ScanLog.init(applicationContext)
         aliveInstances.incrementAndGet()
@@ -106,7 +109,13 @@ class MainActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        setContent { DroidHandApp(this, skipInitialLock) }
+        setContent {
+            DroidHandApp(
+                this,
+                skipInitialLock,
+                if (resumePadTest) app.droidhand.launcher.ui.Page.PAD else app.droidhand.launcher.ui.Page.HOME,
+            )
+        }
 
         // 屏幕点亮时通知前端弹解锁屏。
         // 整个 Activity 生命周期都注册：熄屏时系统会先把 Activity 走到 onStop，
@@ -253,8 +262,12 @@ class MainActivity : ComponentActivity() {
     private fun deliverNormalKey(event: KeyEvent): Boolean {
         // HOME 键：只保留短按回前端主页 / 关闭面板；长按 HOME 不再呼出快速设置（已改为右背键 M2）。
         if (event.keyCode == KeyEvent.KEYCODE_HOME && event.action == KeyEvent.ACTION_UP) {
-            KeyLog.write("act HOME up -> home/close quick")
-            KeyRouter.homeShortPress?.invoke()
+            if (PadKeyCapture.active) {
+                PadKeyCapture.forward(KeyEvent.KEYCODE_HOME, false)
+            } else {
+                KeyLog.write("act HOME up -> home/close quick")
+                KeyRouter.homeShortPress?.invoke()
+            }
         }
         // Root 门禁页（未通过时）优先吃掉全部按键：A/Enter 重检，B/Back 退出，其余吞掉。
         KeyRouter.gate?.let { gate ->
@@ -355,7 +368,19 @@ class MainActivity : ComponentActivity() {
             if (h != null) h() else KeyRouter.pendingOpenSettings = true
         }
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
-            KeyRouter.homeShortPress?.invoke()
+            if (PadKeyCapture.mounted) {
+                // 测试页优先：HOME 只点亮页面上的 HOME 键，不离开测试页。
+                KeyLog.write("act HOME intent while pad test -> stay")
+                val sink = PadKeyCapture.sink
+                if (sink != null) {
+                    sink(KeyEvent.KEYCODE_HOME, true)
+                    window.decorView.postDelayed({ sink(KeyEvent.KEYCODE_HOME, false) }, 180)
+                } else {
+                    PadKeyCapture.requestHomeFlash()
+                }
+            } else {
+                KeyRouter.homeShortPress?.invoke()
+            }
         }
     }
 

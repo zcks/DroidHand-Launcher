@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.HomeKeyMonitor
+import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.Liveness
@@ -54,11 +55,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false) {
+fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false, startPage: Page = Page.HOME) {
     val settings by Store.state.collectAsState()
     val ctx = LocalContext.current
     // 页面状态放在外层：主页保持原比例、其余页面收档的密度要跟着它变
-    val pageState = remember { mutableStateOf(Page.HOME) }
+    val pageState = remember { mutableStateOf(startPage) }
     val sfx = remember { Sfx(ctx) }
     DisposableEffect(sfx) { onDispose { sfx.release() } }
     LaunchedEffect(settings.sfxOn, settings.sfxMove, settings.sfxConfirm, settings.sfxBack) {
@@ -146,7 +147,10 @@ private fun AppRoot(
     // HOME 旁路监听依赖 root getevent：只在已授权时启动，关闭增强/未授权时停掉。
     LaunchedEffect(rootStatus) {
         if (rootStatus == RootEnhance.Status.GRANTED) {
-            HomeKeyMonitor.start { KeyRouter.homeShortPress?.invoke() }
+            HomeKeyMonitor.start {
+                // 手柄按键测试页打开时 HOME 交给测试页捕获，不触发回主页。
+                if (!PadKeyCapture.mounted) KeyRouter.homeShortPress?.invoke()
+            }
         } else {
             HomeKeyMonitor.stop()
         }

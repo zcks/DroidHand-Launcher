@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import app.droidhand.launcher.data.KeyLog
+import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.SteamGuide
 import app.droidhand.launcher.data.StreamState
 
@@ -71,6 +72,17 @@ class ScreenshotAccessibilityService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        // 手柄按键测试页打开时：M1/M2/HOME 都交给测试页捕获（不弹快速设置、不回桌面、不注入 Steam 键）。
+        if (PadKeyCapture.active) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_Z, KeyEvent.KEYCODE_BUTTON_C, KeyEvent.KEYCODE_HOME -> {
+                    if (!(event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0)) {
+                        PadKeyCapture.forward(event.keyCode, event.action == KeyEvent.ACTION_DOWN)
+                    }
+                    return true
+                }
+            }
+        }
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_Z -> {
                 // RP6 右背键 M2 = BTN_Z：快速设置面板。按下触发一次；面板已开会关闭。
