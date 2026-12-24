@@ -3,6 +3,7 @@ package app.droidhand.launcher.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,16 +17,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -96,6 +102,8 @@ private val ROW_PAD_START = 39.dp  // 690 + 39 = 729
 private val ROW_PAD_END = 39.dp    // 1742 - 39 = 1703
 private val ROW_H = 113.dp         // 普通行（线间距 113）
 private val ROW_H_HINT = 155.dp    // 带说明小字的行：113 主行 + 42 说明行（说明在主行下方，不挤动标签与值）
+/** 分区块标题（6×35 竖条 + 30sp 标题 + 上下留白）的估算高度，仅用于快速跳到屏外项时估算滚动距离。 */
+private val SECTION_H = 56.dp
 private val CARD_H = 126.dp
 private val CARD_BORDER = 6.dp
 private val CARD_RADIUS = 11.dp
@@ -416,8 +424,26 @@ fun SettingsScreen(
         )
     }
 
+    val density = LocalDensity.current
+    // 右侧行高不统一（普通 113 / 带说明 155 / 带分区标题），用每行估算高度辅助屏外跳转。
+    val rowHeightsPx = remember(rows, density) {
+        rows.map { r ->
+            val h = (if (r.hint != null) ROW_H_HINT else ROW_H) + if (r.section != null) SECTION_H else 0.dp
+            with(density) { h.roundToPx() }
+        }
+    }
+    var shownGroup by remember { mutableStateOf(groupIndex) }
+    // 选中项逻辑：高亮先在当前屏幕内上下移动，只有行（部分）超出可视区才滚动列表补差值；
+    // 切换分类时回到顶部。
     LaunchedEffect(groupIndex, selected, rows.size) {
-        if (rows.isNotEmpty()) state.scrollToItem(selected.coerceIn(0, rows.lastIndex))
+        if (rows.isEmpty()) return@LaunchedEffect
+        val target = selected.coerceIn(0, rows.lastIndex)
+        if (shownGroup != groupIndex) {
+            shownGroup = groupIndex
+            state.scrollToItem(0)
+        } else {
+            revealSelectedRow(state, target) { rowHeightsPx.getOrElse(it) { 0 } }
+        }
     }
 
     Column(Modifier.fillMaxSize().background(pageBg)) {
@@ -646,5 +672,44 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * 让选中行刚好进入可视区：已完全可见则不动；只露出一部分/刚好在屏外就滚动最小距离。
+ * 这样列表的焦点会先在当前屏幕内走，到边缘后内容才跟随滚动（而不是把选中行钉在顶部）。
+ */
+private suspend fun revealSelectedRow(
+    state: LazyListState,
+    target: Int,
+    heightPx: (Int) -> Int,
+) {
+    repeat(3) {
+        val info = state.layoutInfo
+        val top = info.viewportStartOffset
+        val bottom = info.viewportEndOffset
+        val vis = info.visibleItemsInfo.firstOrNull { it.index == target }
+        if (vis != null) {
+            val delta = when {
+                vis.offset < top -> vis.offset - top
+                vis.offset + vis.size > bottom -> vis.offset + vis.size - bottom
+                else -> return
+            }
+            state.animateScrollBy(delta.toFloat())
+            return
+        }
+        val first = info.visibleItemsInfo.firstOrNull()
+        val last = info.visibleItemsInfo.lastOrNull()
+        if (first == null || last == null) {
+            state.scrollToItem(target)
+            return
+        }
+        val h = heightPx(target).coerceAtLeast(1)
+        val delta = when {
+            target > last.index -> (last.offset + last.size - bottom).coerceAtLeast(0) + h
+            target < first.index -> first.offset - top - h
+            else -> return
+        }
+        state.animateScrollBy(delta.toFloat())
     }
 }
