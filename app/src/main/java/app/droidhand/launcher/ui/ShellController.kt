@@ -7,6 +7,7 @@ import app.droidhand.launcher.data.Caps
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameLauncher
 import app.droidhand.launcher.data.Host
+import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.LibKind
@@ -63,6 +64,8 @@ internal class ShellController(
     // 短按 HOME / 系统 HOME 键：面板开着先收起；其余任何页面/弹层一律回到前端主页。
     // （锁屏和首启向导不在这里跳过，避免按 HOME 绕过。）
     fun goHomeFromAnywhere() {
+        // 手柄按键测试页打开时 HOME 优先给测试页捕获，不触发回主页。
+        if (PadKeyCapture.mounted) return
         val changed = pageState.value != Page.HOME || modalUpNow()
         // 首启向导在 modal 里，但 HOME 不能跳过它（与锁屏一样保留）。
         val modal = overlays.modal.value
