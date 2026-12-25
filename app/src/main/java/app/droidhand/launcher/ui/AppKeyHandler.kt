@@ -232,8 +232,7 @@ internal class AppKeyHandler(
     /** 由组合层刷新：游玩统计行数（仅用于 Stats 弹层滚动上限）。 */
     var statsListSize: Int = 0
     private val modalUpNow: Boolean
-        get() = lockOpen || modal != null || launchOverlay != null || idleSaverOpen ||
-            libSelect || pinItem != null
+        get() = topOverlayUp(lockOpen, modal, launchOverlay, idleSaverOpen, libSelect, pinItem)
 
     /** 锁屏的一次按键（手柄键值或触摸 -100）：同键连续 N 次解锁（N = settings.unlockTaps）。 */
     fun lockPress(code: Int) {

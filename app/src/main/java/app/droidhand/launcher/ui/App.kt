@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -31,10 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.unit.dp
-import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.RootEnhance
-import app.droidhand.launcher.data.HomeKeyMonitor
-import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.Liveness
@@ -49,9 +45,7 @@ import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.Pinyin
 import app.droidhand.launcher.data.matchesSearch
 import app.droidhand.launcher.data.UiIdle
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -62,9 +56,7 @@ fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false, startPage
     val pageState = remember { mutableStateOf(startPage) }
     val sfx = remember { Sfx(ctx) }
     DisposableEffect(sfx) { onDispose { sfx.release() } }
-    LaunchedEffect(settings.sfxOn, settings.sfxMove, settings.sfxConfirm, settings.sfxBack) {
-        sfx.reload(settings)
-    }
+    SfxReloadEffect(settings, sfx)
     val cfg = LocalConfiguration.current
     val realDensity = LocalDensity.current.density
     // 用真实窗口像素尺寸算缩放。原来用 Configuration.screenWidthDp/HeightDp 反推，
@@ -137,29 +129,7 @@ private fun AppRoot(
     val mlHosts by MoonlightList.hosts.collectAsState()
     val rootStatus by RootEnhance.status.collectAsState()
 
-    // Root 增强：启动时若开关开着，在后台探测一次 su（不阻塞界面）；关闭时完全不调用 su。
-    // 运行中切换开关由设置页 handler 负责请求授权/清理状态，这里不再重复探测。
-    LaunchedEffect(Unit) {
-        if (settings.rootEnhance) {
-            withContext(Dispatchers.IO) { RootEnhance.available() }
-        }
-    }
-    // HOME 旁路监听依赖 root getevent：只在已授权时启动，关闭增强/未授权时停掉。
-    LaunchedEffect(rootStatus) {
-        if (rootStatus == RootEnhance.Status.GRANTED) {
-            HomeKeyMonitor.start {
-                // 手柄按键测试页打开时 HOME 交给测试页捕获，不触发回主页。
-                if (!PadKeyCapture.mounted) KeyRouter.homeShortPress?.invoke()
-            }
-        } else {
-            HomeKeyMonitor.stop()
-        }
-    }
-
-    // 有 Root 增强且已授权时自动打开启动遮罩的悬浮窗权限；没有则走窗口内遮罩兜底。
-    LaunchedEffect(Unit) {
-        LaunchCover.ensurePermission(ctx)
-    }
+    RootStartupEffects(ctx, settings, rootStatus)
 
     // 按域状态容器（ui/AppUiState.kt）。下面保留同名局部委托，页面与按键代码无需改动。
     val home = remember { HomeUiState() }
@@ -305,25 +275,9 @@ private fun AppRoot(
     var lockFade by lockUi.lockFade
     /** 空闲时钟屏保是否显示中；任意键/触摸唤醒。 */
     var idleSaverOpen by lockUi.idleSaverOpen
-    val imeController = LocalSoftwareKeyboardController.current
-    fun hideIme() {
-        // Compose 的 SoftwareKeyboardController.hide() 对部分系统输入法收不动；
-        // 传统 IMM + decorView 的 window token 是最兼容的隐藏方式，双保险都试。
-        try {
-            val imm = ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-            val view = (ctx as? android.app.Activity)?.window?.decorView
-            if (imm != null && view != null) {
-                imm.hideSoftInputFromWindow(view.windowToken, 0)
-            }
-        } catch (e: Exception) {
-        }
-        try {
-            imeController?.hide()
-        } catch (e: Exception) {
-        }
-    }
-    userCtrl.hideIme = { hideIme() }
-    shellCtrl.hideIme = { hideIme() }
+    val hideIme = rememberHideIme(ctx)
+    userCtrl.hideIme = hideIme
+    shellCtrl.hideIme = hideIme
     // 亮屏锁屏 + 解锁淡出计时。
     LockEffects(settings, overlays, lockUi)
     // 主页 → +：软件信息弹层（状态在 OverlayState.InfoGame / InfoApp）。
@@ -331,7 +285,7 @@ private fun AppRoot(
     var appSize by overlays.appSize
     var infoBusy by overlays.infoBusy
 
-    // dock → 商店只走自更新：清单 → 比 versionCode → 下载 → 校验 → 系统安装器（弹窗状态在 OverlayState.Update）。
+    // 自更新：清单 → 比 versionCode → 下载 → 校验 → 系统安装器（弹窗状态在 OverlayState.Update）。
     /** 更新说明正文的滚动位置：版本说明可能很长，用 ▲▼ 滚动查看。 */
     val updScrollState = rememberScrollState()
     /** 关于弹层正文滚动：长说明可上下滚动查看。 */
@@ -432,10 +386,8 @@ private fun AppRoot(
     // 相册系统删除回执 + MediaStore 变化监听。
     AlbumSystemEffects(ctx, page, scope, album, albumCtrl)
 
-    // 顶层弹层是否打开。与 handleKey 同一处判定，避免各处各写一遍漏掉新弹层。
-    val modalUpNow = lockOpen || modal != null ||
-        launchOverlay != null || idleSaverOpen || libSelect ||
-        pinItem != null
+    // 顶层弹层是否打开。与 handleKey 共用 topOverlayUp，避免各处各写一遍漏掉新弹层。
+    val modalUpNow = topOverlayUp(lockOpen, modal, launchOverlay, idleSaverOpen, libSelect, pinItem)
 
     // SettingsController 的组合期回调（每次重组刷新，不捕获过期快照）。
     settingsCtrl.openPick = { m -> pickerCtrl.open(m) }
@@ -446,7 +398,7 @@ private fun AppRoot(
     settingsCtrl.settingGroups = { groups }
     settingsCtrl.currentRows = { rows }
     settingsCtrl.versionLabelText = { versionLabel }
-    settingsCtrl.hideIme = { hideIme() }
+    settingsCtrl.hideIme = hideIme
     settingsCtrl.scrapeIntro = { g, force -> infoCtrl.scrapeIntro(g, force) }
     infoCtrl.homeTilesProvider = { homeTiles }
     shellCtrl.modalUpNow = { modalUpNow }
@@ -486,7 +438,7 @@ private fun AppRoot(
             storeUi, shopCtrl,
         )
     }
-    keyHandler.hideIme = { hideIme() }
+    keyHandler.hideIme = hideIme
     keyHandler.statsListSize = statsList.size
     handleKeyRef.value = keyHandler::handleKey
 
@@ -494,10 +446,7 @@ private fun AppRoot(
     // Dialogs that grab Compose focus (the rename field above all) leave the root unfocused when
     // they close, and then every hardware key dies with the UI still animating. Whenever the last
     // overlay is gone, hand focus back to the root box.
-    val overlaysGone = page != Page.DETAIL && !lockOpen &&
-        modal == null && !idleSaverOpen &&
-        launchOverlay == null &&
-        pinItem == null
+    val overlaysGone = overlaysGoneNow(page, lockOpen, modal, launchOverlay, idleSaverOpen, pinItem)
     RootFocusEffect(fr, overlaysGone)
 
     // 每次换一屏更新弹层都从正文顶部开始看（重试/发现新版本后不沿用上次滚动位置）。
@@ -583,7 +532,7 @@ private fun AppRoot(
         homeTiles, libColumns, libItems, shownLib, groups, rows, statsList, extraHosts, versionLabel,
         updScrollState, aboutScrollState,
     )
-    renderHost.hideIme = { hideIme() }
+    renderHost.hideIme = hideIme
     renderHost.lockPress = keyHandler::lockPress
 
     Box(

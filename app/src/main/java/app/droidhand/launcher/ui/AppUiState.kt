@@ -349,3 +349,31 @@ internal class LockUiState {
     /** 空闲时钟屏保是否显示中；任意键/触摸唤醒。 */
     val idleSaverOpen = mutableStateOf(false)
 }
+
+/**
+ * 顶层弹层是否占着按键（锁屏 / 叶子弹层 / 启动遮罩 / 空闲屏保 / 资料库多选 / 主页管理）。
+ * AppRoot、AppKeyHandler 与 ShellController 共用同一口径，新增弹层时只需改这里。
+ */
+internal fun topOverlayUp(
+    lockOpen: Boolean,
+    modal: OverlayState?,
+    launchOverlay: LaunchOverlayState?,
+    idleSaverOpen: Boolean,
+    libSelect: Boolean,
+    pinItem: LibItem?,
+): Boolean = lockOpen || modal != null || launchOverlay != null ||
+    idleSaverOpen || libSelect || pinItem != null
+
+/**
+ * 弹层/页内模态全部退场、可把焦点还给根布局（含详情页与主页管理页）。
+ * 与 [topOverlayUp] 同源；libSelect 是资料库页内多选态，不阻止根布局拿焦点。
+ */
+internal fun overlaysGoneNow(
+    page: Page,
+    lockOpen: Boolean,
+    modal: OverlayState?,
+    launchOverlay: LaunchOverlayState?,
+    idleSaverOpen: Boolean,
+    pinItem: LibItem?,
+): Boolean = page != Page.DETAIL && !lockOpen && modal == null &&
+    launchOverlay == null && !idleSaverOpen && pinItem == null

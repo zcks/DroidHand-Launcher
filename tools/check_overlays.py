@@ -189,6 +189,8 @@ def main() -> int:
 
     # modalUpNow 里出现的新状态必须登记到 OVERLAYS / SEALED_SLOT，避免新增弹层漏检。
     modal_rhs = modal_block.split("=", 1)[1] if "=" in modal_block else modal_block
+    # 判定可以收进共享函数（如 topOverlayUp(...)）：只核对作为参数传入的状态名，忽略函数名。
+    modal_rhs = re.sub(r"\b[a-z][A-Za-z0-9_]*(?=\s*\()", "", modal_rhs)
     modal_names = set(IDENT_RE.findall(modal_rhs))
     modal_names.discard("null")
     unknown = sorted(n for n in modal_names if n not in OVERLAYS and n != SEALED_SLOT)

@@ -11,6 +11,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import java.util.Locale
 
 /**
  * 用合成的最小合法 NUP / NX / NSP 容器验证三个解析器的成功路径与常见边界。
@@ -731,4 +732,672 @@ class ContainerFixturesTest {
             assertNull(info.icon)
         }
     }
+
+    // ---- 边缘路径：NUP ----------------------------------------------------
+
+    @Test
+    fun nupHandlesShiftedRecordTypesAndZeroPadding() {
+        val png = ContainerFixtures.PNG
+        // 1d904e10 之前的打包器把所有 record 类型号写得小 1：0→NACP 扁平表, 2→icon, 3→version, 4→name, 5→publisher。
+        val shifted = ContainerFixtures.concat(
+            ContainerFixtures.nupRecord(0, "flat".toByteArray(Charsets.UTF_8)),
+            ContainerFixtures.nupRecord(2, png),
+            ContainerFixtures.nupRecord(3, "1.4.2".toByteArray(Charsets.UTF_8)),
+            ContainerFixtures.nupRecord(4, "Shifted Title".toByteArray(Charsets.UTF_8)),
+            ContainerFixtures.nupRecord(5, "Shifted Publisher".toByteArray(Charsets.UTF_8)),
+            ByteArray(16), // 尾部零填充不应触发 shift 误判或越界
+        )
+        withFile("shifted.nup", ContainerFixtures.nup(listOf(
+            ContainerFixtures.NupPkgSpec(Nup.BASE, baseId, 0L, shifted)
+        ))) { f ->
+            val info = Nup.read(f)
+            assertNotNull(Nup.lastError, info)
+            assertEquals("Shifted Title", info!!.name)
+            assertEquals("Shifted Publisher", info.publisher)
+            assertEquals("1.4.2", info.versionText)
+            assertArrayEquals(png, info.icon)
+        }
+
+        // 标准 record 后跟零填充：shift 仍为 0，字段照常读出。
+        val padded = ContainerFixtures.concat(
+            ContainerFixtures.nupMeta(
+                3 to png,
+                4 to "2.0.0".toByteArray(Charsets.UTF_8),
+                5 to "Padded Title".toByteArray(Charsets.UTF_8),
+            ),
+            ByteArray(24),
+        )
+        withFile("padded.nup", ContainerFixtures.nup(listOf(
+            ContainerFixtures.NupPkgSpec(Nup.BASE, baseId, 0L, padded)
+        ))) { f ->
+            val info = Nup.read(f)
+            assertNotNull(Nup.lastError, info)
+            assertEquals("Padded Title", info!!.name)
+            assertEquals("2.0.0", info.versionText)
+            assertArrayEquals(png, info.icon)
+        }
+    }
+
+    @Test
+    fun nupIgnoresNonImageIconAndResyncsUnalignedRecords() {
+        val meta = ContainerFixtures.nupMeta(
+            3 to "not-an-image".toByteArray(Charsets.UTF_8),
+            4 to ByteArray(8),
+            5 to "No Icon Title".toByteArray(Charsets.UTF_8),
+        )
+        withFile("noicon.nup", ContainerFixtures.nup(listOf(
+            ContainerFixtures.NupPkgSpec(Nup.BASE, baseId, 0L, meta)
+        ))) { f ->
+            val info = Nup.read(f)
+            assertNotNull(Nup.lastError, info)
+            assertEquals("No Icon Title", info!!.name)
+            assertNull(info.icon)
+            assertNull(info.versionText)
+            assertEquals(0L, info.version)
+        }
+
+        // record 块前面多一个垃圾字节：records() 逐字节重同步后仍应读出图标与标题。
+        val late = ContainerFixtures.concat(
+            byteArrayOf(0x7F),
+            ContainerFixtures.nupMeta(
+                3 to ContainerFixtures.PNG,
+                5 to "Unaligned Title".toByteArray(Charsets.UTF_8),
+            ),
+        )
+        withFile("late.nup", ContainerFixtures.nup(listOf(
+            ContainerFixtures.NupPkgSpec(Nup.BASE, baseId, 0L, late)
+        ))) { f ->
+            val info = Nup.read(f)
+            assertNotNull(Nup.lastError, info)
+            assertEquals("Unaligned Title", info!!.name)
+            assertArrayEquals(ContainerFixtures.PNG, info.icon)
+        }
+    }
+
+    @Test
+    fun nupRejectsBadHeaderAndTocBounds() {
+        val meta = ContainerFixtures.nupMeta(5 to "Title".toByteArray(Charsets.UTF_8))
+        val valid = ContainerFixtures.nup(listOf(
+            ContainerFixtures.NupPkgSpec(Nup.BASE, baseId, 0L, meta)
+        ))
+
+        withFile("short.nup", ByteArray(0x40)) { f ->
+            assertNull(Nup.read(f))
+            assertEquals("short", Nup.lastError)
+        }
+        withFile("magic.nup", valid.copyOf().also { it[2] = 'X'.code.toByte() }) { f ->
+            assertNull(Nup.read(f))
+            assertEquals("no magic", Nup.lastError)
+        }
+        withFile("tocoff.nup", valid.copyOf().also { ContainerFixtures.put64(it, 8, 0L) }) { f ->
+            assertNull(Nup.read(f))
+            assertTrue(Nup.lastError.orEmpty(), Nup.lastError.orEmpty().startsWith("toc"))
+        }
+        withFile("tocsize.nup", valid.copyOf().also { ContainerFixtures.put64(it, 0x10, it.size + 1L) }) { f ->
+            assertNull(Nup.read(f))
+            assertTrue(Nup.lastError.orEmpty(), Nup.lastError.orEmpty().startsWith("toc"))
+        }
+        withFile("count.nup", valid.copyOf().also { ContainerFixtures.put32(it, 0x48, 4097L) }) { f ->
+            assertNull(Nup.read(f))
+            assertTrue(Nup.lastError.orEmpty(), Nup.lastError.orEmpty().startsWith("toc"))
+        }
+        withFile("overrun.nup", valid.copyOf().also {
+            // tocSize = 0x30 放不下 1 条 0x40 记录。
+            ContainerFixtures.put64(it, 0x10, 0x30L)
+        }) { f ->
+            assertNull(Nup.read(f))
+            assertEquals("toc metadata overruns toc/len", Nup.lastError)
+        }
+    }
+
+    @Test
+    fun nupNacpLocalizationAndDottedEdges() {
+        assertNull(Nup.nacpLocalized(ByteArray(0x10), false))
+        assertNull(Nup.nacpLocalized(ByteArray(0x300), false))
+        assertNull(Nup.nacpLocalized(ByteArray(0x300), true))
+
+        // 只手写槽 0（en-US）与槽 1（en-GB）。
+        val d = ByteArray(0x600)
+        fun putText(off: Int, s: String) {
+            val b = s.toByteArray(Charsets.UTF_8)
+            System.arraycopy(b, 0, d, off, b.size)
+        }
+        putText(0, "English Title")
+        putText(0x200, "English Pub")
+        putText(0x300, "British Title")
+        putText(0x500, "British Pub")
+
+        val prev = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.US)
+            assertEquals(listOf(0), Nup.localeSlots())
+            assertEquals("English Title", Nup.nacpLocalized(d, false))
+            assertEquals("English Pub", Nup.nacpLocalized(d, true))
+
+            Locale.setDefault(Locale.UK)
+            assertEquals(listOf(1, 0), Nup.localeSlots())
+            assertEquals("British Title", Nup.nacpLocalized(d, false))
+            assertEquals("British Pub", Nup.nacpLocalized(d, true))
+
+            // 中文系统优先槽 14，但这里表只到槽 1：应回退到英文槽 0。
+            Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
+            assertEquals(listOf(14, 0), Nup.localeSlots())
+            assertEquals("English Title", Nup.nacpLocalized(d, false))
+
+            Locale.setDefault(Locale.TRADITIONAL_CHINESE)
+            assertEquals(listOf(13, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.JAPAN)
+            assertEquals(listOf(2, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.KOREA)
+            assertEquals(listOf(12, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.CANADA_FRENCH)
+            assertEquals(listOf(9, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.GERMANY)
+            assertEquals(listOf(4, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.forLanguageTag("es-MX"))
+            assertEquals(listOf(5, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.forLanguageTag("es-ES"))
+            assertEquals(listOf(6, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.forLanguageTag("pt-BR"))
+            assertEquals(listOf(15, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.forLanguageTag("pt-PT"))
+            assertEquals(listOf(10, 0), Nup.localeSlots())
+            Locale.setDefault(Locale.ROOT)
+            assertEquals(listOf(0), Nup.localeSlots())
+        } finally {
+            Locale.setDefault(prev)
+        }
+
+        // 控制字符 / 纯数字标题应跳过。
+        val bad = ByteArray(0x300).also {
+            it[0] = 1
+            it[1] = 'A'.code.toByte()
+        }
+        assertNull(Nup.nacpLocalized(bad, false))
+        val digits = ByteArray(0x300).also { "12345".toByteArray().copyInto(it) }
+        assertNull(Nup.nacpLocalized(digits, false))
+
+        assertEquals("0.0.0", Nup.dotted(0L))
+        assertEquals("2.0.1", Nup.dotted(0x00020001L))
+        assertEquals("258.3.4", Nup.dotted(0x01020304L))
+    }
+
+    // ---- 边缘路径：NSP / XCI ----------------------------------------------
+
+    @Test
+    fun nspRejectsRetailEncryptedAndEmptyBundles() {
+        val meta = ContainerFixtures.ncaMeta(ContainerFixtures.cnmt(baseId, 0x00010203L, 0x80))
+        val retail = ContainerFixtures.nca(
+            2, baseId,
+            listOf(
+                "control.nacp" to ContainerFixtures.nacp16("Encrypted", "Pub"),
+                "icon_AmericanEnglish.dat" to ContainerFixtures.PNG,
+            ),
+            magic = "XXXX",
+        )
+        withFile("retail.nsp", ContainerFixtures.nsp(listOf("control.nca" to retail))) { f ->
+            assertNull(Nsp.read(f))
+            assertEquals("retail", Nsp.lastError)
+        }
+        // 明文 Meta + 加密 Control：仍整体放弃。
+        withFile("mixed.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to retail))) { f ->
+            assertNull(Nsp.read(f))
+            assertEquals("retail", Nsp.lastError)
+        }
+        withFile("noca.nsp", ContainerFixtures.nsp(listOf("readme.txt" to "hi".toByteArray()))) { f ->
+            assertNull(Nsp.read(f))
+            assertEquals("no nca", Nsp.lastError)
+        }
+    }
+
+    @Test
+    fun nspRejectsMalformedPfs0Tables() {
+        val meta = ContainerFixtures.ncaMeta(ContainerFixtures.cnmt(baseId, 0x00010203L, 0x80))
+        val valid = ContainerFixtures.nsp(listOf("meta.nca" to meta))
+
+        fun rejects(name: String, bytes: ByteArray) {
+            withFile(name, bytes) { f ->
+                assertNull(name, Nsp.read(f))
+                assertEquals(name, "no container table", Nsp.lastError)
+            }
+        }
+        rejects("badmagic.nsp", valid.copyOf().also { it[0] = 'X'.code.toByte() })
+        rejects("zerocount.nsp", valid.copyOf().also { ContainerFixtures.put32(it, 4, 0L) })
+        rejects("bigcount.nsp", valid.copyOf().also { ContainerFixtures.put32(it, 4, 4097L) })
+        rejects("zerostr.nsp", valid.copyOf().also { ContainerFixtures.put32(it, 8, 0L) })
+        rejects("hugestr.nsp", valid.copyOf().also { ContainerFixtures.put32(it, 8, (1L shl 20) + 1) })
+        // 4096 条记录的表远超这个几 KB 的文件长度。
+        rejects("bigtable.nsp", valid.copyOf().also { ContainerFixtures.put32(it, 4, 4096L) })
+        // 名字偏移落在字符串表之外 → 该条被跳过 → 空表。
+        rejects("badname.nsp", valid.copyOf().also { ContainerFixtures.put32(it, 0x10 + 16, 0xFFFFL) })
+        // 数据偏移越过文件尾。
+        rejects("badoff.nsp", valid.copyOf().also { ContainerFixtures.put64(it, 0x10, valid.size.toLong() + 0x100) })
+        // 数据长度越过文件尾。
+        rejects("badsize.nsp", valid.copyOf().also { ContainerFixtures.put64(it, 0x18, 0x7FFFFFL) })
+    }
+
+    @Test
+    fun nspControlFallsBackWhenIconOrNacpIsUnusable() {
+        val meta = ContainerFixtures.ncaMeta(ContainerFixtures.cnmt(baseId, 0x00010203L, 0x80))
+
+        // 图标不是图片：忽略图标，标题仍解析。
+        val badIcon = ContainerFixtures.ncaControl(
+            baseId,
+            ContainerFixtures.nacp16("Bad Icon Game", "Pub", "1.0.0"),
+            icon = "hello world".toByteArray(Charsets.UTF_8),
+        )
+        withFile("badicon.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to badIcon))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertEquals("Bad Icon Game", info!!.name)
+            assertNull(info.icon)
+            assertEquals("1.0.0", info.versionText)
+        }
+
+        // 未知语言的图标文件名：退回 icons.first()。
+        val unknownLang = ContainerFixtures.ncaControl(
+            baseId,
+            ContainerFixtures.nacp16("Unknown Lang", "Pub"),
+            icon = ContainerFixtures.PNG,
+            iconName = "icon_Klingon.dat",
+        )
+        withFile("unknownlang.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to unknownLang))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertEquals("Unknown Lang", info!!.name)
+            assertNotNull(info.icon)
+            assertEquals("png", info.iconExt)
+        }
+
+        // 截断的 NACP（< 0x300）：标题/发行商/版本读不出，版本回退 CNMT 的 1.2.3。
+        val shortNacp = ContainerFixtures.ncaControl(baseId, ByteArray(0x100))
+        withFile("shortnacp.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to shortNacp))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertNull(info!!.name)
+            assertNull(info.publisher)
+            assertEquals("1.2.3", info.versionText)
+        }
+
+        // 版本字符串超出 4 段：视为无效，回退 CNMT 版本。
+        val badVersion = ContainerFixtures.ncaControl(
+            baseId,
+            ContainerFixtures.nacp16("Bad Ver", "Pub", "1.2.3.4.5"),
+        )
+        withFile("badver.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to badVersion))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertEquals("Bad Ver", info!!.name)
+            assertEquals("1.2.3", info.versionText)
+        }
+    }
+
+    @Test
+    fun nspPicksLocaleIconAndScansSectionAfterBrokenHashLayer() {
+        val meta = ContainerFixtures.ncaMeta(ContainerFixtures.cnmt(baseId, 0x00010203L, 0x80))
+        val control = ContainerFixtures.nca(
+            2, baseId,
+            listOf(
+                "control.nacp" to ContainerFixtures.nacp16("Locale Icon", "Pub"),
+                "icon_Japanese.dat" to ContainerFixtures.PNG,
+                "icon_AmericanEnglish.dat" to ContainerFixtures.JPEG,
+            ),
+        )
+        val prev = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.US)
+            withFile("icon-us.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to control))) { f ->
+                val info = Nsp.read(f)
+                assertNotNull(Nsp.lastError, info)
+                assertNotNull(info!!.icon)
+                assertEquals("jpg", info.iconExt)
+            }
+            Locale.setDefault(Locale.JAPAN)
+            withFile("icon-jp.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to control))) { f ->
+                val info = Nsp.read(f)
+                assertNotNull(Nsp.lastError, info)
+                assertNotNull(info!!.icon)
+                assertEquals("png", info.iconExt)
+            }
+        } finally {
+            Locale.setDefault(prev)
+        }
+
+        // hash layer 偏移损坏：跳过 hash 路径，靠 section 内 0x10 对齐扫描找到 0x200 处的 PFS0。
+        val layered = ContainerFixtures.nca(
+            2, baseId,
+            listOf(
+                "control.nacp" to ContainerFixtures.nacp16("Scan Fallback", "Pub", "3.0.0"),
+                "icon_AmericanEnglish.dat" to ContainerFixtures.PNG,
+            ),
+            layered = true,
+        ).copyOf().also { ContainerFixtures.put64(it, 0x408 + 0x28, 0x100000L) }
+        withFile("scan.nsp", ContainerFixtures.nsp(listOf("meta.nca" to meta, "control.nca" to layered))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertEquals("Scan Fallback", info!!.name)
+            assertEquals("3.0.0", info.versionText)
+            assertNotNull(info.icon)
+        }
+    }
+
+    @Test
+    fun nspRomfsHandlesNestedCyclicAndTooDeepDirs() {
+        val meta = ContainerFixtures.ncaMeta(ContainerFixtures.cnmt(baseId, 0x00010203L, 0x80))
+        fun controlAt(depth: Int, cycle: Boolean, title: String, version: String): ByteArray {
+            val fs = ContainerFixtures.romfsNested(
+                depth, cycle,
+                listOf(
+                    "control.nacp" to ContainerFixtures.nacp16(title, "Pub", version),
+                    "icon_AmericanEnglish.dat" to ContainerFixtures.PNG,
+                ),
+            )
+            return ContainerFixtures.ncaWithSection(2, baseId, fs)
+        }
+        // 3 层嵌套 + 最深目录指回 root：防环后文件仍可读。
+        withFile("nested.nsp", ContainerFixtures.nsp(listOf(
+            "meta.nca" to meta, "control.nca" to controlAt(3, cycle = true, title = "Nested", version = "1.5.0")
+        ))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertEquals("Nested", info!!.name)
+            assertEquals("1.5.0", info.versionText)
+            assertNotNull(info.icon)
+        }
+        // 10 层子目录超过 depth=8 上限：控制文件读不到，只剩 Meta 版本。
+        withFile("deep.nsp", ContainerFixtures.nsp(listOf(
+            "meta.nca" to meta, "control.nca" to controlAt(10, cycle = false, title = "Too Deep", version = "9.9.9")
+        ))) { f ->
+            val info = Nsp.read(f)
+            assertNotNull(Nsp.lastError, info)
+            assertNull(info!!.name)
+            assertNull(info.icon)
+            assertEquals("1.2.3", info.versionText)
+        }
+    }
+
+    @Test
+    fun nspXciRejectsMissingSecurePartitionAndBadHead() {
+        val root = ContainerFixtures.hfs0(listOf("normal" to "not-a-secure-partition".toByteArray()))
+        val noSecure = ByteArray(0x1000 + root.size).also {
+            ContainerFixtures.writeAscii(it, 0x100, "HEAD")
+            ContainerFixtures.put64(it, 0x130, 0x1000L)
+            ContainerFixtures.put64(it, 0x138, root.size.toLong())
+            System.arraycopy(root, 0, it, 0x1000, root.size)
+        }
+        withFile("nosecure.xci", noSecure) { f ->
+            assertNull(Nsp.read(f))
+            assertEquals("no container table", Nsp.lastError)
+        }
+        // HEAD 魔数不在 0x100 / 0x1100：认不出 XCI。
+        withFile("nohead.xci", noSecure.copyOf().also { it[0x100] = 'X'.code.toByte() }) { f ->
+            assertNull(Nsp.read(f))
+            assertEquals("no container table", Nsp.lastError)
+        }
+        withFile("game.bin", noSecure) { f ->
+            assertNull(Nsp.read(f))
+            assertEquals("no container table", Nsp.lastError)
+        }
+    }
+
+    // ---- 边缘路径：NX ------------------------------------------------------
+
+    @Test
+    fun nxFallsBackToOlderHeaderCopy() {
+        val valid = ContainerFixtures.nx(
+            apps = listOf(
+                ContainerFixtures.NxAppSpec(
+                    appId = baseId,
+                    name = "Header Fallback",
+                    snaps = listOf(ContainerFixtures.NxSnapSpec(type = 0, version = 0x00010000L, display = "1.0.0")),
+                )
+            )
+        )
+        // 副本 A 代数更高但目录哈希不匹配 → 应退回副本 B。
+        val badNewer = valid.copyOf().also {
+            ContainerFixtures.put64(it, 216, 2L)
+            it[120] = (it[120].toInt() xor 1).toByte()
+            ContainerFixtures.refreshHeaderCrc(it, 0)
+        }
+        withFile("older-copy.nx", badNewer) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("Header Fallback", info!!.name)
+            assertEquals("0100ABCDEF120000", info.titleId)
+        }
+        // 副本 A 保留区损坏（CRC 也失效）→ 直接用副本 B。
+        val badCrc = valid.copyOf().also { it[230] = 1 }
+        withFile("bad-crc.nx", badCrc) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("Header Fallback", info!!.name)
+        }
+    }
+
+    @Test
+    fun nxHandlesUnknownSnapsAddonFlagsAndVersionFallback() {
+        val bytes = ContainerFixtures.nx(
+            apps = listOf(
+                ContainerFixtures.NxAppSpec(
+                    appId = baseId,
+                    name = "Snap Edges",
+                    snaps = listOf(
+                        ContainerFixtures.NxSnapSpec(type = 0, version = 0x00020301L, display = null),
+                        ContainerFixtures.NxSnapSpec(type = 9, version = 0x00090000L, display = "9.0.0"),
+                        ContainerFixtures.NxSnapSpec(type = 4, version = 0x00030000L, display = null),
+                        ContainerFixtures.NxSnapSpec(
+                            type = 2, version = 0x00000100L, display = null,
+                            contentId = addonId, addonContentIdFlag = false,
+                        ),
+                    ),
+                )
+            )
+        )
+        withFile("snap-edges.nx", bytes) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertTrue(info!!.game)
+            assertEquals(listOf(Nx.BASE, Nx.UPDATE, Nx.ADDON), info.parts.map { it.kind })
+            // 未知类型 9 被跳过，不会抬高版本。
+            assertEquals(0x00030000L, info.version)
+            // 没有展示版本时退回 dotted(version)。
+            assertEquals("3.0.0", info.versionText)
+            // 未带 addon flag 时即使写了 contentId 也不采用。
+            assertNull(info.parts[2].contentId)
+            // type 4 是更新但非 standalone（只有 type 3 才是）。
+            assertFalse(info.parts[1].standalone)
+        }
+    }
+
+    @Test
+    fun nxIgnoresBrokenOrInvalidMedia() {
+        val base = ContainerFixtures.nx(
+            apps = listOf(
+                ContainerFixtures.NxAppSpec(
+                    appId = baseId,
+                    name = "Media Edge",
+                    snaps = listOf(ContainerFixtures.NxSnapSpec(type = 0, version = 0x00010000L, display = "1.0.0")),
+                    appIconRecord = 0,
+                )
+            ),
+            media = listOf(ContainerFixtures.NxMediaSpec(1, ContainerFixtures.PNG)),
+        )
+        // 载荷被改 → sha256 不匹配，图标丢弃但元数据照常。
+        withFile("badsha.nx", base.copyOf().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("Media Edge", info!!.name)
+            assertNull(info.icon)
+        }
+        // 记录类型既不是 1 也不是 2 → 跳过。
+        withFile("badtype.nx", base.copyOf().also {
+            val bb = ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN)
+            val rec = bb.getLong(40).toInt() + 32
+            bb.putShort(rec, 7)
+        }) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("Media Edge", info!!.name)
+            assertNull(info.icon)
+        }
+        // media count 为 0 / 超出 65535 → Media 区无效。
+        for ((name, count) in listOf("zero.nx" to 0, "hugecount.nx" to 70000)) {
+            withFile(name, base.copyOf().also {
+                val bb = ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN)
+                bb.putInt(bb.getLong(40).toInt() + 16, count)
+            }) { f ->
+                val info = Nx.read(f)
+                assertNotNull(Nx.lastError, info)
+                assertNull(info!!.icon)
+                assertEquals("Media Edge", info.name)
+            }
+        }
+        // 载荷不是图片（类型正确的记录）→ icon null。
+        val notImage = ContainerFixtures.nx(
+            apps = listOf(
+                ContainerFixtures.NxAppSpec(
+                    appId = baseId,
+                    name = "Not Image",
+                    snaps = listOf(ContainerFixtures.NxSnapSpec(type = 0, version = 0L)),
+                    appIconRecord = 0,
+                )
+            ),
+            media = listOf(ContainerFixtures.NxMediaSpec(1, "plain text payload".toByteArray())),
+        )
+        withFile("notimage.nx", notImage) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("Not Image", info!!.name)
+            assertNull(info.icon)
+        }
+    }
+
+    @Test
+    fun nxCatalogBoundsFallbacksAndErrors() {
+        val valid = ContainerFixtures.nx(
+            apps = listOf(
+                ContainerFixtures.NxAppSpec(
+                    appId = baseId,
+                    name = null,
+                    publisher = "Pub",
+                    snaps = listOf(
+                        ContainerFixtures.NxSnapSpec(type = 0, version = 0x00010000L, display = "1.0.0"),
+                        ContainerFixtures.NxSnapSpec(type = 3, version = 0x00020000L, display = "2.0.0"),
+                    ),
+                    shownIndex = 0,
+                    localized = listOf(ContainerFixtures.NxLocSpec(title = "Localized Name")),
+                )
+            )
+        )
+        withFile("valid.nx", valid) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("Localized Name", info!!.name)
+            assertEquals("1.0.0", info.versionText)
+        }
+        // 指名快照越界 → 退回最新展示版本。
+        val shownOut = mutateNxCatalog(valid) { bb, _ -> bb.putInt(128 + 68, 50) }
+        withFile("shown.nx", shownOut) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("2.0.0", info!!.versionText)
+        }
+        // 应用的本地化范围越界 → 退回整张 localised 表。
+        val locRange = mutateNxCatalog(valid) { bb, _ ->
+            bb.putInt(128 + 48, 0)
+            bb.putInt(128 + 52, 999)
+        }
+        withFile("locrange.nx", locRange) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("Localized Name", info!!.name)
+        }
+        // 字符串偏移越过池尾 → catalog string。
+        val poolOver = mutateNxCatalog(valid) { bb, _ ->
+            val poolSize = bb.getLong(104).toInt()
+            bb.putInt(128 + 28, poolSize + 1)
+            bb.putInt(128 + 32, 2)
+        }
+        withFile("pool.nx", poolOver) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("catalog string", Nx.lastError)
+        }
+        // 目录魔数错 → bad catalog。
+        val badMagic = mutateNxCatalog(valid) { _, cat -> cat[0] = 'X'.code.toByte() }
+        withFile("catmagic.nx", badMagic) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("bad catalog", Nx.lastError)
+        }
+        // 目录头版本错 → bad catalog header。
+        val badHdr = mutateNxCatalog(valid) { bb, _ -> bb.putShort(4, 2) }
+        withFile("cathdr.nx", badHdr) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("bad catalog header", Nx.lastError)
+        }
+        // 应用数为 0 → catalog counts。
+        val zeroApps = mutateNxCatalog(valid) { bb, _ -> bb.putInt(20, 0) }
+        withFile("zeroapps.nx", zeroApps) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("catalog counts", Nx.lastError)
+        }
+    }
+
+    @Test
+    fun nxRejectsShortBadMagicAndZeroAppId() {
+        withFile("short.nx", ByteArray(4096 + 255)) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("short", Nx.lastError)
+        }
+        withFile("nomagic.nx", ByteArray(8192)) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("no magic", Nx.lastError)
+        }
+        val zeroApp = ContainerFixtures.nx(
+            apps = listOf(
+                ContainerFixtures.NxAppSpec(
+                    appId = 0L,
+                    snaps = listOf(ContainerFixtures.NxSnapSpec(type = 0, version = 0L)),
+                )
+            )
+        )
+        withFile("zeroid.nx", zeroApp) { f ->
+            assertNull(Nx.read(f))
+            assertEquals("no app id", Nx.lastError)
+        }
+    }
+
+    @Test
+    fun nxPicksFirstBaseAppAmongMultipleApps() {
+        val dlcId = 0x0100ABCDEF121001L
+        val bytes = ContainerFixtures.nx(
+            apps = listOf(
+                ContainerFixtures.NxAppSpec(
+                    appId = dlcId,
+                    baseFlag = false,
+                    name = "DLC Entry",
+                    snaps = listOf(
+                        ContainerFixtures.NxSnapSpec(
+                            type = 2, version = 0x00000100L,
+                            contentId = dlcId, addonContentIdFlag = true,
+                        )
+                    ),
+                ),
+                ContainerFixtures.NxAppSpec(
+                    appId = baseId,
+                    baseFlag = true,
+                    name = "Real Base",
+                    snaps = listOf(ContainerFixtures.NxSnapSpec(type = 0, version = 0x00010000L, display = "1.0.0")),
+                ),
+            )
+        )
+        withFile("multi-app.nx", bytes) { f ->
+            val info = Nx.read(f)
+            assertNotNull(Nx.lastError, info)
+            assertEquals("0100ABCDEF120000", info!!.titleId)
+            assertEquals("Real Base", info.name)
+            assertTrue(info.game)
+            assertEquals(1, info.parts.size)
+        }
+    }
+
 }

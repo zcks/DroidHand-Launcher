@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.droidhand.launcher.PerfHudService
@@ -27,15 +28,18 @@ import app.droidhand.launcher.data.AppList
 import app.droidhand.launcher.data.AutoCovers
 import app.droidhand.launcher.data.Gallery
 import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.Library
 import app.droidhand.launcher.data.MoonlightList
+import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.PowerCtl
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
+import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.SteamList
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.UiIdle
@@ -651,6 +655,65 @@ internal fun IdleSaverEffect(
             ) {
                 lockUi.idleSaverOpen.value = true
             }
+        }
+    }
+}
+
+/** 启动期 Root 增强探测、HOME 旁路监听开关与启动遮罩悬浮窗权限。 */
+@Composable
+internal fun RootStartupEffects(
+    ctx: Context,
+    settings: Settings,
+    rootStatus: RootEnhance.Status,
+) {
+    // 启动时若开关开着，在后台探测一次 su（不阻塞界面）；关闭时完全不调用 su。
+    // 运行中切换开关由设置页 handler 负责请求授权/清理状态，这里不再重复探测。
+    LaunchedEffect(Unit) {
+        if (settings.rootEnhance) {
+            withContext(Dispatchers.IO) { RootEnhance.available() }
+        }
+    }
+    // HOME 旁路监听依赖 root getevent：只在已授权时启动，关闭增强/未授权时停掉。
+    LaunchedEffect(rootStatus) {
+        if (rootStatus == RootEnhance.Status.GRANTED) {
+            HomeKeyMonitor.start {
+                // 手柄按键测试页打开时 HOME 交给测试页捕获，不触发回主页。
+                if (!PadKeyCapture.mounted) KeyRouter.homeShortPress?.invoke()
+            }
+        } else {
+            HomeKeyMonitor.stop()
+        }
+    }
+    // 有 Root 增强且已授权时自动打开启动遮罩的悬浮窗权限；没有则走窗口内遮罩兜底。
+    LaunchedEffect(Unit) {
+        LaunchCover.ensurePermission(ctx)
+    }
+}
+
+/** 音效槽位变化时重载。 */
+@Composable
+internal fun SfxReloadEffect(settings: Settings, sfx: Sfx) {
+    LaunchedEffect(settings.sfxOn, settings.sfxMove, settings.sfxConfirm, settings.sfxBack, settings.sfxPack) {
+        sfx.reload(settings)
+    }
+}
+
+/** 组合层收起输入法（IMM + SoftwareKeyboardController 双保险）。 */
+@Composable
+internal fun rememberHideIme(ctx: Context): () -> Unit {
+    val imeController = LocalSoftwareKeyboardController.current
+    return {
+        try {
+            val imm = ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            val view = (ctx as? android.app.Activity)?.window?.decorView
+            if (imm != null && view != null) {
+                imm.hideSoftInputFromWindow(view.windowToken, 0)
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            imeController?.hide()
+        } catch (_: Exception) {
         }
     }
 }

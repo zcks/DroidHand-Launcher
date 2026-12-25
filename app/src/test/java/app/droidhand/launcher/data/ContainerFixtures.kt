@@ -224,6 +224,74 @@ internal object ContainerFixtures {
     }
 
     /**
+     * 最小 RomFS 目录链：root → 子目录 … 共 [depth] 层子目录，文件挂在最深目录；
+     * [cycle] 为 true 时最深目录的 child 指回 root（验证 visited 防环）。
+     */
+    fun romfsNested(depth: Int, cycle: Boolean, entries: List<Pair<String, ByteArray>>): ByteArray {
+        require(entries.isNotEmpty())
+        val dirCount = depth + 1
+        val dirMetaOff = 0x50
+        val dirMetaSize = 0x18 * dirCount
+        val fileMetaOff = align16(dirMetaOff + dirMetaSize)
+        val metas = entries.map { (name, data) -> name.toByteArray(Charsets.UTF_8) to data }
+        val fileMetaSize = metas.sumOf { 0x20 + it.first.size }
+        val dataOff = align16(fileMetaOff + fileMetaSize)
+        val dataTotal = entries.sumOf { it.second.size }
+        val out = ByteArray(dataOff + dataTotal)
+        put64(out, 0, 0x50)
+        put64(out, 0x18, dirMetaOff.toLong())
+        put64(out, 0x20, dirMetaSize.toLong())
+        put64(out, 0x38, fileMetaOff.toLong())
+        put64(out, 0x40, fileMetaSize.toLong())
+        put64(out, 0x48, dataOff.toLong())
+        for (i in 0 until dirCount) {
+            val at = dirMetaOff + i * 0x18
+            val child = when {
+                i < depth -> ((i + 1) * 0x18).toLong()
+                cycle -> 0L
+                else -> 0xFFFFFFFFL
+            }
+            put32(out, at + 8, child)
+            put32(out, at + 12, if (i == depth) 0L else 0xFFFFFFFFL)
+        }
+        var fpos = 0
+        var dataRel = 0L
+        for ((i, meta) in metas.withIndex()) {
+            val (nameBytes, data) = meta
+            val entryLen = 0x20 + nameBytes.size
+            val at = fileMetaOff + fpos
+            val next = if (i + 1 < metas.size) (fpos + entryLen).toLong() else 0xFFFFFFFFL
+            put32(out, at + 4, next)
+            put64(out, at + 8, dataRel)
+            put64(out, at + 16, data.size.toLong())
+            put32(out, at + 28, nameBytes.size.toLong())
+            System.arraycopy(nameBytes, 0, out, at + 32, nameBytes.size)
+            System.arraycopy(data, 0, out, dataOff + dataRel.toInt(), data.size)
+            fpos += entryLen
+            dataRel += data.size
+        }
+        return out
+    }
+
+    /** 直接用给定 section 字节拼一个明文 NCA（用于自定义文件系统布局）。 */
+    fun ncaWithSection(
+        contentType: Int,
+        programId: Long,
+        section: ByteArray,
+        magic: String = "NCA3",
+    ): ByteArray {
+        val header = ByteArray(0xC00)
+        writeAscii(header, 0x200, magic)
+        header[0x205] = contentType.toByte()
+        put64(header, 0x210, programId)
+        val startBlk = 6 // 0xC00
+        val endBlk = startBlk + (section.size + 0x1FF) / 0x200
+        put32(header, 0x240, startBlk.toLong())
+        put32(header, 0x244, endBlk.toLong())
+        return header + section
+    }
+
+    /**
      * 明文 NCA：0xC00 头 + 单个 section（默认 section 起点直接是 PFS0；
      * layered=true 时走 HierarchicalSha256Data 的 layer 偏移路径；
      * romfs=true 改用 RomFS，ivfc=true 时再包一层 IVFC hashData 偏移）。
