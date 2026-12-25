@@ -19,8 +19,11 @@ import app.droidhand.launcher.data.SharedGames
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.StorageUsage
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.nextSfxPack
+import app.droidhand.launcher.data.sfxPackLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,6 +81,18 @@ internal class SettingsController(
                 openPick("sfx_back")
                 return
             }
+            row.action == "sfx_pack" -> {
+                val next = nextSfxPack(Store.state.value.sfxPack)
+                Store.update { it.copy(sfxPack = next) }
+                sfx.reload(Store.state.value)
+                // SoundPool 加载是异步的，稍等一拍再播确认音，保证切换后可立即试听
+                scope.launch {
+                    delay(180)
+                    sfx.play(Slot.CONFIRM)
+                }
+                toast(ctx, "已切换到「${sfxPackLabel(next)}」音效")
+                return
+            }
         }
         val s = Store.state.value
         sfx.play(Slot.CONFIRM)
@@ -89,7 +104,7 @@ internal class SettingsController(
             }
             "sfx_reset" -> {
                 Store.clearSounds()
-                toast(ctx, "已恢复内置音效")
+                toast(ctx, "已清空自定义音效，使用当前内置方案")
             }
             "lock_on_wake" -> {
                 val on = !s.lockOnWake

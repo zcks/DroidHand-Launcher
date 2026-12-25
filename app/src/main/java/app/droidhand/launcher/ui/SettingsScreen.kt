@@ -50,6 +50,8 @@ import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
+import app.droidhand.launcher.data.sfxPackLabel
+import app.droidhand.launcher.data.sfxPackShortLabel
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.statsFor
 
@@ -198,25 +200,33 @@ fun settingsGroups(
                 ))
                 add(SettingRow("sfx_on", "音效总开关", if (s.sfxOn) "开" else "关", "sfx_on", section = "音效", isSwitch = true))
                 add(SettingRow(
+                    "sfx_pack", "音效方案", sfxPackLabel(s.sfxPack), "sfx_pack",
+                    hint = "内置五套原创合成音效：清透（默认）/ 柔和 / 复古 / 极简 / 电子；切换后立即试听，自定义单槽位优先",
+                ))
+                val builtinLabel = "内置 · " + sfxPackShortLabel(s.sfxPack)
+                add(SettingRow(
                     "sfx_move", "移动音效",
-                    if (s.sfxMove != null) "自定义" else "内置默认", "sfx_move",
+                    if (s.sfxMove != null) "自定义" else builtinLabel, "sfx_move",
                     hint = "光标移到另一项时的轻响",
                 ))
                 add(SettingRow(
                     "sfx_confirm", "确认音效",
-                    if (s.sfxConfirm != null) "自定义" else "内置默认", "sfx_confirm",
+                    if (s.sfxConfirm != null) "自定义" else builtinLabel, "sfx_confirm",
                     hint = "按 A 确认 / 打开时的音效",
                 ))
                 add(SettingRow(
                     "sfx_back", "返回音效",
-                    if (s.sfxBack != null) "自定义" else "内置默认", "sfx_back",
+                    if (s.sfxBack != null) "自定义" else builtinLabel, "sfx_back",
                     hint = "按 B / 返回时的音效",
                 ))
                 add(SettingRow(
                     "soundpack", "从文件夹导入音效包", "move / confirm / back", "soundpack",
-                    hint = "选一个文件夹，按文件名自动认三个槽位",
+                    hint = "选一个文件夹，按文件名自动认三个槽位；会覆盖对应自定义槽位",
                 ))
-                add(SettingRow("sfx_reset", "恢复内置音效", "清空自定义", "sfx_reset"))
+                add(SettingRow(
+                    "sfx_reset", "恢复内置音效", "清空自定义", "sfx_reset",
+                    hint = "清空自定义音效，继续使用当前音效方案",
+                ))
             }
         )
     )

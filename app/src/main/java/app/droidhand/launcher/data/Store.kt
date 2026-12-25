@@ -120,6 +120,8 @@ data class Settings(
     val sfxConfirm: String? = null,
     val sfxBack: String? = null,
     val sfxOn: Boolean = true,
+    /** 内置音效方案：clear = 清透（默认），default = 柔和，retro = 复古，minimal = 极简，electronic = 电子（原创合成音，非任何主机原版音频）。 */
+    val sfxPack: String = SFX_PACK_INITIAL,
     /** 远程唤醒接口地址（HTTPS，可走 frp 到 NAS）；留空只走本机 WoL。 */
     val remoteWakeUrl: String = "",
     /** 远程唤醒请求携带的 token（X-DroidHand-Wake-Token）。 */
@@ -406,6 +408,7 @@ object Store {
             sfxConfirm = sp.getString("sfxConfirm", null),
             sfxBack = sp.getString("sfxBack", null),
             sfxOn = sp.getBoolean("sfxOn", true),
+            sfxPack = sp.getString("sfxPack", SFX_PACK_INITIAL) ?: SFX_PACK_INITIAL,
             remoteWakeUrl = sp.getString("remoteWakeUrl", "") ?: "",
             remoteWakeToken = sp.getString("remoteWakeToken", "") ?: "",
             netCover = sp.getBoolean("netCover", true),
@@ -474,6 +477,7 @@ object Store {
                 .putString("sfxConfirm", next.sfxConfirm)
                 .putString("sfxBack", next.sfxBack)
                 .putBoolean("sfxOn", next.sfxOn)
+                .putString("sfxPack", next.sfxPack)
                 .putString("remoteWakeUrl", next.remoteWakeUrl)
                 .putString("remoteWakeToken", next.remoteWakeToken)
                 .putBoolean("netCover", next.netCover)

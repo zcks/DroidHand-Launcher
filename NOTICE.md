@@ -51,7 +51,7 @@
 
 ## 自绘 / 原创素材
 
-- 内置音效 `app/src/main/res/raw/sfx_*.wav` 由 `tools/make_sfx_own.py` 纯正弦/包络合成，为本项目原创（GPL-3.0）。
+- 内置音效 `app/src/main/res/raw/sfx_*.wav`（柔和）、`sfx_clear_*.wav`（清透）、`sfx_retro_*.wav`（复古）、`sfx_minimal_*.wav`（极简）、`sfx_electronic_*.wav`（电子）五套方案均由 `tools/make_sfx_own.py` 纯波形/包络合成，为本项目原创（GPL-3.0）；不采样、不复刻任何主机或系统原版音频。
 - 底栏 6 个图标（全部游戏 / 启动器更新 / 相册 / 手柄 / 设置 / 电源）、锁屏图标、12 张预置头像
   （`res/drawable-nodpi/dh_avatar_*.png`）、串流设备磁贴树屋白天/夜晚封面（`res/drawable-nodpi/stream_cover_treehouse_*.png`）
   与手柄页 `DROIDHAND` 字标均为本项目自绘（GPL-3.0）。
