@@ -108,6 +108,17 @@
             android:taskAffinity=""
             android:theme="@style/QuickPanelTheme" />
 
+        <!-- 单局冲突提示：外部打开另一个模拟器/游戏时盖在它上面，让用户选返回原游戏或结束并继续。 -->
+        <activity
+            android:name=".SessionConflictActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|smallestScreenSize|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:screenOrientation="behind"
+            android:taskAffinity=""
+            android:theme="@style/QuickPanelTheme" />
+
         <!-- 性能监控悬浮 HUD 前台服务（全局悬浮层）。 -->
         <service
             android:name=".PerfHudService"

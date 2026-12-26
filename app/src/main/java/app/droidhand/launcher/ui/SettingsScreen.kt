@@ -248,7 +248,7 @@ fun settingsGroups(
                 add(
                     SettingRow(
                         "shared_dir", "共享游戏目录", "DroidHand", "shared_dir",
-                        hint = "Peanuts / Banana / DroidDeck 自动建子目录；其他游戏可直接放入或自建目录",
+                        hint = "Peanuts / Banana / DroidDeck / Eden 自动建子目录并按目录归属宿主；其他游戏可直接放入或自建目录",
                     )
                 )
                 add(

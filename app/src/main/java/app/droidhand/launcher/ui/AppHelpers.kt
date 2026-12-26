@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,6 +33,7 @@ import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.LibTab
 import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.MoonlightList
+import app.droidhand.launcher.data.SessionConflict
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.statsFor
@@ -54,9 +56,10 @@ internal fun GameMenu(
     onPick: (Int) -> Unit,
 ) {
     val c = LocalDroidHand.current
+    val ctx = LocalContext.current
     val manual = settings.hostOverride[g.key]
     val manualHost = Host.ofOrNull(manual)
-    val autoHost = Host.guess(g.titleId) ?: Host.BANANA
+    val autoHost = Host.defaultFor(g.path, g.titleId, g.format, Host.installed(ctx))
     val gameStats = settings.statsFor(g)
     val played = gameStats.first
     val gameArgSet = settings.gameArgs.containsKey(g.key)
@@ -369,7 +372,8 @@ internal fun recordMoonlightLaunch(a: AppInfo) {
     Store.markPlayedKey(a.key)
     Store.noteLaunch(a.key)
     a.moonlightPkg?.let { p ->
-        Store.markRunning(a.key, listOf(p))
+        SessionConflict.noteOwnLaunch(listOf(p))
+        Store.markRunning(a.key, listOf(p), a.label)
         Liveness.launched()
     }
 }

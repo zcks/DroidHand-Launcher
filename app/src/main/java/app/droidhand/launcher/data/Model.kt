@@ -1,5 +1,7 @@
 package app.droidhand.launcher.data
 
+import java.util.Locale
+
 /**
  * 游戏文件怎么交给宿主：原生前端收明文路径（PATH_EXTRA），
  * 模拟器（Eden）收 content:// URI 作为 intent data（URI_DATA）。
@@ -8,6 +10,9 @@ enum class Handoff { URI_DATA, PATH_EXTRA }
 
 /** Host family: 原生前端（Peanuts / Banana）还是 Switch 模拟器（Eden）。 */
 enum class Family { NATIVE, YUZU }
+
+/** 系统级启动遮罩如何判断宿主已出画面：读宿主日志里的首帧标记，或查 SurfaceFlinger 图层帧。 */
+enum class FirstFrameProbe { LOG, SURFACE }
 
 /**
  * One thing a game can be started in: package names, the activity that runs a game, the action
@@ -32,6 +37,10 @@ data class Host(
      * 宿主导出的「前端清单」格式，见 [FrontendExport]；null 表示未声明。
      */
     val exportFormat: String? = null,
+    /** 目录归属用的文件夹别名（不区分大小写、忽略空格/标点）；id 与 label 也会自动参与匹配。 */
+    val folderAliases: List<String> = emptyList(),
+    /** 系统级启动遮罩的首帧判定方式。 */
+    val firstFrameProbe: FirstFrameProbe = FirstFrameProbe.LOG,
 ) {
     val pkg: String get() = packages.first()
 
@@ -56,6 +65,7 @@ data class Host(
             family = Family.NATIVE,
             home = "dev.nxnative.android.MainActivity",
             fallbacks = listOf("dev.bananative.android.Launch"),
+            folderAliases = listOf("banana"),
         )
 
         val PEANUTS = Host(
@@ -72,6 +82,7 @@ data class Host(
             fallbacks = listOf("dev.peanuts.launch.LaunchActivity"),
             // 通用前端清单（frontend）；宿主准备状态由 HostLibrary 只读扫描。
             exportFormat = "frontend",
+            folderAliases = listOf("peanut", "peanuts"),
         )
 
         private const val YUZU_EMULATION = "org.yuzu.yuzu_emu.activities.EmulationActivity"
@@ -96,6 +107,8 @@ data class Host(
             handoff = Handoff.URI_DATA,
             family = Family.YUZU,
             home = "org.yuzu.yuzu_emu.ui.main.MainActivity",
+            folderAliases = listOf("eden"),
+            firstFrameProbe = FirstFrameProbe.SURFACE,
         )
 
         val ALL = listOf(BANANA, PEANUTS, EDEN)
@@ -109,6 +122,49 @@ data class Host(
             titleId.startsWith("04", ignoreCase = true) -> BANANA
             titleId.startsWith("01", ignoreCase = true) -> PEANUTS
             else -> null
+        }
+
+        /** 标准 Switch 容器（NSP/XCI/NSZ/XCZ）：装了 Eden 时默认交给 Eden。 */
+        fun isStandardContainer(format: DumpFormat): Boolean = when (format) {
+            DumpFormat.NSP, DumpFormat.XCI, DumpFormat.NSZ, DumpFormat.XCZ -> true
+            else -> false
+        }
+
+        private fun normFolder(raw: String): String =
+            raw.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+
+        /** 目录名对应的宿主（不区分大小写，忽略空格/标点；匹配 id、label 或 folderAliases）。 */
+        fun forFolder(name: String): Host? {
+            val n = normFolder(name)
+            if (n.isEmpty()) return null
+            return ALL.firstOrNull { h ->
+                n == normFolder(h.id) || n == normFolder(h.label) || n in h.folderAliases
+            }
+        }
+
+        /**
+         * 路径里最近的祖先目录名对应的宿主：`DroidHand/Eden/...` → Eden，
+         * `DroidHand/Peanuts/...` → Peanuts，`DroidHand/Banana/...` → Banana。
+         * 只检查目录层级，不把游戏文件/游戏文件夹自己的名字当宿主目录。
+         */
+        fun forPath(path: String): Host? {
+            val parts = path.split('/', '\\').filter { it.isNotBlank() }
+            for (i in parts.lastIndex - 1 downTo 0) {
+                forFolder(parts[i])?.let { return it }
+            }
+            return null
+        }
+
+        /**
+         * 未手动指定宿主时的默认归属（优先级）：
+         * 1. 路径在宿主目录里（Peanuts / Banana / Eden）→ 该宿主；
+         * 2. 标准 Switch 容器且已安装 Eden → Eden；
+         * 3. 旧规则：04→Banana、01→Peanuts，其余兜底 Banana。
+         */
+        fun defaultFor(path: String, titleId: String?, format: DumpFormat, installed: List<Host>): Host {
+            forPath(path)?.let { return it }
+            if (isStandardContainer(format) && installed.any { it.id == EDEN.id }) return EDEN
+            return guess(titleId) ?: BANANA
         }
 
         fun ofOrNull(name: String?): Host? =

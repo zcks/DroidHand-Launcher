@@ -140,6 +140,9 @@ object MoonlightList {
 
     fun isInstalled(ctx: Context): Boolean = hostPkg(ctx) != null
 
+    /** 是否是 Moonlight 任一支持变体的包名（用于单局拦截/外部冲突识别）。 */
+    fun isHostPackage(pkg: String): Boolean = pkg in HOST_PKGS
+
     fun installedPackage(ctx: Context): String? = hostPkg(ctx)
 
     /** 当前在线主机的最小探测 RTT，给串流 HUD 的「延迟」栏用。 */

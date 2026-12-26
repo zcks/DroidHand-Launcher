@@ -66,6 +66,28 @@ class ModelCapsTest {
     }
 
     @Test
+    fun defaultHostUsesFolderThenFormatThenTitleId() {
+        val both = listOf(Host.PEANUTS, Host.BANANA, Host.EDEN)
+        assertEquals(Host.EDEN, Host.forFolder("Eden"))
+        assertEquals(Host.PEANUTS, Host.forFolder("Peanut"))
+        assertEquals(Host.BANANA, Host.forFolder("banana"))
+        assertEquals(Host.EDEN, Host.forPath("/storage/emulated/0/DroidHand/EDEN/Sub/Game/game.xci"))
+        assertEquals(Host.PEANUTS, Host.defaultFor("/storage/emulated/0/DroidHand/Peanuts/game.xci", "010015100B514000", DumpFormat.XCI, both))
+        assertEquals(Host.BANANA, Host.defaultFor("/storage/emulated/0/DroidHand/Banana/game.nsp", "010015100B514000", DumpFormat.NSP, both))
+        assertEquals(Host.EDEN, Host.defaultFor("/storage/emulated/0/DroidHand/random/game.xci", "010015100B514000", DumpFormat.XCI, both))
+        assertEquals(Host.EDEN, Host.defaultFor("/storage/emulated/0/DroidHand/random/game.nsz", "010015100B514000", DumpFormat.NSZ, both))
+        assertEquals(Host.PEANUTS, Host.defaultFor("/storage/emulated/0/DroidHand/random/game.xci", "010015100B514000", DumpFormat.XCI, listOf(Host.PEANUTS)))
+        assertEquals(Host.PEANUTS, Host.defaultFor("/storage/emulated/0/DroidHand/random/game.nup", "010015100B514000", DumpFormat.NUP, both))
+        assertEquals(Host.BANANA, Host.defaultFor("/storage/emulated/0/DroidHand/random/game.nup", "0400000000000000", DumpFormat.NUP, both))
+    }
+
+    @Test
+    fun hostMetadataAndConflictPackageCoverage() {
+        assertEquals(FirstFrameProbe.SURFACE, Host.EDEN.firstFrameProbe)
+        assertEquals(FirstFrameProbe.LOG, Host.PEANUTS.firstFrameProbe)
+    }
+
+    @Test
     fun sniffClassifiesBaseUpdateAndAddon() {
         val base = "0100000000000000"
         assertEquals(Nup.BASE, Sniff.classify("0100000000000000", base))

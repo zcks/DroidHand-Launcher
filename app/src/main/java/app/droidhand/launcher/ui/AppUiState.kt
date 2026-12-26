@@ -12,6 +12,7 @@ import app.droidhand.launcher.data.GameShop
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.LibTab
+import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.StorageReport
 import app.droidhand.launcher.data.Updater
@@ -124,6 +125,37 @@ internal class HostUiState(initialHosts: List<Host>) {
  * 布尔量，而是核对每个变体在 dispatchKey 有独占分支、slot 出现在 modalUpNow /
  * BackHandler / overlaysGone。其余弹层（软件信息、更新、设置类等）后续按层并入。
  */
+/** 单局拦截确认框的目标：游戏 / App（含 DroidDeck、Moonlight 串流、其他模拟器）/ Moonlight 主机串流。 */
+internal sealed interface SwitchTarget {
+    val key: String
+    val name: String
+    val kindLabel: String
+
+    data class Game(val entry: GameEntry) : SwitchTarget {
+        override val key: String get() = entry.key
+        override val name: String get() = entry.name
+        override val kindLabel: String get() = entry.host.label
+    }
+
+    data class App(val app: AppInfo) : SwitchTarget {
+        override val key: String get() = app.key
+        override val name: String get() = app.label
+        override val kindLabel: String
+            get() = when {
+                app.isSteam -> "DroidDeck 游戏"
+                app.isMoonlight -> "Moonlight 串流"
+                app.isGame -> "安卓游戏 / 模拟器"
+                else -> "应用"
+            }
+    }
+
+    data class Stream(val host: MoonlightList.Host) : SwitchTarget {
+        override val key: String get() = host.key
+        override val name: String get() = host.label
+        override val kindLabel: String get() = "Moonlight 串流"
+    }
+}
+
 internal sealed interface OverlayState {
     /** 主页 → X：关闭正在运行软件的确认框。 */
     data class CloseConfirm(val index: Int = 1) : OverlayState
@@ -141,8 +173,8 @@ internal sealed interface OverlayState {
     ) : OverlayState
     /** 资料库批量卸载确认。 */
     data class BatchUninstall(val keys: List<String>, val sel: Int = 0) : OverlayState
-    /** 换游戏确认：正在玩的游戏名 → 要启动的那一个。 */
-    data class SwitchAsk(val fromName: String, val target: GameEntry, val sel: Int = 0) : OverlayState
+    /** 换游戏确认：正在玩的游戏名 → 要启动的那一个（游戏 / App / 串流）。 */
+    data class SwitchAsk(val fromName: String, val target: SwitchTarget, val sel: Int = 0) : OverlayState
     /** 启动失败弹窗（标题 + 原因）。 */
     data class LaunchFail(val title: String, val reason: String) : OverlayState
     /** 存档还原确认（游戏 + 宿主）；under 是底下的 InfoGame。 */

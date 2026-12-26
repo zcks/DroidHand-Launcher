@@ -57,7 +57,7 @@ object Library {
                     if (dir.isDirectory) walk(dir, 0, out, iconDir, assets, counters, notes)
                 }
                 val autoItems = if (hosts.isEmpty()) emptyList() else HostLibrary.collect(hosts)
-                val found = mergeExports(dedupe(out, overrides), autoItems, counters, hosts.map { it.id }.toSet())
+                val found = mergeExports(dedupe(out, overrides, hosts), autoItems, counters, hosts.map { it.id }.toSet())
                 matched = found.size
                 if (iconDir != null) {
                     try {
@@ -380,14 +380,14 @@ object Library {
         "本体", "更新", "升级档", "dlc内容", "xci本体", "nsp本体", "游戏本体"
     )
 
-    private fun dedupe(list: List<GameEntry>, overrides: Map<String, String>): List<GameEntry> {
+    private fun dedupe(list: List<GameEntry>, overrides: Map<String, String>, installed: List<Host>): List<GameEntry> {
         // a title ID known from one copy of a game belongs to its other copies too
         val byName = list.filter { it.titleId != null }.associateBy { norm(it.name) }
         val merged = list.map { e ->
             if (e.titleId != null) e else byName[norm(e.name)]?.let {
                 e.copy(
                     titleId = it.titleId,
-                    host = Host.guess(it.titleId) ?: e.host,
+                    host = Host.defaultFor(e.path, it.titleId, e.format, installed),
                 )
             } ?: e
         }
@@ -414,7 +414,8 @@ object Library {
         return best.values.map { e ->
             val o = overrides[e.key]
             val host = o?.let { Host.ofOrNull(it) }
-            if (host != null) e.copy(host = host) else e
+            if (host != null) e.copy(host = host)
+            else e.copy(host = Host.defaultFor(e.path, e.titleId, e.format, installed))
         }
     }
 

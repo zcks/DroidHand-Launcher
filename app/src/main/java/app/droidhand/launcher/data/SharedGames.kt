@@ -5,18 +5,19 @@ import java.io.File
 /**
  * 前端自己维护的共享游戏目录：/storage/emulated/0/DroidHand。
  *
- * 只给使用共享目录约定的宿主创建子目录：Peanuts / Banana / DroidDeck。
+ * 按宿主建子目录：Peanuts / Banana / DroidDeck / Eden；放在对应目录里的游戏按目录归属宿主。
  * 统一扫描 DroidHand 根目录（含用户自建子目录），不预建其他目录；
- * Moonlight 串流也不创建游戏子目录。根目录本身照常扫描（兼容直接把文件放根目录的情况）。
+ * Moonlight 串流不创建游戏子目录。根目录本身照常扫描（兼容直接把文件放根目录的情况）。
  */
 object SharedGames {
     const val DIR = "/storage/emulated/0/DroidHand"
 
-    /** Host.id → 子目录名，顺序即创建顺序（仅 Peanuts / Banana / DroidDeck）。 */
+    /** Host.id → 子目录名，顺序即创建顺序（Peanuts / Banana / DroidDeck / Eden）。 */
     private val SUBDIRS: List<Pair<String, String>> = listOf(
         "peanuts" to "Peanuts",
         "banana" to "Banana",
         "droiddeck" to "DroidDeck",
+        "eden" to "Eden",
     )
 
     /** 该宿主在共享目录下的子目录名；未知宿主兜底用其 label。 */

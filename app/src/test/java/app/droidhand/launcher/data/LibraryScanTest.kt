@@ -36,6 +36,41 @@ class LibraryScanTest {
     }
 
     @Test
+    fun scanUsesHostFoldersThenEdenFallbackAndManualOverride() = runBlocking {
+        val dir = tempDir()
+        try {
+            val edenFile = touch(File(dir, "Eden"), "0100AAAA00010000 Eden Game.xci")
+            val peanutFile = touch(File(dir, "Peanuts"), "0100BBBB00010000 Peanut Game.xci")
+            val rootFile = touch(dir, "0100CCCC00010000 Root Game.xci")
+            val bananaFile = touch(File(dir, "Banana"), "0100DDDD00010000 Banana Game.nsp")
+            val hosts = listOf(Host.PEANUTS, Host.BANANA, Host.EDEN)
+
+            val found = Library.scan(
+                roots = listOf(dir.absolutePath),
+                overrides = emptyMap(),
+                iconDir = null,
+                assets = null,
+                hosts = hosts,
+            )
+            assertEquals(Host.EDEN, found.first { it.path == edenFile.absolutePath }.host)
+            assertEquals(Host.PEANUTS, found.first { it.path == peanutFile.absolutePath }.host)
+            assertEquals(Host.EDEN, found.first { it.path == rootFile.absolutePath }.host)
+            assertEquals(Host.BANANA, found.first { it.path == bananaFile.absolutePath }.host)
+
+            val overridden = Library.scan(
+                roots = listOf(dir.absolutePath),
+                overrides = mapOf(edenFile.absolutePath to "banana"),
+                iconDir = null,
+                assets = null,
+                hosts = hosts,
+            )
+            assertEquals(Host.BANANA, overridden.first { it.path == edenFile.absolutePath }.host)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun scanAppliesHostOverrideAndSkipsHiddenStyles() = runBlocking {
         val dir = tempDir()
         try {

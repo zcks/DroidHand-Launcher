@@ -29,6 +29,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import app.droidhand.launcher.data.ScanLog
+import app.droidhand.launcher.data.FirstFrameProbe
 import app.droidhand.launcher.data.PrivilegeKind
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.SessionGuard
@@ -56,12 +57,13 @@ data class LaunchCoverSpec(
 )
 
 /**
- * 系统级启动遮罩：用 TYPE_APPLICATION_OVERLAY 盖在宿主（Peanuts / Banana）之上，
- * 把宿主自己的启动封面（StartCover）、着色器准备页、黑窗统统盖住，直到游戏首帧或宿主回到需要用户操作的页面。
+ * 系统级启动遮罩：用 TYPE_APPLICATION_OVERLAY 盖在宿主（Peanuts / Banana / Eden）之上，
+ * 把宿主自己的启动封面、着色器准备页、黑窗统统盖住，直到游戏首帧或宿主回到需要用户操作的页面。
  *
  * 本应用为 Root 版：首次启动后用 root 给自己授 SYSTEM_ALERT_WINDOW（appops），拿不到权限时
  * [show] 返回 false，调用方回退到原来画在启动器窗口里的 [LaunchOverlay]。
  */
+
 object LaunchCover {
     private const val TAG = "DroidHandLaunchCover"
     private val main = Handler(Looper.getMainLooper())
@@ -138,11 +140,18 @@ object LaunchCover {
 
     /**
      * 等游戏第一帧，然后撤掉遮罩。
-     * - 根 shell 持续轮询 Peanuts/Banana 的游戏日志（首帧标记）与顶层 Activity；
+     * - LOG（Peanuts / Banana）：轮询宿主游戏日志里的首帧标记与顶层 Activity；
+     * - SURFACE（Eden 等模拟器）：轮询 SurfaceFlinger 的 EmulationActivity SurfaceView(BLAST) 图层，
+     *   有非 0 帧时间即视为游戏已出帧；
      * - 顶层变成宿主自己的主页 / 谁在玩（需要用户操作）时立刻撤，别把人挡在外面；
-     * - 15 秒还没首帧也撤，让宿主自己的界面/错误提示露出来。
+     * - 超时还没首帧也撤，让宿主自己的界面/错误提示露出来。
      */
-    fun watch(ctx: Context, packages: List<String>, titleId: String?) {
+    fun watch(
+        ctx: Context,
+        packages: List<String>,
+        titleId: String?,
+        probe: FirstFrameProbe = FirstFrameProbe.LOG,
+    ) {
         val gen = generation
         val pkg = packages.firstOrNull()
         if (pkg == null) {
@@ -154,8 +163,10 @@ object LaunchCover {
         try { rootProc?.destroy() } catch (_: Exception) {}
         rootProc = null
         killBackground()
+        val timeoutMs = if (probe == FirstFrameProbe.SURFACE) 25_000L else 15_000L
+        val timeoutSec = timeoutMs / 1000L
         val startSec = System.currentTimeMillis() / 1000
-        val script = buildWatchScript(pkg, titleId, startSec)
+        val script = buildWatchScript(pkg, titleId, startSec, probe, timeoutMs)
         watchJob = scope.launch {
             var proc: Process? = null
             var sawProc = false
@@ -169,8 +180,8 @@ object LaunchCover {
                     outFile = File(dir, "cover_${gen}.out")
                     pid = RootEnhance.launchBackground(script, scriptFile, outFile, 5_000L) ?: 0
                     if (pid <= 0) {
-                        log(ctx, "cover 无可用特权后端，15s 后兜底撤遮罩")
-                        kotlinx.coroutines.delay(15_000)
+                        log(ctx, "cover 无可用特权后端，${timeoutSec}s 后兜底撤遮罩")
+                        kotlinx.coroutines.delay(timeoutMs)
                         main.post { if (generation == gen) dismissInternal() }
                         return@launch
                     }
@@ -197,7 +208,7 @@ object LaunchCover {
                                     partial = partial.substring(nl + 1)
                                     when {
                                         line == "FRAME" || line == "TIMEOUT" -> {
-                                            log(ctx, if (line == "FRAME") "cover 首帧到达，撤遮罩" else "cover 15s 未等到首帧，撤遮罩")
+                                            log(ctx, if (line == "FRAME") "cover 首帧到达，撤遮罩" else "cover ${timeoutSec}s 未等到首帧，撤遮罩")
                                             main.post { if (generation == gen) dismissInternal() }
                                             done = true
                                         }
@@ -223,8 +234,8 @@ object LaunchCover {
                 } else {
                     proc = execSu(script)
                     if (proc == null) {
-                        log(ctx, "cover 无 root shell，15s 后兜底撤遮罩")
-                        kotlinx.coroutines.delay(15_000)
+                        log(ctx, "cover 无 root shell，${timeoutSec}s 后兜底撤遮罩")
+                        kotlinx.coroutines.delay(timeoutMs)
                         main.post { if (generation == gen) dismissInternal() }
                         return@launch
                     }
@@ -236,7 +247,7 @@ object LaunchCover {
                             val line = reader.readLine() ?: break
                             when {
                                 line == "FRAME" || line == "TIMEOUT" -> {
-                                    log(ctx, if (line == "FRAME") "cover 首帧到达，撤遮罩" else "cover 15s 未等到首帧，撤遮罩")
+                                    log(ctx, if (line == "FRAME") "cover 首帧到达，撤遮罩" else "cover ${timeoutSec}s 未等到首帧，撤遮罩")
                                     main.post { if (generation == gen) dismissInternal() }
                                     break
                                 }
@@ -260,8 +271,8 @@ object LaunchCover {
             } catch (_: Throwable) {
                 if (!sawProc) {
                     try {
-                        log(ctx, "cover 轮询异常，15s 后兜底撤遮罩")
-                        kotlinx.coroutines.delay(15_000)
+                        log(ctx, "cover 轮询异常，${timeoutSec}s 后兜底撤遮罩")
+                        kotlinx.coroutines.delay(timeoutMs)
                         main.post { if (generation == gen) dismissInternal() }
                     } catch (_: Throwable) {
                     }
@@ -392,32 +403,49 @@ object LaunchCover {
         }
     }
 
-    private fun buildWatchScript(pkg: String, titleId: String?, startSec: Long): String {
+    private fun buildWatchScript(
+        pkg: String,
+        titleId: String?,
+        startSec: Long,
+        probe: FirstFrameProbe,
+        timeoutMs: Long,
+    ): String {
         val safePkg = pkg.filter { it.isLetterOrDigit() || it == '.' || it == '_' }
         val safeTid = titleId?.filter { it.isLetterOrDigit() }?.takeIf { it.isNotEmpty() } ?: ""
         val from = startSec - 2
+        val maxIters = (timeoutMs / 200L).coerceAtLeast(20L)
+        val mode = if (probe == FirstFrameProbe.SURFACE) "surface" else "log"
         // Kotlin 普通字符串里用 \$ 输出字面的 shell $；不要改成 raw string（会直接插值）。
         return "PKG='$safePkg'\n" +
             "TID='$safeTid'\n" +
+            "PROBE='$mode'\n" +
+            "MAX=$maxIters\n" +
             "LOGDIR=\"/storage/emulated/0/Android/data/\$PKG/files/logs\"\n" +
             "[ -d \"\$LOGDIR\" ] || LOGDIR=\"/sdcard/Android/data/\$PKG/files/logs\"\n" +
             "START=$from\n" +
             "i=0\n" +
-            "while [ \$i -lt 75 ]; do\n" +
-            "  f=\"\"\n" +
-            "  if [ -n \"\$TID\" ]; then\n" +
-            "    for g in \$(ls -t \"\$LOGDIR/\$TID\"-*.log \"\$LOGDIR/\$(echo \"\$TID\" | tr A-Z a-z)\"-*.log \"\$LOGDIR/\$(echo \"\$TID\" | tr a-z A-Z)\"-*.log 2>/dev/null | head -n 8); do\n" +
-            "      ts=\$(stat -c %Y \"\$g\" 2>/dev/null)\n" +
-            "      [ \"\${ts:-0}\" -ge \"\$START\" ] && { f=\"\$g\"; break; }\n" +
-            "    done\n" +
+            "while [ \$i -lt \$MAX ]; do\n" +
+            "  if [ \"\$PROBE\" = \"surface\" ]; then\n" +
+            "    L=\$(dumpsys SurfaceFlinger --list 2>/dev/null | grep -F 'SurfaceView[' | grep -F \"\$PKG\" | grep -F '(BLAST)' | head -n 1)\n" +
+            "    if [ -n \"\$L\" ] && dumpsys SurfaceFlinger --latency \"\$L\" 2>/dev/null | tail -n +2 | grep -qE '^[1-9]'; then\n" +
+            "      echo FRAME; exit 0\n" +
+            "    fi\n" +
             "  else\n" +
-            "    for g in \$(ls -t \"\$LOGDIR\"/*.log 2>/dev/null | head -n 8); do\n" +
-            "      ts=\$(stat -c %Y \"\$g\" 2>/dev/null)\n" +
-            "      [ \"\${ts:-0}\" -ge \"\$START\" ] && { f=\"\$g\"; break; }\n" +
-            "    done\n" +
-            "  fi\n" +
-            "  if [ -n \"\$f\" ] && tail -c 262144 \"\$f\" 2>/dev/null | grep -qE '$FIRST_FRAME_RE'; then\n" +
-            "    echo FRAME; exit 0\n" +
+            "    f=\"\"\n" +
+            "    if [ -n \"\$TID\" ]; then\n" +
+            "      for g in \$(ls -t \"\$LOGDIR/\$TID\"-*.log \"\$LOGDIR/\$(echo \"\$TID\" | tr A-Z a-z)\"-*.log \"\$LOGDIR/\$(echo \"\$TID\" | tr a-z A-Z)\"-*.log 2>/dev/null | head -n 8); do\n" +
+            "        ts=\$(stat -c %Y \"\$g\" 2>/dev/null)\n" +
+            "        [ \"\${ts:-0}\" -ge \"\$START\" ] && { f=\"\$g\"; break; }\n" +
+            "      done\n" +
+            "    else\n" +
+            "      for g in \$(ls -t \"\$LOGDIR\"/*.log 2>/dev/null | head -n 8); do\n" +
+            "        ts=\$(stat -c %Y \"\$g\" 2>/dev/null)\n" +
+            "        [ \"\${ts:-0}\" -ge \"\$START\" ] && { f=\"\$g\"; break; }\n" +
+            "      done\n" +
+            "    fi\n" +
+            "    if [ -n \"\$f\" ] && tail -c 262144 \"\$f\" 2>/dev/null | grep -qE '$FIRST_FRAME_RE'; then\n" +
+            "      echo FRAME; exit 0\n" +
+            "    fi\n" +
             "  fi\n" +
             "  if [ \$((i % 3)) -eq 0 ]; then\n" +
             "    t=\$(dumpsys activity activities 2>/dev/null | grep -m1 -E 'topResumedActivity=|mResumedActivity:' | tr -d '\\r')\n" +

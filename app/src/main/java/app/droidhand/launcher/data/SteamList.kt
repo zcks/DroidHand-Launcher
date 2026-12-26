@@ -79,6 +79,9 @@ object SteamList {
 
     fun host(ctx: Context): String? = HOST_PKGS.firstOrNull { pkgInstalled(ctx, it) }
 
+    /** 是否是 DroidDeck 的任一发布变体包名（用于单局拦截/外部冲突识别）。 */
+    fun isHostPackage(pkg: String): Boolean = pkg in HOST_PKGS
+
     /**
      * 目录指纹：文件名 + 大小 + 修改时间。只有变了才重新扫描应用列表，
      * 这样 DroidDeck 那边装/删游戏后，桌面上的卡片能自己长出来/消失。

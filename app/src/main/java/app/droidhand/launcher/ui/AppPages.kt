@@ -1152,9 +1152,15 @@ internal fun AppTopOverlays(host: RenderHost) {
     }
 
     (modal as? OverlayState.SwitchAsk)?.let { m ->
+        val target = m.target
+        val what = when (target) {
+            is SwitchTarget.Game -> "启动「${target.name}」"
+            is SwitchTarget.App -> "打开「${target.name}」（${target.kindLabel}）"
+            is SwitchTarget.Stream -> "启动「${target.name}」串流"
+        }
         ConfirmOverlay(
             title = "正在运行其他游戏",
-            message = "正在游玩「${m.fromName}」，启动「${m.target.name}」会关闭它，未保存的进度将丢失。是否继续？",
+            message = "正在游玩「${m.fromName}」，${what}会结束当前游戏，未保存的进度将丢失。是否继续？",
             confirmLabel = "关闭并开始",
             selected = m.sel,
             onConfirm = { launchCtrl.confirmSwitch() },

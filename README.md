@@ -4,7 +4,7 @@
 
 # DroidHand Launcher
 
-> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.6.2**
+> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.6.3**
 
 DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴桌面，点开磁贴时把游戏文件路径交给对应宿主启动；也支持接入 Moonlight（原版 / 衍生版），把已配对的 PC 主机作为主页串流设备磁贴，一键串流 PC 游戏。
 **它不模拟游戏、不内置游戏、不提供 ROM、密钥或系统固件**；游戏由用户自行安装的宿主应用运行，本启动器只负责界面与启动编排。
@@ -36,10 +36,10 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
   - **Peanuts Native**（`dev.nxnative.android.peanuts`）
   - **Banana Native**（`dev.bananative.android`）
   - **DroidDeck**（`com.droiddeck.launcher` 及 PUBG / 安兔兔 / 鲁大师变体，Steam / PC 游戏；在 DroidDeck 里把「前端文件」目录选为 `DroidHand/DroidDeck`，或旧约定 `DroidHandSteam`；读取导出的游戏列表并交给 `FrontEndActivity` 启动；DroidDeck 游戏默认出现在主页，可在资料库选择「从主页移除」）
-  - **Eden**（`dev.eden.eden_emulator` / `dev.eden.eden_emulator.nightly` / `dev.legacy.eden_emulator`，Switch 模拟器；通过 `content://` URI 交给 `EmulationActivity` 启动 `.nsp` / `.xci` / `.xcz`，游戏与密钥/固件由用户自行准备）
+  - **Eden**（`dev.eden.eden_emulator` / `dev.eden.eden_emulator.nightly` / `dev.legacy.eden_emulator`，Switch 模拟器；通过 `content://` URI 交给 `EmulationActivity` 启动 `.nsp` / `.xci` / `.xcz`，游戏与密钥/固件由用户自行准备；放在 `DroidHand/Eden` 目录里的游戏默认归属 Eden，其他目录下的标准 Switch 容器在已安装 Eden 时也默认交给 Eden，手动指定宿主始终优先）
   - **Moonlight 串流**（原版 / 衍生版：`com.limelight`、`com.limelight.unofficialA`、`com.limelight.qiin`；读取已配对主机与 applist，每台主机在主页显示一块「串流设备磁贴」，支持在线 / 离线白天夜晚双封面与 LOCAL / FRP / IPV6 连接方式提示；需开启增强功能后只读 Moonlight 私有数据；仅兼容已安装客户端，与各版本开发者无隶属或合作关系）
   - 以上为**完整支持列表**，除上述宿主外不再支持其他模拟器、其他宿主或自定义宿主。
-- **共享目录**：`/storage/emulated/0/DroidHand/`，启动器自动创建 Peanuts / Banana / DroidDeck 三个共享宿主子目录，不创建其他目录（游戏统一扫描 DroidHand 根目录，可直接放入或自建子目录，Eden 等模拟器游戏放在根目录或任意子目录即可；Moonlight 串流不创建游戏子目录）。在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
+- **共享目录**：`/storage/emulated/0/DroidHand/`，启动器自动创建 Peanuts / Banana / DroidDeck / Eden 四个共享宿主子目录，不创建其他目录（游戏统一扫描 DroidHand 根目录，可直接放入或自建子目录；Moonlight 串流不创建游戏子目录）。默认宿主归属：手动「指定宿主」优先；其次按所在目录——`Peanuts`（含 `Peanut`）/ `Banana` / `Eden` 目录里的文件归属对应宿主；其他目录/根目录里的标准 Switch 容器（NSP/XCI/NSZ/XCZ）在已安装 Eden 时默认交给 Eden，否则沿用 `04→Banana Native`、`01→Peanuts Native`。在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
 - **资料库**：我的游戏 / 安卓软件两栏、搜索与拼音首字母定位、排序、批量选择、游戏选项菜单。
 - **封面**：按优先级 用户自设封面 → 手填封面源 → 本地容器图标（NUP/NX/明文 NSP·XCI）→ Steam 公开接口（PC 游戏）→ 默认占位。标题封面源地址、自更新清单地址与商店源地址均不内置，需在 设置 → 联网与隐私 / 系统与高级 里手动填写（留空则只用本地图标 / 不检查更新 / 不拉商店清单）；Steam 游戏封面使用 Steam 公开图片 CDN。
 - **设置**：深色主题、界面玻璃效果、主页动效、锁屏设置（锁屏齿轮 / 亮屏弹出锁屏）、空闲屏保 / 自动熄屏（均可设为「关」）、界面/字体缩放、内置 MiSans 字体（可自选本地字体）。
@@ -64,7 +64,8 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 - **电源菜单**：休眠 / 重启 / 关机（增强功能启用时通过特权通道执行；基础模式下休眠优先用无障碍锁屏兜底，重启 / 关机提示需要开启增强功能）。
 - **存档与数据**：软件信息里查看存档大小、备份到 `DroidHandSaves`、从最近备份还原；存储清理；配置导出/导入 zip。
 - **手柄按键测试**：按 RP6 实拍比例绘制的手柄示意图（跟随深/浅主题），按下按键变蓝高亮；顶部 L/R 之间的 M1/M2 也可点亮；底部「按键说明」展示 M1/M2/HOME/BACK 的作用与映射；测试页内 M1/M2/HOME 不触发全局功能、BACK 不退出测试页（退出用 SELECT+START 或触摸「退出测试」）。
-- **启动遮罩**：启动 Peanuts / Banana 游戏与 Moonlight 串流时在宿主之上显示系统级悬浮遮罩（增强功能启用时自动授予权限；基础模式回退窗口内遮罩），串流使用当前主机封面；DroidDeck 游戏与普通安卓应用直接启动，不走启动遮罩。
+- **启动遮罩**：启动 Peanuts / Banana / Eden 游戏与 Moonlight 串流时在宿主之上显示系统级悬浮遮罩（增强功能启用时自动授予权限；基础模式回退窗口内遮罩），直到游戏首帧或宿主回到需要操作的页面才撤掉；Eden 使用 SurfaceFlinger 图层帧检测，Peanuts/Banana 使用宿主日志首帧标记；串流使用当前主机封面；DroidDeck 游戏与普通安卓应用直接启动，不走启动遮罩。
+- **单局保护**：同一时间只允许运行一局游戏。应用内启动另一个游戏、模拟器/宿主 App、DroidDeck 游戏或 Moonlight 串流时，会先弹确认框并结束当前游戏；从系统/通知等外部入口打开另一个模拟器或游戏时，无障碍服务会立刻弹悬浮提示，可选择「返回原游戏」或「结束并继续」，避免两个宿主同时运行及「正在游玩」徽标被冲掉（无障碍服务未开启时仅能保证应用内拦截）。
 - **自更新**：Dock「启动器更新」读取你在设置里手填的 `update.json` 地址，下载后校验 sha256；未填写时会提示未配置，可自行下载新版；未授予「安装未知应用」权限时会引导到系统设置授权。
 - **游戏简介**：联网从 Steam 商店与百度/必应搜索抓取简介（可关闭）。
 

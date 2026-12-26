@@ -45,7 +45,7 @@ data class UserSave(
  * 和 [Settings.playtime] 的游戏时长统计是两件事：那条记录回到前端就结算并消费掉，
  * 这条只由存活检测（[Liveness]）或手动「清除后台」清掉——主页徽标靠它。
  */
-data class Running(val key: String, val pkgs: List<String>, val at: Long)
+data class Running(val key: String, val pkgs: List<String>, val at: Long, val label: String = "")
 
 data class Settings(
     val users: List<User> = listOf(User("u0", "玩家")),
@@ -551,7 +551,7 @@ object Store {
      * P4-1：启动成功后另存一份**不消费**的运行记录。回到前端时 [settleLaunch] /
      * [SessionGuard.settle] 会把各自的记录清掉，这一份留着，由存活检测决定何时清。
      */
-    fun markRunning(key: String, pkgs: List<String>) {
+    fun markRunning(key: String, pkgs: List<String>, label: String = "") {
         val list = pkgs.distinct().filter { it.isNotBlank() }
         if (key.isBlank() || list.isEmpty()) return
         val at = System.currentTimeMillis()
@@ -559,8 +559,9 @@ object Store {
             .putString("runKey", key)
             .putString("runPkgs", list.joinToString(","))
             .putLong("runAt", at)
+            .putString("runLabel", label)
             .apply()
-        running.value = Running(key, list, at)
+        running.value = Running(key, list, at, label)
     }
 
     /** 读回运行记录；没有、坏了或超过 6 小时都算没有（顺手清掉）。 */
@@ -577,12 +578,13 @@ object Store {
             clearRunning()
             return null
         }
-        return Running(key, pkgs, at)
+        val label = sp.getString("runLabel", "") ?: ""
+        return Running(key, pkgs, at, label)
     }
 
     /** 宿主确认已死、或用户手动清了后台：徽标立刻消失。 */
     fun clearRunning() {
-        if (::sp.isInitialized) sp.edit().remove("runKey").remove("runPkgs").remove("runAt").apply()
+        if (::sp.isInitialized) sp.edit().remove("runKey").remove("runPkgs").remove("runAt").remove("runLabel").apply()
         running.value = null
     }
 

@@ -12,10 +12,13 @@ import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.Resume
+import app.droidhand.launcher.data.Running
 import app.droidhand.launcher.data.ScanLog
+import app.droidhand.launcher.data.SessionConflict
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
+import app.droidhand.launcher.data.SteamList
 import app.droidhand.launcher.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,9 +60,9 @@ internal class LaunchController(
         val state = LaunchOverlayState(
             e.name, s.covers[e.key] ?: e.iconPath, host.label, "按 B 关闭遮罩",
         )
-        // Peanuts / Banana 会在自己的 GameActivity 里再铺一层启动封面（StartCover）。
-        // 通过系统级悬浮遮罩把整个宿主启动期盖住，直到第一帧或宿主回到需要用户操作的页面。
-        if ((host.id == "peanuts" || host.id == "banana") && LaunchCover.show(
+        // 所有游戏宿主（Peanuts / Banana / Eden）都通过系统级悬浮遮罩把宿主启动期盖住，
+        // 直到游戏首帧或宿主回到需要用户操作的页面；没有悬浮窗权限时回退窗口内遮罩。
+        if (LaunchCover.show(
                 ctx,
                 LaunchCoverSpec(
                     name = state.name,
@@ -77,12 +80,13 @@ internal class LaunchController(
             launch.launchJob.value = null
             launch.launchOverlay.value = null
             val userArgs = Args.resolve(s.gameArgs[e.key], s.hostArgs[host.id])
+            SessionConflict.noteOwnLaunch(host.packages)
             if (GameLauncher.launch(ctx, e, host, userArgs)) {
                 Store.markPlayed(e)
                 Store.noteLaunch(e.key)
-                Store.markRunning(e.key, host.packages)
+                Store.markRunning(e.key, host.packages, e.name)
                 Liveness.launched()
-                LaunchCover.watch(ctx, host.packages, e.titleId)
+                LaunchCover.watch(ctx, host.packages, e.titleId, host.firstFrameProbe)
             } else {
                 LaunchCover.dismiss()
                 val why = GameLauncher.lastError
@@ -104,11 +108,12 @@ internal class LaunchController(
             // 启动参数：每游戏的覆盖优先，其次宿主级默认；合成引擎负责去重与安全规则。
             val cur = Store.state.value
             val userArgs = Args.resolve(cur.gameArgs[e.key], cur.hostArgs[host.id])
+            SessionConflict.noteOwnLaunch(host.packages)
             if (GameLauncher.launch(ctx, e, host, userArgs)) {
                 Store.markPlayed(e)
                 Store.noteLaunch(e.key)
                 // P4-1：另存一份不消费的运行记录，主页据此画「正在游玩」；结算逻辑不受影响。
-                Store.markRunning(e.key, host.packages)
+                Store.markRunning(e.key, host.packages, e.name)
                 Liveness.launched()
             } else {
                 val why = GameLauncher.lastError
@@ -123,7 +128,12 @@ internal class LaunchController(
     /** 解析这台机器上该用哪个宿主；被拦下的情况这里已经弹过提示，返回 null。 */
     fun hostFor(e: GameEntry): Host? {
         val s = Store.state.value
-        val wanted = s.hostOf(e)
+        val manual = s.hostOverride[e.key] != null
+        // 自动归属：目录优先（Peanuts / Banana / Eden），其次标准 Switch 容器 + 已装 Eden，最后旧标题 ID 规则；
+        // 手动指定的宿主仍然最优先。
+        val wanted = if (manual) s.hostOf(e) else {
+            Host.defaultFor(e.path, e.titleId, e.format, Host.installed(ctx))
+        }
         // The app a game wants may not be on this device any more; anything installed of the same
         // family will do, and only when nothing at all is installed is there a real problem.
         val base = Host.fallbackFor(ctx, wanted)
@@ -135,7 +145,6 @@ internal class LaunchController(
         // 能力表把关：只有能打开这个文件形态的宿主才负责启动。
         // 自动选的宿主若是确定不支持，就换成装了的、能开的；用户手动指定的宿主尊重选择，
         // 但确定不兼容时先说一声再试。谁也读不了就直接拦下，不浪费一次必然失败的启动。
-        val manual = s.hostOverride[e.key] != null
         val host = when {
             Caps.canLaunch(e, base) -> base
             manual -> base
@@ -183,8 +192,8 @@ internal class LaunchController(
         // 判死交给存活检测，这里只要「有记录」就提示——宁可多问一次，也别默默把没存档的进度删了。
         if (running != null) {
             overlays.modal.value = OverlayState.SwitchAsk(
-                fromName = library.games.value.firstOrNull { it.key == running.key }?.name ?: "另一个游戏",
-                target = e,
+                fromName = runningName(running),
+                target = SwitchTarget.Game(e),
                 sel = 0,
             )
             return
@@ -192,13 +201,27 @@ internal class LaunchController(
         startGame(e, host)
     }
 
+    /** 当前运行记录的可读名字（优先用启动时记下的 label，旧记录回退查表）。 */
+    private fun runningName(run: Running): String = run.label.ifBlank {
+        library.games.value.firstOrNull { it.key == run.key }?.name
+            ?: library.apps.value.firstOrNull { it.key == run.key }?.label
+            ?: "另一个游戏"
+    }
+
+    private fun isHostAppPackage(pkg: String): Boolean =
+        Host.ALL.any { pkg in it.packages } || SteamList.isHostPackage(pkg) || MoonlightList.isHostPackage(pkg)
+
+    /** AppInfo 是否属于「会占一局游戏」的启动：DroidDeck 游戏、Moonlight、安卓游戏/模拟器/宿主 App。 */
+    private fun affectsSession(a: AppInfo): Boolean =
+        a.isSteam || a.isMoonlight || a.isGame || isHostAppPackage(a.pkg)
+
     /** 换游戏确认框的「关闭并开始」：结束上一局后启动目标。弹窗按钮和手柄 A 键共用。 */
     fun confirmSwitch() {
-        val target = (overlays.modal.value as? OverlayState.SwitchAsk)?.target ?: return
+        val m = overlays.modal.value as? OverlayState.SwitchAsk ?: return
+        val target = m.target
         sfx.play(Slot.CONFIRM)
         overlays.modal.value = null
         scope.launch {
-            val host = hostFor(target) ?: return@launch
             // 宿主同一时刻通常只跑一个游戏：先把上一局的进程结束、并等它真的
             // 从 /proc 里消失，否则 am start 只会把旧的那一局顶回前台，新游戏起不来。
             val prev = Store.runningOrNull()
@@ -206,12 +229,36 @@ internal class LaunchController(
                 val done = SessionGuard.stopAndWait(ctx, prev.pkgs)
                 if (!done) toast(ctx, "没能结束上一个游戏，启动可能失败")
             }
-            startGame(target, host)
+            when (target) {
+                is SwitchTarget.Game -> {
+                    val host = hostFor(target.entry) ?: return@launch
+                    startGame(target.entry, host)
+                }
+                is SwitchTarget.App -> performLaunchApp(target.app)
+                is SwitchTarget.Stream -> performLaunchStreamHost(target.host)
+            }
         }
     }
 
-    /** 启动一个 AppInfo：普通应用直接打开；Moonlight 串流游戏走封面遮罩 + 启动等待。 */
+    /** 启动一个 AppInfo：普通应用/宿主 App/DroidDeck 游戏/Moonlight 串流；先过单局闸门。 */
     fun launchApp(a: AppInfo) {
+        if (!affectsSession(a)) {
+            performLaunchApp(a)
+            return
+        }
+        val running = Store.runningOrNull()
+        if (running != null && running.key != a.key) {
+            overlays.modal.value = OverlayState.SwitchAsk(
+                fromName = runningName(running),
+                target = SwitchTarget.App(a),
+            )
+            return
+        }
+        performLaunchApp(a)
+    }
+
+    /** 真正启动 AppInfo（已经过单局闸门，不再提示）。 */
+    private fun performLaunchApp(a: AppInfo) {
         if (!a.isMoonlight) {
             if (!AppList.launch(ctx, a.pkg)) {
                 toast(ctx, "打不开这个软件")
@@ -219,6 +266,17 @@ internal class LaunchController(
                 // 普通应用 / DroidDeck Steam 游戏也记最近游玩与时长，统计口径与主页一致。
                 Store.markPlayedKey(a.key)
                 Store.noteLaunch(a.key)
+                val hostPkgs = when {
+                    a.isSteam -> listOfNotNull(SteamList.host(ctx))
+                    isHostAppPackage(a.pkg) || a.isGame -> listOf(a.pkg)
+                    else -> emptyList()
+                }
+                if (hostPkgs.isNotEmpty()) {
+                    SessionConflict.noteOwnLaunch(hostPkgs)
+                    if (a.isSteam) SessionGuard.mark(ctx, hostPkgs, "app")
+                    Store.markRunning(a.key, hostPkgs, a.label)
+                    Liveness.launched()
+                }
             }
             return
         }
@@ -237,6 +295,7 @@ internal class LaunchController(
             uiScale = s.uiScale,
             fontScale = s.fontScale,
         )
+        val streamPkgs = listOfNotNull(a.moonlightPkg, MoonlightList.installedPackage(ctx)).ifEmpty { listOf("com.limelight") }
         if (LaunchCover.show(ctx, spec, onCancel = { cancelPendingLaunch() })) {
             launch.launchJob.value?.cancel()
             launch.launchJob.value = null
@@ -244,9 +303,10 @@ internal class LaunchController(
             launch.launchJob.value = scope.launch {
                 delay(250)
                 launch.launchJob.value = null
+                SessionConflict.noteOwnLaunch(streamPkgs)
                 if (AppList.launch(ctx, a.pkg)) {
                     recordMoonlightLaunch(a)
-                    LaunchCover.watchStream(ctx, listOf(a.moonlightPkg ?: MoonlightList.installedPackage(ctx) ?: "com.limelight"))
+                    LaunchCover.watchStream(ctx, streamPkgs)
                 } else {
                     LaunchCover.dismiss()
                     showLaunchFail("启动失败", "打不开「${a.label}」：Moonlight 未安装或没有接住请求")
@@ -260,6 +320,7 @@ internal class LaunchController(
         launch.launchJob.value = scope.launch {
             delay(300)
             launch.launchJob.value = null
+            SessionConflict.noteOwnLaunch(streamPkgs)
             if (AppList.launch(ctx, a.pkg)) {
                 recordMoonlightLaunch(a)
             } else {
@@ -269,8 +330,21 @@ internal class LaunchController(
         }
     }
 
-    /** 启动一台 Moonlight 主机的 Desktop 串流（设备磁贴点击 / 唤醒后自动调用）。 */
+    /** 启动一台 Moonlight 主机的 Desktop 串流（设备磁贴点击 / 唤醒后自动调用）；先过单局闸门。 */
     fun launchStreamHost(host: MoonlightList.Host) {
+        val running = Store.runningOrNull()
+        if (running != null && running.key != host.key) {
+            overlays.modal.value = OverlayState.SwitchAsk(
+                fromName = runningName(running),
+                target = SwitchTarget.Stream(host),
+            )
+            return
+        }
+        performLaunchStreamHost(host)
+    }
+
+    /** 真正启动 Moonlight 主机串流（已经过单局闸门，不再提示）。 */
+    private fun performLaunchStreamHost(host: MoonlightList.Host) {
         sfx.play(Slot.LAUNCH)
         val s = Store.state.value
         // 加载页使用当前树屋封面（在线白天 / 离线夜晚），和主页磁贴保持一致。
@@ -285,6 +359,7 @@ internal class LaunchController(
             uiScale = s.uiScale,
             fontScale = s.fontScale,
         )
+        val streamPkgs = listOf(MoonlightList.installedPackage(ctx) ?: "com.limelight")
         if (LaunchCover.show(ctx, spec, onCancel = { cancelPendingLaunch() })) {
             launch.launchJob.value?.cancel()
             launch.launchJob.value = null
@@ -296,11 +371,18 @@ internal class LaunchController(
                 if (appId == null) {
                     LaunchCover.dismiss()
                     showLaunchFail("找不到 Desktop 应用", "请到 主机管理 → 打开 Moonlight 应用列表，让 Moonlight 拉取一次应用列表后重试")
-                } else if (MoonlightList.launchDesktop(ctx, h, appId)) {
-                    LaunchCover.watchStream(ctx, listOf(MoonlightList.installedPackage(ctx) ?: "com.limelight"))
                 } else {
-                    LaunchCover.dismiss()
-                    showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")
+                    SessionConflict.noteOwnLaunch(streamPkgs)
+                    if (MoonlightList.launchDesktop(ctx, h, appId)) {
+                        Store.markPlayedKey(host.key)
+                        Store.noteLaunch(host.key)
+                        Store.markRunning(host.key, streamPkgs, host.label)
+                        Liveness.launched()
+                        LaunchCover.watchStream(ctx, streamPkgs)
+                    } else {
+                        LaunchCover.dismiss()
+                        showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")
+                    }
                 }
             }
             return
@@ -315,9 +397,17 @@ internal class LaunchController(
             if (appId == null) {
                 launch.launchOverlay.value = null
                 showLaunchFail("找不到 Desktop 应用", "请到 主机管理 → 打开 Moonlight 应用列表，让 Moonlight 拉取一次应用列表后重试")
-            } else if (!MoonlightList.launchDesktop(ctx, h, appId)) {
-                launch.launchOverlay.value = null
-                showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")
+            } else {
+                SessionConflict.noteOwnLaunch(streamPkgs)
+                if (MoonlightList.launchDesktop(ctx, h, appId)) {
+                    Store.markPlayedKey(host.key)
+                    Store.noteLaunch(host.key)
+                    Store.markRunning(host.key, streamPkgs, host.label)
+                    Liveness.launched()
+                } else {
+                    launch.launchOverlay.value = null
+                    showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")
+                }
             }
         }
     }

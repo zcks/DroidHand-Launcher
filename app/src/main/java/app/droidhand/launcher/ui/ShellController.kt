@@ -113,9 +113,18 @@ internal class ShellController(
                         toast(ctx, "没有宿主能打开 ${g.format.label} 文件")
                     } else {
                         val cycle = capable.map { it.id }
-                        val cur = settings.hostOverride[g.key] ?: g.host.id
+                        val manual = settings.hostOverride[g.key]
+                        val autoHost = Host.defaultFor(g.path, g.titleId, g.format, Host.installed(ctx))
+                        val cur = manual ?: autoHost.id
                         val at = cycle.indexOf(cur)
-                        setHost(g, cycle.getOrNull(at + 1)?.let { Host.of(it) })
+                        // 自动 → 其它宿主依次轮换 → 自动；手动停在最后一个宿主时回到自动。
+                        val next = when {
+                            at < 0 -> cycle.firstOrNull()
+                            at + 1 < cycle.size -> cycle[at + 1]
+                            manual == null && cycle.size > 1 -> cycle.firstOrNull()
+                            else -> null
+                        }
+                        setHost(g, next?.let { Host.of(it) })
                     }
                 }
                 3 -> {

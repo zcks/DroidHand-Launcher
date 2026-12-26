@@ -333,6 +333,7 @@ object PerfMonitor {
                 RandomAccessFile(outFile, "r").use { raf ->
                     var pos = 0L
                     var partial = ""
+                    var lastDataNs = SystemClock.elapsedRealtime()
                     while (running.get() && gen == generation.get()) {
                         val len = raf.length()
                         if (len > pos) {
@@ -341,6 +342,7 @@ object PerfMonitor {
                             val buf = ByteArray(n)
                             raf.readFully(buf)
                             pos += n
+                            lastDataNs = SystemClock.elapsedRealtime()
                             partial += String(buf, Charsets.UTF_8)
                             while (true) {
                                 val nl = partial.indexOf('\n')
@@ -356,6 +358,12 @@ object PerfMonitor {
                         } else if (len < pos) {
                             pos = 0L
                             partial = ""
+                            lastDataNs = SystemClock.elapsedRealtime()
+                        } else if (SystemClock.elapsedRealtime() - lastDataNs > 6_000L) {
+                            // 采样脚本可能被 pservice 回收/异常退出；输出长时间不动时重启脚本，
+                            // 否则 HUD 会一直停在 "--"（重启启动器前不会自己恢复）。
+                            Log.w(TAG, "perf pserver output stalled; restarting script")
+                            break
                         }
                         try { Thread.sleep(160) } catch (_: InterruptedException) { break }
                     }

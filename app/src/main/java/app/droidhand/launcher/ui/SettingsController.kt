@@ -228,7 +228,7 @@ internal class SettingsController(
             "add_root" -> openPick("tree")
             "allfiles" -> openAllFilesPage(ctx)
             "rescan" -> rescan()
-            "shared_dir" -> toast(ctx, "共享游戏目录：${SharedGames.DIR}（Peanuts / Banana / DroidDeck 自动建子目录；其他游戏可直接放入或自建目录）")
+            "shared_dir" -> toast(ctx, "共享游戏目录：${SharedGames.DIR}（Peanuts / Banana / DroidDeck / Eden 自动建子目录并按目录归属宿主；其他游戏可直接放入或自建目录）")
             "autokill" -> {
                 val on = !s.autoKillHost
                 Store.update { it.copy(autoKillHost = on) }

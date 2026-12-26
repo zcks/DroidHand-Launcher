@@ -153,11 +153,16 @@ object SessionGuard {
      *
      * @return true = 确认已经结束（或本来就不在）；false = 超时仍在跑，调用方据此提示。
      */
-    suspend fun stopAndWait(ctx: Context, pkgs: List<String>, timeoutMs: Long = 3000): Boolean =
+    suspend fun stopAndWait(
+        ctx: Context,
+        pkgs: List<String>,
+        timeoutMs: Long = 3000,
+        clearRunning: Boolean = true,
+    ): Boolean =
         withContext(Dispatchers.IO) {
             val list = pkgs.filter { it.isNotBlank() }.distinct()
             if (list.isEmpty()) return@withContext true
-            stop(ctx, list)
+            stop(ctx, list, clearRunning)
             if (!anyAlive(list)) return@withContext true
             val deadline = System.currentTimeMillis() + timeoutMs
             while (System.currentTimeMillis() < deadline) {
@@ -178,13 +183,15 @@ object SessionGuard {
 
     private val PKG_RE = Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
 
-    private fun stop(ctx: Context, pkgs: List<String>): Boolean {
+    private fun stop(ctx: Context, pkgs: List<String>, clearRunning: Boolean = true): Boolean {
         val safe = pkgs.filter { PKG_RE.matches(it) }
         if (safe.isEmpty()) return false
         trace( "stop: ${safe.joinToString()}")
-        // 宿主要被结束了，「正在游玩」的记录随之作废（P4-1）：留着它就会在主页假显示。
-        Store.clearRunning()
-        Liveness.observed.value = false
+        if (clearRunning) {
+            // 宿主要被结束了，「正在游玩」的记录随之作废（P4-1）：留着它就会在主页假显示。
+            Store.clearRunning()
+            Liveness.observed.value = false
+        }
         // `am force-stop` stops every process of the package, its services and its alarms. It
         // needs shell/root privileges; the launcher has a KernelSU grant on this device.
         val cmd = safe.joinToString(" ; ") { "am force-stop $it" }

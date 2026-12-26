@@ -6,7 +6,9 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.PadKeyCapture
+import app.droidhand.launcher.data.SessionConflict
 import app.droidhand.launcher.data.SteamGuide
+import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.StreamState
 
 /**
@@ -37,6 +39,10 @@ class ScreenshotAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        try {
+            Store.ensureInit(applicationContext)
+        } catch (_: Throwable) {
+        }
         try {
             serviceInfo = serviceInfo?.apply {
                 flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
@@ -118,10 +124,12 @@ class ScreenshotAccessibilityService : AccessibilityService() {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString() ?: return
-            // 自己的透明面板（QuickPanelActivity）盖在串流上时不改变「前台是 Moonlight 串流」的判断。
-            // 回到 DroidHand 主界面时由 MainActivity.onResume 主动更新。
+            // 自己的透明面板（QuickPanelActivity / SessionConflictActivity）盖在串流上时不改变
+            // 「前台是 Moonlight 串流」的判断。回到 DroidHand 主界面时由 MainActivity.onResume 主动更新。
             if (pkg == packageName) return
-            StreamState.update(pkg, event.className?.toString())
+            val cls = event.className?.toString()
+            StreamState.update(pkg, cls)
+            SessionConflict.onForeground(applicationContext, pkg, cls)
         }
     }
 
