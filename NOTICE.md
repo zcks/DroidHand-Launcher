@@ -22,8 +22,14 @@
 
 ### DroidDeck 前端文件协议（互操作）
 
-- `SteamList.kt` 按 DroidDeck 公开的「前端文件 / Frontend files」文档读取其导出的游戏列表并调用其 `FrontEndActivity`，
-  仅做互操作，未复制其代码。第三方前端（ES-DE / Daijisho / Cocoon）只作为文档中的示例被提及，没有使用它们的代码。
+- `SteamList.kt` 按 DroidDeck 公开的「前端文件 / Frontend files」文档读取其导出的游戏列表（默认读取共享目录 `DroidHand/DroidDeck`，兼容旧 `DroidHandSteam`）
+  并调用其 `FrontEndActivity`，仅做互操作，未复制其代码。第三方前端（ES-DE / Daijisho / Cocoon）只作为文档中的示例被提及，没有使用它们的代码。
+
+### Eden（Switch 模拟器，互操作）
+
+- `Model.kt` / `GameLauncher.kt` 按 Eden 公开的 Android 入口（`org.yuzu.yuzu_emu.activities.EmulationActivity`）把游戏文件以 `content://` URI 一次性授权交给用户已安装的 Eden，
+  仅做启动互操作，不修改其数据、不复制其代码，也不包含 Eden 的源码、二进制或密钥/固件素材。
+  Eden 为独立开源项目（GPL-3.0-or-later），与本项目无隶属或合作关系。
 
 ### Moonlight（原版 / 衍生版）/ Sunshine 串流互操作
 

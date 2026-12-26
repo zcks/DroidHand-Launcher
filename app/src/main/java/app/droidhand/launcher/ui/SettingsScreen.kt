@@ -242,7 +242,7 @@ fun settingsGroups(
                         "emus", "已装宿主",
                         (hosts.map { it.label } + extraHosts).distinct()
                             .takeIf { it.isNotEmpty() }?.joinToString("、") ?: "未检测到",
-                        "emus", hint = "支持的宿主：Peanuts / Banana / DroidDeck / Moonlight 串流",
+                        "emus", hint = "支持的宿主：Peanuts / Banana / DroidDeck / Eden / Moonlight 串流",
                     )
                 )
                 add(

@@ -421,10 +421,17 @@ internal fun computeHomeTiles(
                 .thenByDescending { if (orderIndex[it.key] == null) (settings.statsFor(it).second ?: Long.MIN_VALUE) else 0L }
         )
         .map { HomeTile.Game(it) }
-    // 串流游戏默认只进资料库；主页只显示用户手动「加入主页 / 置顶」的项。
+    // DroidDeck 游戏（isSteam）和本地游戏一样默认上主页，移除后记在 homeHidden。
+    val steamTiles = renamedApps
+        .filter { it.isSteam && it.key !in settings.homeHidden && it.key !in settings.libHidden }
+        .sortedByDescending { settings.lastPlayed[it.key] ?: 0L }
+        .map { HomeTile.App(it) }
+    // 其余 App（安卓应用 / Moonlight 串流游戏）默认只进资料库；主页只显示用户手动「加入主页」的项。
     val pinned = settings.homePins
         .filter { it !in settings.libHidden && it !in settings.homeHidden }
         .mapNotNull { byKey[it] }
+        // Steam 已由 steamTiles 自动收进主页，避免旧 homePins 重复；旧 key 仍可被清理。
+        .filter { !it.isSteam }
         // 手动钉在主页的串流/安卓应用也跟本地游戏同口径：按最近游玩时间排，
         // 时间相同的保持原来的钉选顺序（sortedByDescending 是稳定排序）。
         .sortedByDescending { settings.lastPlayed[it.key] ?: 0L }
@@ -433,7 +440,7 @@ internal fun computeHomeTiles(
     val streamTiles = hosts
         .filter { it.key !in settings.homeHidden }
         .map { HomeTile.Stream(it) }
-    return gameTiles + streamTiles + pinned
+    return gameTiles + steamTiles + streamTiles + pinned
 }
 
 /** 游玩统计列表：本地游戏 + 记录过游玩时长的应用/串流游戏。 */

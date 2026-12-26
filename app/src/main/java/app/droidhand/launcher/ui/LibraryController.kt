@@ -70,7 +70,10 @@ internal class LibraryController(
         val keys = library.libSel.value
         if (keys.isEmpty()) return
         val all = (columns().first + columns().second).associateBy { it.key }
-        val pinnedAppKeys = keys.filter { all[it] is LibItem.App }.toSet()
+        // Steam（DroidDeck）默认自动上主页，不需要写 homePins；只需清掉隐藏标记。
+        val pinnedAppKeys = keys.filter { k ->
+            (all[k] as? LibItem.App)?.let { !it.a.isSteam } == true
+        }.toSet()
         Store.update { st ->
             val pins = st.homePins.toMutableList()
             for (k in pinnedAppKeys) if (k !in pins) pins.add(k)
@@ -92,7 +95,7 @@ internal class LibraryController(
         val all = (columns().first + columns().second).associateBy { it.key }
         val hiddenKeys = keys.filter { k ->
             val it = all[k]
-            it is LibItem.Game || (it is LibItem.App && it.a.isMoonlight)
+            it is LibItem.Game || (it is LibItem.App && (it.a.isMoonlight || it.a.isSteam))
         }.toSet()
         Store.update { st ->
             st.copy(
@@ -327,15 +330,19 @@ internal class LibraryController(
         pageState.value = Page.PIN
     }
 
-    /** Is this software on the home row right now? Games are unless removed, apps only when pinned. */
+    /** Is this software on the home row right now? Games/Steam are unless removed, apps only when pinned. */
     fun isOnHome(item: LibItem): Boolean {
         val s = Store.state.value
         return when (item) {
             is LibItem.Game -> item.e.key !in s.homeHidden
-            // Moonlight 串流游戏：必须手动加入主页；homeHidden 记录"用户主动从主页隐藏"。
-            is LibItem.App -> if (item.a.isMoonlight) {
-                item.key in s.homePins && item.key !in s.homeHidden && item.key !in s.libHidden
-            } else item.key in s.homePins
+            // DroidDeck（Steam）游戏和本地游戏一样默认在主页，可用 homeHidden 移除。
+            is LibItem.App -> when {
+                item.a.isSteam -> item.key !in s.homeHidden && item.key !in s.libHidden
+                // Moonlight 串流游戏：必须手动加入主页；homeHidden 记录"用户主动从主页隐藏"。
+                item.a.isMoonlight ->
+                    item.key in s.homePins && item.key !in s.homeHidden && item.key !in s.libHidden
+                else -> item.key in s.homePins
+            }
         }
     }
 
@@ -348,19 +355,29 @@ internal class LibraryController(
                 s.copy(homeHidden = if (hidden) s.homeHidden - item.e.key else s.homeHidden + item.e.key)
             }
             is LibItem.App -> Store.update { s ->
-                if (item.a.isMoonlight) {
-                    val on = item.key in s.homePins && item.key !in s.homeHidden
-                    if (on) {
-                        s.copy(homePins = s.homePins - item.key, homeHidden = (s.homeHidden + item.key).distinct())
-                    } else {
+                when {
+                    item.a.isSteam -> {
+                        val hidden = item.key in s.homeHidden
                         s.copy(
-                            homePins = if (item.key in s.homePins) s.homePins else s.homePins + item.key,
-                            homeHidden = s.homeHidden - item.key,
+                            homeHidden = if (hidden) s.homeHidden - item.key else (s.homeHidden + item.key).distinct(),
+                            homePins = s.homePins - item.key,
                         )
                     }
-                } else {
-                    val pinned = item.key in s.homePins
-                    s.copy(homePins = if (pinned) s.homePins - item.key else s.homePins + item.key)
+                    item.a.isMoonlight -> {
+                        val on = item.key in s.homePins && item.key !in s.homeHidden
+                        if (on) {
+                            s.copy(homePins = s.homePins - item.key, homeHidden = (s.homeHidden + item.key).distinct())
+                        } else {
+                            s.copy(
+                                homePins = if (item.key in s.homePins) s.homePins else s.homePins + item.key,
+                                homeHidden = s.homeHidden - item.key,
+                            )
+                        }
+                    }
+                    else -> {
+                        val pinned = item.key in s.homePins
+                        s.copy(homePins = if (pinned) s.homePins - item.key else s.homePins + item.key)
+                    }
                 }
             }
         }

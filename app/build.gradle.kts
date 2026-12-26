@@ -1,5 +1,5 @@
 // 版本号只改这一行：尾数 +1。versionCode 自动推导，保证能覆盖安装。
-val appVersion = "0.6.1"
+val appVersion = "0.6.2"
 
 plugins {
     id("com.android.application")

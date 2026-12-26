@@ -107,7 +107,7 @@ private fun WelcomeStep(sel: Int, onPick: (Int) -> Unit) {
     val c = LocalDroidHand.current
     val lines = listOf(
         "把装在宿主 App 里的游戏，集中成一张磁贴桌面，按 A 直接启动。",
-        "启动器本身不运行游戏，也不改动游戏文件；游戏由你装好的宿主（Peanuts Native、Banana Native、DroidDeck 等）或 Moonlight 串流实际运行。",
+        "启动器本身不运行游戏，也不改动游戏文件；游戏由你装好的宿主（Peanuts Native、Banana Native、DroidDeck、Eden 等）或 Moonlight 串流实际运行。",
         "游戏文件统一放在共享目录 DroidHand（可自建子目录）；封面、简介、游玩时长都记在本机，可随时卸载。",
     )
     Column(Modifier.fillMaxWidth()) {
@@ -209,7 +209,7 @@ private fun NetworkStep(
 private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
     val c = LocalDroidHand.current
     val items = listOf(
-        "先安装并打开一次宿主（如 Peanuts Native、Banana Native、DroidDeck；串流用 Moonlight）——启动器只负责把游戏交给它启动。",
+        "先安装并打开一次宿主（如 Peanuts Native、Banana Native、DroidDeck、Eden；串流用 Moonlight）——启动器只负责把游戏交给它启动。",
         "把游戏放进共享目录 DroidHand（如 DroidHand/Peanuts，也可自建子目录），启动器会自动识别。",
         "回到主页，用十字键选游戏、按 A 开始；在资料库按 Y 可换封面、指定宿主。",
         "完整说明随时可看：设置 → 使用说明 → 使用说明书。",

@@ -4,7 +4,7 @@
 
 # DroidHand Launcher
 
-> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.6.1**
+> 面向 Android 掌机的游戏前端启动器（DroidHand）· 当前版本 **0.6.2**
 
 DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴桌面，点开磁贴时把游戏文件路径交给对应宿主启动；也支持接入 Moonlight（原版 / 衍生版），把已配对的 PC 主机作为主页串流设备磁贴，一键串流 PC 游戏。
 **它不模拟游戏、不内置游戏、不提供 ROM、密钥或系统固件**；游戏由用户自行安装的宿主应用运行，本启动器只负责界面与启动编排。
@@ -35,10 +35,11 @@ DroidHand Launcher 把掌机上已安装的宿主应用里的游戏列成磁贴�
 - **宿主支持**：
   - **Peanuts Native**（`dev.nxnative.android.peanuts`）
   - **Banana Native**（`dev.bananative.android`）
-  - **DroidDeck**（`com.droiddeck.launcher`，Steam / PC 游戏；测试较少）
+  - **DroidDeck**（`com.droiddeck.launcher` 及 PUBG / 安兔兔 / 鲁大师变体，Steam / PC 游戏；在 DroidDeck 里把「前端文件」目录选为 `DroidHand/DroidDeck`，或旧约定 `DroidHandSteam`；读取导出的游戏列表并交给 `FrontEndActivity` 启动；DroidDeck 游戏默认出现在主页，可在资料库选择「从主页移除」）
+  - **Eden**（`dev.eden.eden_emulator` / `dev.eden.eden_emulator.nightly` / `dev.legacy.eden_emulator`，Switch 模拟器；通过 `content://` URI 交给 `EmulationActivity` 启动 `.nsp` / `.xci` / `.xcz`，游戏与密钥/固件由用户自行准备）
   - **Moonlight 串流**（原版 / 衍生版：`com.limelight`、`com.limelight.unofficialA`、`com.limelight.qiin`；读取已配对主机与 applist，每台主机在主页显示一块「串流设备磁贴」，支持在线 / 离线白天夜晚双封面与 LOCAL / FRP / IPV6 连接方式提示；需开启增强功能后只读 Moonlight 私有数据；仅兼容已安装客户端，与各版本开发者无隶属或合作关系）
   - 以上为**完整支持列表**，除上述宿主外不再支持其他模拟器、其他宿主或自定义宿主。
-- **共享目录**：`/storage/emulated/0/DroidHand/`，启动器自动创建 Peanuts / Banana / DroidDeck 三个共享宿主子目录，不创建其他目录（游戏统一扫描 DroidHand 根目录，可直接放入或自建子目录；Moonlight 串流不创建游戏子目录）。在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
+- **共享目录**：`/storage/emulated/0/DroidHand/`，启动器自动创建 Peanuts / Banana / DroidDeck 三个共享宿主子目录，不创建其他目录（游戏统一扫描 DroidHand 根目录，可直接放入或自建子目录，Eden 等模拟器游戏放在根目录或任意子目录即可；Moonlight 串流不创建游戏子目录）。在宿主里把游戏目录指向这里即可自动识别。外接存储/TF 卡可在设置里「添加扫描目录」。
 - **资料库**：我的游戏 / 安卓软件两栏、搜索与拼音首字母定位、排序、批量选择、游戏选项菜单。
 - **封面**：按优先级 用户自设封面 → 手填封面源 → 本地容器图标（NUP/NX/明文 NSP·XCI）→ Steam 公开接口（PC 游戏）→ 默认占位。标题封面源地址、自更新清单地址与商店源地址均不内置，需在 设置 → 联网与隐私 / 系统与高级 里手动填写（留空则只用本地图标 / 不检查更新 / 不拉商店清单）；Steam 游戏封面使用 Steam 公开图片 CDN。
 - **设置**：深色主题、界面玻璃效果、主页动效、锁屏设置（锁屏齿轮 / 亮屏弹出锁屏）、空闲屏保 / 自动熄屏（均可设为「关」）、界面/字体缩放、内置 MiSans 字体（可自选本地字体）。

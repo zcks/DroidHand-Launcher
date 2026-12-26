@@ -36,6 +36,10 @@ class ModelCapsTest {
         assertNull(Host.ofOrNull("missing"))
         assertEquals(Host.BANANA, Host.of(null))
         assertEquals(Host.PEANUTS, Host.byPackage("dev.nxnative.android.peanuts"))
+        assertEquals(Host.EDEN, Host.byPackage("dev.eden.eden_emulator"))
+        assertEquals(Host.EDEN, Host.byPackage("dev.eden.eden_emulator.nightly"))
+        assertEquals(Host.EDEN, Host.byPackage("dev.legacy.eden_emulator"))
+        assertEquals(Host.EDEN, Host.ofOrNull("eden"))
         assertNull(Host.byPackage("com.example.none"))
     }
 
@@ -48,6 +52,17 @@ class ModelCapsTest {
         assertEquals(Support.UNKNOWN, Caps.support(Host.PEANUTS, DumpFormat.NSZ))
         assertEquals(Support.UNKNOWN, Caps.support(Host.BANANA, DumpFormat.XCZ))
         assertEquals(Support.UNKNOWN, Caps.support(Host.BANANA, DumpFormat.NX))
+    }
+
+    @Test
+    fun capsForEdenAreFileBasedAndAcceptXcz() {
+        assertEquals(Support.YES, Caps.support(Host.EDEN, DumpFormat.NSP))
+        assertEquals(Support.YES, Caps.support(Host.EDEN, DumpFormat.XCI))
+        assertEquals(Support.YES, Caps.support(Host.EDEN, DumpFormat.XCZ))
+        assertEquals(Support.UNKNOWN, Caps.support(Host.EDEN, DumpFormat.NSZ))
+        assertEquals(Support.NO, Caps.support(Host.EDEN, DumpFormat.NUP))
+        assertEquals(Support.NO, Caps.support(Host.EDEN, DumpFormat.FOLDER))
+        assertEquals(Support.UNKNOWN, Caps.support(Host.EDEN, DumpFormat.NX))
     }
 
     @Test

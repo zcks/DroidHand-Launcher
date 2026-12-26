@@ -3,17 +3,21 @@ package app.droidhand.launcher.data
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import java.io.File
 
 /**
  * The one thing this app exists for: hand a game file to whatever app can actually run it.
  *
- * 当前支持的 Banana / Peanuts 是原生前端，直接接收 `--es game <path>`。
+ * - 原生前端（Banana / Peanuts）直接接收 `--es game <路径>`。
+ * - Eden 这类模拟器接收 content:// URI 作为 intent data，需要一次性读授权。
  */
 object GameLauncher {
 
     /**
      * 上一次 [launch] 失败的可读原因；成功、尚未启动或正在启动时为 null。
-     * 失败原因区分：没有应用接住（附尝试过的类名与异常）、以及具体 activity 启动异常。
+     * 失败原因区分：没有应用接住（附尝试过的类名与异常）、文件不存在/无法生成 content URI、
+     * grantUriPermission 失败、以及具体 activity 启动异常。
      * UI 可直接展示或写进 [ScanLog]。
      */
     @Volatile
@@ -35,7 +39,10 @@ object GameLauncher {
     fun launch(ctx: Context, entry: GameEntry, host: Host, userArgs: String = ""): Boolean {
         lastError = null
         val extras = Args.parse(userArgs, ownKeys = Args.OWN_KEYS + (host.extra ?: "game"))
-        val ok = launchPath(ctx, entry, host, extras)
+        val ok = when (host.handoff) {
+            Handoff.PATH_EXTRA -> launchPath(ctx, entry, host, extras)
+            Handoff.URI_DATA -> launchUri(ctx, entry, host, extras)
+        }
         if (ok) {
             // Hand-off succeeded: remember the host so returning to HOME can reap its processes.
             lastError = null
@@ -64,6 +71,55 @@ object GameLauncher {
         // banana 的主/备类是同一个名字，重复的尝试不必在原因里写两遍；尝试次数不变。
         lastError = "没有应用接住：" + fails.distinct().joinToString("；")
         return false
+    }
+
+    /**
+     * 模拟器（Eden）读 content:// URI：由我们的 FileProvider 提供文件，
+     * 通过 data + MIME（application/octet-stream）交给 EmulationActivity，并给一次性读授权。
+     */
+    private fun launchUri(ctx: Context, entry: GameEntry, host: Host, extras: List<Args.Extra>): Boolean {
+        val uri = uriFor(ctx, entry.path)
+        if (uri == null) {
+            // 文件不存在，或 FileProvider 不给这个路径授权：对用户是同一个可读原因。
+            lastError = "文件不存在或无法授权：${entry.path}"
+            return false
+        }
+        val intent = Args.apply(
+            Intent(host.action)
+                .setClassName(host.pkg, host.activity)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            extras,
+        )
+        intent.setDataAndType(uri, "application/octet-stream")
+        try {
+            ctx.grantUriPermission(host.pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: SecurityException) {
+            lastError = "grantUriPermission 失败：${host.packages}"
+            return false
+        }
+        val err = startForLaunch(ctx, intent, host.launchComponent)
+        if (err != null) {
+            lastError = "启动失败：$err"
+            return false
+        }
+        return true
+    }
+
+    /** A `content://` URI for a game file on storage that another app can be granted to read. */
+    private fun uriFor(ctx: Context, path: String): Uri? {
+        val f = File(path)
+        if (!f.isFile) return null
+        return try {
+            val b = Uri.Builder()
+                .scheme("content")
+                .authority(ctx.packageName + ".gameprovider")
+            for (seg in f.absolutePath.split('/')) {
+                if (seg.isNotEmpty()) b.appendPath(seg)
+            }
+            b.build()
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** Opens the host's own home screen, for the "go and press Prepare" detour. */

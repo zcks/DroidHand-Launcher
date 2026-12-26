@@ -22,6 +22,8 @@ data class AppInfo(
      */
     val steamId: String? = null,
     val steamSource: String? = null,
+    /** 「前端文件」索引所在目录（DroidDeck 游戏用于软件信息显示）。 */
+    val steamDir: String? = null,
     /** Steam 游戏 / Moonlight 串流游戏的封面文件（竖版海报/boxart 缓存）。普通应用为 null。 */
     val artPath: String? = null,
     /** Moonlight（原版 / 衍生版）串流游戏：真正的 Moonlight 包名。 */
@@ -128,6 +130,7 @@ object AppList {
                 isGame = true,
                 steamId = g.id,
                 steamSource = g.source,
+                steamDir = g.dir,
                 artPath = g.iconPath,
             )
         }

@@ -18,11 +18,12 @@ import java.io.File
  *
  * 我们只读那个文件夹：
  * ```
- * /sdcard/DroidHandSteam/
+ * /sdcard/DroidHand/DroidDeck/
  *   Neon Abyss.steam            → 788100
  *   .droiddeck-sync.json        → {"format":"droiddeck-game-files-v1","games":{...}}
  *   images/neon-abyss-icon.jpg  → 32px 兜底图标
  * ```
+ * 优先读共享目录里的 DroidHand/DroidDeck，同时兼容旧约定目录 /sdcard/DroidHandSteam。
  *
  * 启动走 DroidDeck 导出的 FrontEndActivity；文档特别提醒不要用 `.MainActivity`（那是个
  * 可被禁用的图标别名）。app_id 必须用字符串传：DroidDeck 的 id 是 unsigned 64 位，
@@ -30,8 +31,13 @@ import java.io.File
  */
 object SteamList {
 
-    /** 「前端文件」同步目录。写死一个位置，方便用户和前端约定。 */
-    const val DIR = "/sdcard/DroidHandSteam"
+    /** 「前端文件」同步目录：默认放在 DroidHand 共享目录的 DroidDeck 子目录。 */
+    const val DIR = "/sdcard/DroidHand/DroidDeck"
+    /** 旧版约定目录，仍作兼容扫描。 */
+    const val LEGACY_DIR = "/sdcard/DroidHandSteam"
+
+    /** 扫描顺序即优先级：同一 id 以靠前目录为准。 */
+    val DIRS = listOf(DIR, LEGACY_DIR)
 
     /** DroidDeck 标准版包名；另外三个变体（PUBG/安兔兔/鲁大师）包名不同但类名一致。 */
     private val HOST_PKGS = listOf(
@@ -67,6 +73,8 @@ object SteamList {
         val source: String,
         val iconPath: String?,
         val file: String,
+        /** 这条索引来自哪个「前端文件」目录（用于软件信息显示）。 */
+        val dir: String = DIR,
     )
 
     fun host(ctx: Context): String? = HOST_PKGS.firstOrNull { pkgInstalled(ctx, it) }
@@ -76,23 +84,33 @@ object SteamList {
      * 这样 DroidDeck 那边装/删游戏后，桌面上的卡片能自己长出来/消失。
      */
     fun signature(): String {
-        val dir = File(DIR)
-        if (!dir.isDirectory) return ""
-        val entries = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: return ""
         val sb = StringBuilder()
-        for (f in entries) {
-            sb.append(f.name).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
+        for (path in DIRS) {
+            val dir = File(path)
+            if (!dir.isDirectory) continue
+            sb.append(path).append('@')
+            val entries = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: emptyList()
+            for (f in entries) {
+                sb.append(f.name).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
+            }
+            val images = File(dir, "images").listFiles()?.size ?: 0
+            sb.append("img=").append(images).append('|')
         }
-        val images = File(dir, "images").listFiles()?.size ?: 0
-        return sb.append("img=").append(images).toString()
+        return sb.toString()
     }
 
     fun installed(ctx: Context): List<SteamGame> {
-        val host = host(ctx) ?: return emptyList()
-        val dir = File(DIR)
-        if (!dir.isDirectory) return emptyList()
-
+        host(ctx) ?: return emptyList()
         val byId = LinkedHashMap<String, SteamGame>()
+        for (path in DIRS) {
+            val dir = File(path)
+            if (dir.isDirectory) scanDir(ctx, dir, byId)
+        }
+        return byId.values.sortedBy { it.name.lowercase() }
+    }
+
+    private fun scanDir(ctx: Context, dir: File, byId: LinkedHashMap<String, SteamGame>) {
+        val dirPath = dir.absolutePath
         // 1. 索引文件（有就用它，名字更准）
         val index = File(dir, ".droiddeck-sync.json")
         if (index.isFile) {
@@ -101,13 +119,13 @@ object SteamList {
                 if (games != null) {
                     for (file in games.keys()) {
                         val id = games.optString(file).trim()
-                        if (!validId(id)) continue
+                        if (!validId(id) || byId.containsKey(id)) continue
                         val ext = file.substringAfterLast('.', "").lowercase()
                         val source = SOURCES[ext] ?: continue
                         val name = file.substringBeforeLast('.').trim().ifBlank { id }
                         val fallback = iconFor(dir, file, name)
                         val art = if (source == "STEAM") artFor(ctx, id, fallback) else fallback
-                        byId[id] = SteamGame(id, name, source, art, file)
+                        byId[id] = SteamGame(id, name, source, art, file, dirPath)
                     }
                 }
             }
@@ -122,9 +140,8 @@ object SteamList {
             val name = f.nameWithoutExtension.trim().ifBlank { id }
             val fallback = iconFor(dir, f.name, name)
             val art = if (source == "STEAM") artFor(ctx, id, fallback) else fallback
-            byId[id] = SteamGame(id, name, source, art, f.name)
+            byId[id] = SteamGame(id, name, source, art, f.name, dirPath)
         }
-        return byId.values.sortedBy { it.name.lowercase() }
     }
 
     private fun validId(id: String): Boolean = id.isNotEmpty() && id.length <= 20 && id.all { it.isDigit() }

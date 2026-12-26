@@ -673,7 +673,7 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
             )
             2 -> listOf(
                 InfoRow("size", "数据管理", "由 DroidDeck 管理"),
-                InfoRow("path", "存放位置", "/sdcard/DroidHandSteam（仅索引）"),
+                InfoRow("path", "存放位置", (a.steamDir ?: "/sdcard/DroidHand/DroidDeck") + "（仅索引）"),
             )
             3 -> listOf(
                 InfoRow("save", "保管保存数据", "Steam 云存档（由 Steam 客户端管理）"),

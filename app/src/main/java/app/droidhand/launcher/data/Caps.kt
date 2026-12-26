@@ -45,16 +45,20 @@ enum class Support(val label: String) {
 /**
  * 宿主 × 文件形态的能力表。
  *
- * 目前支持的宿主只有 Peanuts Native / Banana Native：NUP 是其自有格式，确定支持；
- * NSP/XCI/文件夹放行；压缩转储与 NX 没有可靠依据，按未知放行，交给宿主自己判断。
+ * - 原生前端（Peanuts / Banana）：NUP 是其自有格式，确定支持；NSP/XCI/文件夹放行；
+ *   压缩转储与 NX 没有可靠依据，按未知放行，交给宿主自己判断。
+ * - Eden（Switch 模拟器）：Game.extensions 支持 nsp/xci/nsz/xcz（以及 nca/nro），不认 NUP
+ *   和文件夹；XCZ 确定支持（分块压缩），NSZ 的单流/分块无法从文件名区分，按未知放行。
  */
 object Caps {
 
     fun support(host: Host, format: DumpFormat): Support = when (format) {
-        DumpFormat.NSP, DumpFormat.XCI, DumpFormat.FOLDER -> Support.YES
-        DumpFormat.NUP -> if (host.family == Family.NATIVE) Support.YES else Support.UNKNOWN
+        DumpFormat.NSP, DumpFormat.XCI -> Support.YES
+        DumpFormat.FOLDER -> if (host.family == Family.NATIVE) Support.YES else Support.NO
+        DumpFormat.NUP -> if (host.family == Family.NATIVE) Support.YES else Support.NO
         DumpFormat.NX -> Support.UNKNOWN
-        DumpFormat.XCZ, DumpFormat.NSZ -> Support.UNKNOWN
+        DumpFormat.XCZ -> if (host.id == "eden") Support.YES else Support.UNKNOWN
+        DumpFormat.NSZ -> Support.UNKNOWN
     }
 
     /** 这个游戏在该宿主上能不能启动（未知也算能，交给宿主自己判断）。 */

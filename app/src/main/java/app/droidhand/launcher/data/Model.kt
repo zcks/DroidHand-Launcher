@@ -1,7 +1,13 @@
 package app.droidhand.launcher.data
 
-/** Host family: 目前只保留原生前端宿主。 */
-enum class Family { NATIVE }
+/**
+ * 游戏文件怎么交给宿主：原生前端收明文路径（PATH_EXTRA），
+ * 模拟器（Eden）收 content:// URI 作为 intent data（URI_DATA）。
+ */
+enum class Handoff { URI_DATA, PATH_EXTRA }
+
+/** Host family: 原生前端（Peanuts / Banana）还是 Switch 模拟器（Eden）。 */
+enum class Family { NATIVE, YUZU }
 
 /**
  * One thing a game can be started in: package names, the activity that runs a game, the action
@@ -16,6 +22,7 @@ data class Host(
     val activity: String,
     val action: String,
     val extra: String? = null,
+    val handoff: Handoff = Handoff.PATH_EXTRA,
     val family: Family = Family.NATIVE,
     /** The app's own home screen, for the "go and press Prepare" detour. */
     val home: String,
@@ -36,7 +43,6 @@ data class Host(
         /**
          * 原生前端宿主：接收 `--es game <路径>`，由宿主自己准备游戏。
          * Banana 处理二代转储，Peanuts 处理一代转储。
-         * 未测试的模拟器宿主已从支持列表中移除。
          */
         val BANANA = Host(
             id = "banana",
@@ -46,6 +52,7 @@ data class Host(
             activity = "dev.bananative.android.Launch",
             action = "android.intent.action.MAIN",
             extra = "game",
+            handoff = Handoff.PATH_EXTRA,
             family = Family.NATIVE,
             home = "dev.nxnative.android.MainActivity",
             fallbacks = listOf("dev.bananative.android.Launch"),
@@ -59,6 +66,7 @@ data class Host(
             activity = "dev.nxnative.android.peanuts.Launch",
             action = "android.intent.action.MAIN",
             extra = "game",
+            handoff = Handoff.PATH_EXTRA,
             family = Family.NATIVE,
             home = "dev.nxnative.android.MainActivity",
             fallbacks = listOf("dev.peanuts.launch.LaunchActivity"),
@@ -66,7 +74,31 @@ data class Host(
             exportFormat = "frontend",
         )
 
-        val ALL = listOf(BANANA, PEANUTS)
+        private const val YUZU_EMULATION = "org.yuzu.yuzu_emu.activities.EmulationActivity"
+
+        /**
+         * Eden（Switch 模拟器，yuzu 衍生）：通过 content:// URI 把游戏交给 EmulationActivity。
+         * 包名对应 mainline / nightly / legacy 三个正式风味；genshinSpoof 风味伪装成
+         * com.miHoYo.Yuanshen，刻意不在支持列表里。
+         */
+        val EDEN = Host(
+            id = "eden",
+            label = "Eden",
+            short = "EDN",
+            packages = listOf(
+                "dev.eden.eden_emulator",
+                "dev.eden.eden_emulator.nightly",
+                "dev.legacy.eden_emulator",
+            ),
+            activity = YUZU_EMULATION,
+            // EmulationActivity 声明了 ACTION_VIEW + application/octet-stream + content scheme。
+            action = "android.intent.action.VIEW",
+            handoff = Handoff.URI_DATA,
+            family = Family.YUZU,
+            home = "org.yuzu.yuzu_emu.ui.main.MainActivity",
+        )
+
+        val ALL = listOf(BANANA, PEANUTS, EDEN)
 
         /**
          * 未指定宿主时的默认归属：二代标题 ID 以 04 开头，一代以 01 开头；

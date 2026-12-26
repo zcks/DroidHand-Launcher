@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- FileProvider 只用于把 cache/update/ 下的自更新 APK 交给系统安装器；
-     不再暴露根目录（当前宿主都走 PATH_EXTRA，不再需要 content:// 游戏文件）。 -->
+     模拟器（Eden）的游戏文件由 GameFilesProvider 按 DocumentsProvider 约定只读提供。 -->
 <paths>
     <cache-path name="update" path="update/" />
 </paths>

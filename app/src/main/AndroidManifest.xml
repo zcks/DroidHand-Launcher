@@ -38,10 +38,16 @@
         android:required="false" />
 
     <queries>
-        <!-- Supported hosts: native frontends + DroidDeck + Moonlight (0.4.2). -->
+        <!-- Supported hosts: native frontends + DroidDeck (all release variants) + Eden + Moonlight. -->
         <package android:name="dev.bananative.android" />
         <package android:name="dev.nxnative.android.peanuts" />
         <package android:name="com.droiddeck.launcher" />
+        <package android:name="com.tencent.ig" />
+        <package android:name="com.antutu.benchmark.full" />
+        <package android:name="com.ludashi.benchmark" />
+        <package android:name="dev.eden.eden_emulator" />
+        <package android:name="dev.eden.eden_emulator.nightly" />
+        <package android:name="dev.legacy.eden_emulator" />
         <package android:name="com.limelight" />
         <package android:name="com.limelight.unofficialA" />
         <package android:name="com.limelight.qiin" />
@@ -142,6 +148,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/game_paths" />
         </provider>
+
+        <!-- 只读游戏文件给模拟器（Eden）：按 DocumentsProvider 列查询，需一次性读授权。 -->
+        <provider
+            android:name=".data.GameFilesProvider"
+            android:authorities="${applicationId}.gameprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>
