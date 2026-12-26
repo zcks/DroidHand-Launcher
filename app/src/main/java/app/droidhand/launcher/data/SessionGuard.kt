@@ -232,51 +232,6 @@ object SessionGuard {
      * 「计算中…」 forever. Streams are drained on worker threads — reading them inline would
      * deadlock when one pipe fills while we wait on the other.
      */
-    fun suOutRaw(command: String, timeoutMillis: Long = 8_000L): String? {
-        // KernelSU exposes `su` on the app's PATH; some builds only resolve the absolute path.
-        // 只有 exec 本身失败（找不到 su）才换下一个路径；命令已执行过就不再重放，
-        // 避免有副作用的命令跑两遍、超时预算翻倍。
-        for (bin in arrayOf("su", "/system/bin/su")) {
-            val p = try {
-                Runtime.getRuntime().exec(arrayOf(bin, "-c", command))
-            } catch (e: Exception) {
-                trace( "su[$bin] threw: ${e.message}")
-                continue
-            }
-            try {
-                val outF = pool.submit(java.util.concurrent.Callable { p.inputStream.bufferedReader().readText() })
-                val errF = pool.submit(java.util.concurrent.Callable { p.errorStream.bufferedReader().readText() })
-                val finished = p.waitFor(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
-                if (!finished) {
-                    trace( "su[$bin] timed out")
-                    outF.cancel(true)
-                    errF.cancel(true)
-                    try { p.inputStream.close() } catch (_: Exception) {}
-                    try { p.errorStream.close() } catch (_: Exception) {}
-                    try { p.destroyForcibly() } catch (_: Exception) {}
-                    return null
-                }
-                val code = p.exitValue()
-                val out = try { outF.get(2, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { "" }
-                val err = try { errF.get(2, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { "" }
-                trace( "su[$bin] exit=$code out=${out.take(120)} err=${err.take(120)}")
-                val denied = err.contains("Permission denied", true) ||
-                    out.contains("Permission denied", true) ||
-                    err.contains("not allowed", true)
-                // A zero exit with real output wins even if stderr grumbled: du prints its
-                // summary while complaining about the odd unreadable subdirectory, and that
-                // summary is exactly what 数据管理 wants. An empty stdout is only trusted when
-                // nothing in the output smells like a denial (pm clear answers with silence).
-                if (code == 0 && out.isNotBlank()) return out.trim()
-                if (code == 0 && !denied) return out
-                return null
-            } catch (e: Exception) {
-                trace( "su[$bin] threw: ${e.message}")
-                return null
-            } finally {
-                try { p.destroy() } catch (e: Exception) {}
-            }
-        }
-        return null
-    }
+    fun suOutRaw(command: String, timeoutMillis: Long = 8_000L): String? =
+        Privilege.execAs(PrivilegeKind.SU, command, timeoutMillis)
 }

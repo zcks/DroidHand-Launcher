@@ -29,6 +29,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import app.droidhand.launcher.data.ScanLog
+import app.droidhand.launcher.data.PrivilegeKind
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.StreamState
@@ -40,6 +41,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.RandomAccessFile
 import kotlin.math.min
 
 /** 系统级启动遮罩要画的内容（与 ui/LaunchOverlay.kt 的 1920×1080 设计稿同一套尺寸）。 */
@@ -70,6 +72,8 @@ object LaunchCover {
     private var watchJob: Job? = null
     @Volatile
     private var rootProc: Process? = null
+    @Volatile
+    private var bgPid: Int = 0
     private var generation = 0
 
     /** 首次帧标记与 Peanuts 自己的 StartCover.tail 判据一致（GameActivity.java）。 */
@@ -149,41 +153,104 @@ object LaunchCover {
         watchJob?.cancel()
         try { rootProc?.destroy() } catch (_: Exception) {}
         rootProc = null
+        killBackground()
         val startSec = System.currentTimeMillis() / 1000
         val script = buildWatchScript(pkg, titleId, startSec)
         watchJob = scope.launch {
             var proc: Process? = null
             var sawProc = false
+            var pid = 0
+            var scriptFile: File? = null
+            var outFile: File? = null
             try {
-                proc = execSu(script)
-                if (proc == null) {
-                    log(ctx, "cover 无 root shell，15s 后兜底撤遮罩")
-                    kotlinx.coroutines.delay(15_000)
-                    main.post { if (generation == gen) dismissInternal() }
-                    return@launch
-                }
-                log(ctx, "cover 开始等首帧 pkg=$pkg tid=${titleId ?: "-"}")
-                sawProc = true
-                rootProc = proc
-                proc.inputStream.bufferedReader().use { reader ->
-                    while (isActive) {
-                        val line = reader.readLine() ?: break
-                        when {
-                            line == "FRAME" || line == "TIMEOUT" -> {
-                                log(ctx, if (line == "FRAME") "cover 首帧到达，撤遮罩" else "cover 15s 未等到首帧，撤遮罩")
-                                main.post { if (generation == gen) dismissInternal() }
-                                break
+                if (RootEnhance.backendNow() == PrivilegeKind.PSERVER) {
+                    val dir = ctx.filesDir.also { runCatching { it.mkdirs() } }
+                    scriptFile = File(dir, "cover_${gen}.sh")
+                    outFile = File(dir, "cover_${gen}.out")
+                    pid = RootEnhance.launchBackground(script, scriptFile, outFile, 5_000L) ?: 0
+                    if (pid <= 0) {
+                        log(ctx, "cover 无可用特权后端，15s 后兜底撤遮罩")
+                        kotlinx.coroutines.delay(15_000)
+                        main.post { if (generation == gen) dismissInternal() }
+                        return@launch
+                    }
+                    bgPid = pid
+                    sawProc = true
+                    log(ctx, "cover 开始等首帧 pkg=$pkg tid=${titleId ?: "-"}")
+                    RandomAccessFile(outFile, "r").use { raf ->
+                        var pos = 0L
+                        var partial = ""
+                        while (isActive) {
+                            val len = raf.length()
+                            if (len > pos) {
+                                raf.seek(pos)
+                                val n = (len - pos).coerceAtMost(64 * 1024L).toInt()
+                                val buf = ByteArray(n)
+                                raf.readFully(buf)
+                                pos += n
+                                partial += String(buf, Charsets.UTF_8)
+                                var done = false
+                                while (true) {
+                                    val nl = partial.indexOf('\n')
+                                    if (nl < 0) break
+                                    val line = partial.substring(0, nl).trimEnd('\r')
+                                    partial = partial.substring(nl + 1)
+                                    when {
+                                        line == "FRAME" || line == "TIMEOUT" -> {
+                                            log(ctx, if (line == "FRAME") "cover 首帧到达，撤遮罩" else "cover 15s 未等到首帧，撤遮罩")
+                                            main.post { if (generation == gen) dismissInternal() }
+                                            done = true
+                                        }
+                                        line.startsWith("TOP:") -> {
+                                            val comp = parseComponent(line.removePrefix("TOP:"))
+                                            if (comp != null) {
+                                                val (p, act) = comp
+                                                if (p == pkg && isFallbackActivity(act)) {
+                                                    log(ctx, "cover 宿主回到 $act，撤遮罩让用户操作")
+                                                    main.post { if (generation == gen) dismissInternal() }
+                                                    done = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (done) break
+                                }
+                                if (done) break
                             }
-                            line.startsWith("TOP:") -> {
-                                val comp = parseComponent(line.removePrefix("TOP:")) ?: continue
-                                val (p, act) = comp
-                                if (p == pkg) {
-                                    // 宿主回到自己的主页/选人页（需要用户操作）→ 让路；
-                                    // GameActivity（含它自己的 StartCover / PrepareCover）继续盖到首帧。
-                                    if (isFallbackActivity(act)) {
-                                        log(ctx, "cover 宿主回到 $act，撤遮罩让用户操作")
-                                        main.post { if (generation == gen) dismissInternal() }
-                                        break
+                            kotlinx.coroutines.delay(160)
+                        }
+                    }
+                } else {
+                    proc = execSu(script)
+                    if (proc == null) {
+                        log(ctx, "cover 无 root shell，15s 后兜底撤遮罩")
+                        kotlinx.coroutines.delay(15_000)
+                        main.post { if (generation == gen) dismissInternal() }
+                        return@launch
+                    }
+                    log(ctx, "cover 开始等首帧 pkg=$pkg tid=${titleId ?: "-"}")
+                    sawProc = true
+                    rootProc = proc
+                    proc.inputStream.bufferedReader().use { reader ->
+                        while (isActive) {
+                            val line = reader.readLine() ?: break
+                            when {
+                                line == "FRAME" || line == "TIMEOUT" -> {
+                                    log(ctx, if (line == "FRAME") "cover 首帧到达，撤遮罩" else "cover 15s 未等到首帧，撤遮罩")
+                                    main.post { if (generation == gen) dismissInternal() }
+                                    break
+                                }
+                                line.startsWith("TOP:") -> {
+                                    val comp = parseComponent(line.removePrefix("TOP:")) ?: continue
+                                    val (p, act) = comp
+                                    if (p == pkg) {
+                                        // 宿主回到自己的主页/选人页（需要用户操作）→ 让路；
+                                        // GameActivity（含它自己的 StartCover / PrepareCover）继续盖到首帧。
+                                        if (isFallbackActivity(act)) {
+                                            log(ctx, "cover 宿主回到 $act，撤遮罩让用户操作")
+                                            main.post { if (generation == gen) dismissInternal() }
+                                            break
+                                        }
                                     }
                                 }
                             }
@@ -202,6 +269,12 @@ object LaunchCover {
             } finally {
                 try { proc?.destroy() } catch (_: Exception) {}
                 if (rootProc === proc) rootProc = null
+                if (pid > 0) {
+                    RootEnhance.killBackground(pid)
+                    if (bgPid == pid) bgPid = 0
+                }
+                scriptFile?.let { runCatching { it.delete() } }
+                outFile?.let { runCatching { it.delete() } }
             }
             // proc 启动后若直接 EOF 或异常退出（没读到 FRAME/TIMEOUT/宿主主页），也要兜底撤遮罩；
             // 被新遮罩/取消而结束的协程 isActive=false，不误撤新遮罩。
@@ -223,6 +296,7 @@ object LaunchCover {
         watchJob?.cancel()
         try { rootProc?.destroy() } catch (_: Exception) {}
         rootProc = null
+        killBackground()
         watchJob = scope.launch {
             val deadline = System.currentTimeMillis() + timeoutMs
             var trampolineSince = 0L
@@ -276,6 +350,7 @@ object LaunchCover {
         watchJob = null
         try { rootProc?.destroy() } catch (_: Exception) {}
         rootProc = null
+        killBackground()
         val v = overlayView
         val wm = overlayWm
         overlayView = null
@@ -285,18 +360,14 @@ object LaunchCover {
         }
     }
 
-    private fun execSu(script: String): Process? {
-        if (!RootEnhance.active()) return null
-        for (bin in arrayOf("su", "/system/bin/su")) {
-            try {
-                // stderr 合并进 stdout，避免子进程写满 stderr 管道后阻塞。
-                return ProcessBuilder(bin, "-c", script)
-                    .redirectErrorStream(true)
-                    .start()
-            } catch (_: Exception) {
-            }
+    private fun execSu(script: String): Process? = RootEnhance.spawn(script)
+
+    private fun killBackground() {
+        val pid = bgPid
+        bgPid = 0
+        if (pid > 0) {
+            Thread({ RootEnhance.killBackground(pid) }, "droidhand-cover-kill").apply { isDaemon = true }.start()
         }
-        return null
     }
 
     private val COMPONENT_RE = Regex("""([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+)/([A-Za-z0-9_.$]+)""")

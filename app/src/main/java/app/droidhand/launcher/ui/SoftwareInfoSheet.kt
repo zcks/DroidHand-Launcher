@@ -716,7 +716,7 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
                 add(InfoRow("data", "清除数据"))
                 add(InfoRow("uninstall", "卸载软件", "确认后直接卸载（Root）"))
             } else {
-                add(InfoRow("root_only", "清除数据 / 卸载软件", "需要 Root 增强", off = true))
+                add(InfoRow("root_only", "清除数据 / 卸载软件", "需要增强功能", off = true))
             }
         }
     }

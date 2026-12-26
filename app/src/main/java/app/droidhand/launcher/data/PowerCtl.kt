@@ -42,16 +42,27 @@ object PowerCtl {
     }
 
     suspend fun reboot(): Result<Unit> = withContext(Dispatchers.IO) {
-        val res = su("reboot")
+        val res = su(powerCommand("reboot"))
         if (res.ok) Result.success(Unit)
         else Result.failure(Exception(RootCapability.friendly(res.output, "重启")))
     }
 
     suspend fun shutdown(): Result<Unit> = withContext(Dispatchers.IO) {
-        val res = su("reboot -p")
+        val res = su(powerCommand("reboot -p"))
         if (res.ok) Result.success(Unit)
         else Result.failure(Exception(RootCapability.friendly(res.output, "关机")))
     }
+
+    /**
+     * PServer 的调用会等命令退出才返回；直接 reboot 会在系统重启前把 pservice 带走，
+     * 调用方等不到结果。固件通道下改成后台延时执行，先让调用成功返回。
+     */
+    private fun powerCommand(base: String): String =
+        if (RootEnhance.backendNow() == PrivilegeKind.PSERVER) {
+            "sh -c '(sleep 0.8; $base) >/dev/null 2>&1 </dev/null &'"
+        } else {
+            base
+        }
 
     private data class Shell(val ok: Boolean, val output: String)
 

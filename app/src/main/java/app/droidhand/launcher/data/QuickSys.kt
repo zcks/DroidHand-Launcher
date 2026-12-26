@@ -182,7 +182,7 @@ object QuickSys {
     fun readWifiDetail(ctx: Context): WifiDetail {
         val enabled = isWifiOn(ctx)
         if (!enabled) return WifiDetail(enabled = false)
-        if (!hasRoot()) return WifiDetail(enabled = true, error = "需要 Root 增强读取连接详情")
+        if (!hasRoot()) return WifiDetail(enabled = true, error = "需要开启增强功能读取连接详情")
         val out = su("cmd wifi status; echo '===DHSEP==='; cmd wifi list-networks")
             ?: return WifiDetail(enabled = true, error = "读取 Wi-Fi 状态失败")
         val parts = out.split("===DHSEP===")

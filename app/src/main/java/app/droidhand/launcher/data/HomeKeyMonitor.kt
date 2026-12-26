@@ -1,10 +1,13 @@
 package app.droidhand.launcher.data
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
+import java.io.RandomAccessFile
 
 /**
  * 短按 HOME 关闭快速设置面板的「旁路」实现（getevent）。
@@ -34,6 +37,8 @@ object HomeKeyMonitor {
     private var generation = 0
     private var worker: Thread? = null
     @Volatile private var proc: Process? = null
+    @Volatile private var bgPid: Int = 0
+    @Volatile private var appCtx: Context? = null
     @Volatile private var onShort: (() -> Unit)? = null
 
     @Volatile var started = false
@@ -43,8 +48,9 @@ object HomeKeyMonitor {
      * 幂等：已在运行只更新回调；线程意外死掉或已 stop 时重新拉起。
      * 1.0.283：MainActivity 在 onResume 也会调它，任何回到前台都能把失联的监听救回来。
      */
-    fun start(onShortPress: () -> Unit) {
+    fun start(ctx: Context, onShortPress: () -> Unit) {
         onShort = onShortPress
+        appCtx = ctx.applicationContext
         // 关闭 Root 增强或已确认未授权时不要起监听线程（避免无意义地反复等待 su）。
         if (!RootEnhance.enabled || QuickSys.hasRootCached() == false) {
             stop()
@@ -68,17 +74,30 @@ object HomeKeyMonitor {
             worker = null
             runCatching { proc?.destroy() }
             proc = null
+            val pid = bgPid
+            bgPid = 0
+            if (pid > 0) {
+                Thread({ RootEnhance.killBackground(pid) }, "droidhand-home-kill").apply { isDaemon = true }.start()
+            }
         }
     }
 
     private fun loop(gen: Int) {
         var backoff = 1500L
         while (running && gen == generation) {
+            if (RootEnhance.backendNow() == PrivilegeKind.PSERVER) {
+                loopPserver(gen)
+                return
+            }
+            if (RootEnhance.enabled && RootEnhance.cached() == null) {
+                try { Thread.sleep(200) } catch (_: InterruptedException) { break }
+                continue
+            }
             // 只复用此前用户主动触发 root 功能时得到的缓存，不在启动时主动请求授权。
             if (RootEnhance.activeCached()) {
                 var p: Process? = null
                 try {
-                    val np = ProcessBuilder("su", "-c", "getevent -t").redirectErrorStream(true).start()
+                    val np = RootEnhance.spawn("getevent -t") ?: throw IllegalStateException("spawn failed")
                     p = np
                     synchronized(lock) {
                         if (!running || gen != generation) {
@@ -104,6 +123,68 @@ object HomeKeyMonitor {
                 } finally {
                     runCatching { p?.destroy() }
                     synchronized(lock) { if (proc === p) proc = null }
+                }
+            }
+            if (running && gen == generation) {
+                runCatching { Thread.sleep(backoff) }
+                backoff = (backoff * 2).coerceAtMost(15_000L)
+            }
+        }
+    }
+
+    /** PServer 后端：后台跑 getevent 写 app 文件，这里 tail 追加内容；不占长驻 shell 流。 */
+    private fun loopPserver(gen: Int) {
+        val ctx = appCtx ?: return
+        val dir = ctx.filesDir.also { runCatching { it.mkdirs() } }
+        val scriptFile = File(dir, "home_${gen}.sh")
+        val outFile = File(dir, "home_${gen}.out")
+        var backoff = 1500L
+        while (running && gen == generation) {
+            if (RootEnhance.activeCached()) {
+                var pid = 0
+                try {
+                    pid = RootEnhance.launchBackground("exec getevent -t", scriptFile, outFile, 5_000L) ?: 0
+                    if (pid <= 0) throw IllegalStateException("pserver background failed")
+                    bgPid = pid
+                    started = true
+                    backoff = 1500L
+                    KeyLog.write("home monitor: getevent started (pserver)")
+                    RandomAccessFile(outFile, "r").use { raf ->
+                        var pos = 0L
+                        var partial = ""
+                        while (running && gen == generation) {
+                            val len = raf.length()
+                            if (len > pos) {
+                                raf.seek(pos)
+                                val n = (len - pos).coerceAtMost(64 * 1024L).toInt()
+                                val buf = ByteArray(n)
+                                raf.readFully(buf)
+                                pos += n
+                                partial += String(buf, Charsets.UTF_8)
+                                while (true) {
+                                    val nl = partial.indexOf('\n')
+                                    if (nl < 0) break
+                                    val line = partial.substring(0, nl)
+                                    partial = partial.substring(nl + 1)
+                                    parse(line)
+                                }
+                            } else if (len < pos) {
+                                pos = 0L
+                                partial = ""
+                            }
+                            try { Thread.sleep(120) } catch (_: InterruptedException) { break }
+                        }
+                    }
+                    if (running && gen == generation) KeyLog.write("home monitor: getevent exited")
+                } catch (e: Exception) {
+                    if (running && gen == generation) KeyLog.write("home monitor: error ${e.message}")
+                } finally {
+                    if (pid > 0) {
+                        RootEnhance.killBackground(pid)
+                        if (bgPid == pid) bgPid = 0
+                    }
+                    runCatching { scriptFile.delete() }
+                    runCatching { outFile.delete() }
                 }
             }
             if (running && gen == generation) {

@@ -31,12 +31,7 @@ object SteamGuide {
                 if (!RootEnhance.active()) return@Thread
                 // 真正要发事件前再打开抑制窗口，避免 active()/su 启动慢导致窗口提前过期。
                 injectingUntil = SystemClock.uptimeMillis() + 900L
-                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", script))
-                if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
-                    try { p.destroyForcibly() } catch (_: Throwable) {}
-                } else {
-                    try { p.destroy() } catch (_: Throwable) {}
-                }
+                RootEnhance.suOut(script, 2_000L)
             } catch (_: Throwable) {
                 injectingUntil = 0L
             }

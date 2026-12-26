@@ -132,35 +132,45 @@ internal class SettingsController(
                 if (!on) {
                     PerfHudService.stop(ctx)
                     HomeKeyMonitor.stop()
-                    MoonlightList.clearHosts("需要开启 Root 增强（设置 → 系统与高级）后读取 Moonlight 主机")
-                    toast(ctx, "已关闭 Root 增强：仅使用基础功能，不再调用 su")
+                    MoonlightList.clearHosts("需要开启增强功能（设置 → 系统与高级）后读取 Moonlight 主机")
+                    toast(ctx, "已关闭增强功能：仅使用基础功能，不再调用特权命令")
                 } else {
-                    toast(ctx, "已开启 Root 增强：正在请求 Root 授权，请在系统弹窗中允许…")
+                    toast(ctx, "已开启增强功能：正在检测可用授权方式…")
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { RootEnhance.request() }
                         if (ok) {
                             withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
-                            HomeKeyMonitor.start { KeyRouter.homeShortPress?.invoke() }
-                            toast(ctx, "Root 增强已启用")
+                            HomeKeyMonitor.start(ctx) { KeyRouter.homeShortPress?.invoke() }
+                            val msg = if (RootEnhance.backendNow() == app.droidhand.launcher.data.PrivilegeKind.SU) {
+                                "已获得 Root 授权，增强功能已启用"
+                            } else {
+                                "已启用本机系统通道，增强功能可用（无需 Root）"
+                            }
+                            toast(ctx, msg)
                         } else {
-                            toast(ctx, "未获得 Root 授权，继续使用基础模式")
+                            toast(ctx, "未检测到可用系统通道或 Root 授权，继续使用基础模式")
                         }
                     }
                 }
             }
             "root_permission" -> {
                 if (!s.rootEnhance) {
-                    toast(ctx, "请先开启 Root 增强，再请求 Root 授权")
+                    toast(ctx, "请先开启增强功能，再检测授权")
                 } else {
-                    toast(ctx, "正在请求 Root 授权，请在系统弹窗中允许…")
+                    toast(ctx, "正在检测可用授权方式…")
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { RootEnhance.request() }
                         if (ok) {
                             withContext(Dispatchers.IO) { MoonlightList.refresh(ctx) }
-                            HomeKeyMonitor.start { KeyRouter.homeShortPress?.invoke() }
-                            toast(ctx, "Root 已授权，增强功能已启用")
+                            HomeKeyMonitor.start(ctx) { KeyRouter.homeShortPress?.invoke() }
+                            val msg = if (RootEnhance.backendNow() == app.droidhand.launcher.data.PrivilegeKind.SU) {
+                                "Root 已授权，增强功能已启用"
+                            } else {
+                                "已启用本机系统通道，增强功能可用（无需 Root）"
+                            }
+                            toast(ctx, msg)
                         } else {
-                            toast(ctx, "未获得 Root 授权，继续使用基础模式")
+                            toast(ctx, "未检测到可用系统通道或 Root 授权，继续使用基础模式")
                         }
                     }
                 }
@@ -171,7 +181,7 @@ internal class SettingsController(
                         if (s.rootEnhance) RootEnhance.recheck()
                         RootCapability.diagnose()
                     }
-                    overlays.modal.value = OverlayState.Diag("Root 能力自检", text)
+                    overlays.modal.value = OverlayState.Diag("增强能力自检", text)
                 }
             }
             "font" -> openPick("font")

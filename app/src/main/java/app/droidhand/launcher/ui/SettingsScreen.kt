@@ -48,6 +48,7 @@ import app.droidhand.launcher.data.Family
 import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.QuickSys
+import app.droidhand.launcher.data.PrivilegeKind
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.sfxPackLabel
@@ -164,7 +165,7 @@ fun settingsGroups(
                 add(SettingRow(
                     "sleep_timer", "自动熄屏",
                     if (s.sleepTimerMin <= 0) "关" else "${s.sleepTimerMin} 分钟", "sleep_timer",
-                    hint = "无操作后自动休眠（Root 增强或无障碍服务兜底）；设为「关」不启用",
+                    hint = "无操作后自动休眠（增强功能或无障碍服务兜底）；设为「关」不启用",
                 ))
                 add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
                 add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
@@ -337,24 +338,28 @@ fun settingsGroups(
             "about", "系统与高级",
             buildList {
                 add(SettingRow(
-                    "root_enhance", "Root 增强",
+                    "root_enhance", "增强功能",
                     if (s.rootEnhance) "开" else "关", "root_enhance",
-                    hint = "开启并授权后启用 Wi-Fi 直控、HUD、Moonlight 等增强；休眠另有无障碍兜底；关闭后不调用 su",
-                    section = "Root 增强",
+                    hint = "开启后启用 HUD、性能/风扇、Wi-Fi 直控等；有系统通道时无需 Root，否则需 Root 授权；关闭后不调用任何特权",
+                    section = "增强功能",
                     isSwitch = true,
                 ))
                 add(SettingRow(
-                    "root_permission", "Root 授权状态",
+                    "root_permission", "增强授权状态",
                     when {
                         !s.rootEnhance -> "未开启 · 基础模式"
-                        rootStatus == RootEnhance.Status.GRANTED -> "已授权 · 增强已启用"
+                        rootStatus == RootEnhance.Status.GRANTED -> {
+                            val k = RootEnhance.backendNow()
+                            if (k == PrivilegeKind.PSERVER || k == PrivilegeKind.XSU) "已启用 · 系统通道"
+                            else "已授权 · Root 增强"
+                        }
                         rootStatus == RootEnhance.Status.DENIED -> "未授权 · 基础模式"
                         else -> "检测中 · 按 A 请求"
                     },
                     "root_permission",
-                    hint = "按 A 向 Root 管理器请求授权并重新检测；未授权自动使用基础模式",
+                    hint = "按 A 检测本机可用授权方式；有系统通道自动启用，否则向 Root 管理器请求授权",
                 ))
-                add(SettingRow("root_check", "Root 能力自检", "检测", "root_check", hint = "查看当前 Root 增强状态与基础模式说明"))
+                add(SettingRow("root_check", "增强能力自检", "检测", "root_check", hint = "查看当前增强功能状态、所用通道与基础模式说明"))
                 add(SettingRow("pad_test", "通用手柄测试", "打开测试页", "pad_test", section = "设备测试"))
                 add(SettingRow(
                     "update_url", "更新源地址",

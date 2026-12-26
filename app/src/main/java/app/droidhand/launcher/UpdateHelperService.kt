@@ -3,8 +3,8 @@ package app.droidhand.launcher
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import app.droidhand.launcher.data.RootEnhance
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /**
  * 静默更新「拉起」助手：跑在独立进程 `:upd`。
@@ -38,17 +38,9 @@ class UpdateHelperService : Service() {
                     i++
                 }
                 if (File("/proc/$mainPid").exists()) return@Thread // 主进程没退（异常），不动
-                // root 的 am start 不受后台启动 Activity 限制；helper 挂在 :upd 的 cgroup 里，能活到执行完。
+                // 特权后端的 am start 不受后台启动 Activity 限制；helper 挂在 :upd 的 cgroup 里，能活到执行完。
                 val cmd = "am start -n ${packageName}/${MainActivity::class.java.name}"
-                for (bin in arrayOf("su", "/system/bin/su")) {
-                    val p = try {
-                        Runtime.getRuntime().exec(arrayOf(bin, "-c", cmd))
-                    } catch (_: Exception) {
-                        continue
-                    }
-                    p.waitFor(8, TimeUnit.SECONDS)
-                    return@Thread
-                }
+                RootEnhance.suOut(cmd, 8_000L)
             } catch (e: Exception) {
             } finally {
                 stopSelf()

@@ -75,7 +75,7 @@ internal class MoonlightController(
                 if (host == null) return
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { MoonlightList.openLibrary(ctx, host.uuid) }
-                    if (!ok) toast(ctx, "打不开 Moonlight 应用库（未安装、未配对或需要 Root 增强）")
+                    if (!ok) toast(ctx, "打不开 Moonlight 应用库（未安装、未配对或需要开启增强功能）")
                 }
             }
             "refresh" -> {

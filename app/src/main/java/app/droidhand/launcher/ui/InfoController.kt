@@ -110,7 +110,7 @@ internal class InfoController(
             }
             if (overlays.modal.value.infoAppSheet()?.app?.pkg != pkg) return@launch
             overlays.appSize.value = when {
-                out == null -> "无权限读取（需 Root 增强）"
+                out == null -> "无权限读取（需开启增强功能）"
                 else -> {
                     val kb = out.lineSequence()
                         .mapNotNull { it.trim().split(Regex("\\s+")).firstOrNull()?.toLongOrNull() }

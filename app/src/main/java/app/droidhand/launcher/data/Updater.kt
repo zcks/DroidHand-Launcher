@@ -220,75 +220,40 @@ object Updater {
      * 3. 退出码走 stdout 的 `RC=<n>`，失败时 app 读到 RC=1 后回退系统安装器。
      */
     suspend fun installSilent(ctx: Context, file: File): Boolean = withContext(Dispatchers.IO) {
-        // 关闭 Root 增强/未授权时不调用 su，直接回退系统安装器。
+        // 关闭增强/未授权时不调用任何特权通道，直接回退系统安装器。
         if (!RootEnhance.active()) return@withContext false
         // 静默安装只负责「装」；装成功后主进程退出、由 :upd 进程里的助手 am start 拉起。
-        val cmd = "pm install -r --dont-kill \"${file.absolutePath}\" >/dev/null 2>&1; rc=\$?; echo RC=\$rc"
-        for (bin in arrayOf("su", "/system/bin/su")) {
-            val p = try {
-                Runtime.getRuntime().exec(arrayOf(bin, "-c", cmd))
-            } catch (e: Exception) {
-                continue
-            }
-            val q = java.util.concurrent.LinkedBlockingQueue<String>()
-            try {
-                // 逐行读 stdout：只在看到 RC=<n> 的时刻做决定，不等 helper 退出——成功时
-                // helper 还在等本进程退出，之后才 am start。两个管道各自后台抽干。
-                val t1 = Thread { try { p.inputStream.bufferedReader().forEachLine { q.offer(it) } } catch (e: Exception) {}; q.offer("__EOF__") }
-                val t2 = Thread { try { p.errorStream.bufferedReader().readText() } catch (e: Exception) {} }
-                t1.isDaemon = true
-                t2.isDaemon = true
-                t1.start()
-                t2.start()
-                var rc: Int? = null
-                val deadline = System.currentTimeMillis() + 180_000L
-                while (System.currentTimeMillis() < deadline) {
-                    val line = q.poll(deadline - System.currentTimeMillis(), java.util.concurrent.TimeUnit.MILLISECONDS) ?: break
-                    if (line == "__EOF__") break
-                    val m = Regex("RC=(\\d+)").find(line)
-                    if (m != null) {
-                        rc = m.groupValues[1].toIntOrNull()
-                        break
-                    }
-                }
-                if (rc == null) {
-                    // 超时/被拒：命令可能已经实际跑过，不再换另一个 su 重放 pm install。
-                    try { p.destroy() } catch (e: Exception) {}
-                    return@withContext false
-                }
-                if (rc == 0) {
-                    // 先让独立进程 :upd 的助手真正就绪（写 marker），再退出自己；
-                    // 没就绪就不杀主进程，避免“应用突然消失、桌面也拉不回来”。
-                    val ready = File(ctx.cacheDir, "upd_helper_ready")
-                    runCatching { ready.delete() }
-                    val started = try {
-                        ctx.startService(
-                            android.content.Intent(ctx, app.droidhand.launcher.UpdateHelperService::class.java)
-                                .putExtra("mainPid", android.os.Process.myPid())
-                        ) != null
-                    } catch (e: Exception) {
-                        false
-                    }
-                    if (!started) return@withContext false
-                    val waitUntil = System.currentTimeMillis() + 2_000L
-                    while (System.currentTimeMillis() < waitUntil) {
-                        if (ready.isFile) break
-                        try { Thread.sleep(50) } catch (_: Exception) {}
-                    }
-                    return@withContext if (ready.isFile) {
-                        try { Thread.sleep(150) } catch (_: Exception) {}
-                        android.os.Process.killProcess(android.os.Process.myPid())
-                        true // 正常情况下走不到这里（进程已退）
-                    } else {
-                        false
-                    }
-                }
-                return@withContext false
-            } catch (e: Exception) {
-                try { p.destroy() } catch (e2: Exception) {}
-                return@withContext false
-            }
+        val cmd = "pm install -r --dont-kill ${sq(file.absolutePath)} >/dev/null 2>&1; rc=\$?; echo RC=\$rc"
+        val out = RootEnhance.suOut(cmd, 180_000L) ?: return@withContext false
+        val rc = Regex("RC=(\\d+)").find(out)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return@withContext false
+        if (rc != 0) return@withContext false
+        // 先让独立进程 :upd 的助手真正就绪（写 marker），再退出自己；
+        // 没就绪就不杀主进程，避免“应用突然消失、桌面也拉不回来”。
+        val ready = File(ctx.cacheDir, "upd_helper_ready")
+        runCatching { ready.delete() }
+        val started = try {
+            ctx.startService(
+                android.content.Intent(ctx, app.droidhand.launcher.UpdateHelperService::class.java)
+                    .putExtra("mainPid", android.os.Process.myPid())
+            ) != null
+        } catch (e: Exception) {
+            false
         }
-        false
+        if (!started) return@withContext false
+        val waitUntil = System.currentTimeMillis() + 2_000L
+        while (System.currentTimeMillis() < waitUntil) {
+            if (ready.isFile) break
+            try { Thread.sleep(50) } catch (_: Exception) {}
+        }
+        return@withContext if (ready.isFile) {
+            try { Thread.sleep(150) } catch (_: Exception) {}
+            android.os.Process.killProcess(android.os.Process.myPid())
+            true // 正常情况下走不到这里（进程已退）
+        } else {
+            false
+        }
     }
+
+    private fun sq(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 }

@@ -165,7 +165,7 @@ object MoonlightList {
 
     private suspend fun refreshLocked(ctx: Context, preferHostUuid: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (!RootEnhance.enabled) {
-            clearHosts("需要开启 Root 增强（设置 → 系统与高级）后读取 Moonlight 主机")
+            clearHosts("需要开启增强功能（设置 → 系统与高级）后读取 Moonlight 主机")
             return@withContext false
         }
         val pkg = hostPkg(ctx)
@@ -252,7 +252,7 @@ object MoonlightList {
             )
         }
         if (!RootEnhance.enabled) {
-            clearHosts("需要开启 Root 增强（设置 → 系统与高级）后读取 Moonlight 主机")
+            clearHosts("需要开启增强功能（设置 → 系统与高级）后读取 Moonlight 主机")
             return@withContext false
         }
         val sortedHosts = nextHosts.sortedWith(compareBy({ it.name.lowercase() }, { it.uuid }))
@@ -538,7 +538,7 @@ object MoonlightList {
             return@withContext QuitResult(true, "PC 上没有正在运行的串流", skipped = true)
         }
         val creds = readClientCreds(pkg)
-            ?: return@withContext QuitResult(false, "读取 Moonlight 客户端证书失败（需要 Root 增强）")
+            ?: return@withContext QuitResult(false, "读取 Moonlight 客户端证书失败（需要开启增强功能）")
         val factory = try {
             buildMutualTls(creds.first, creds.second, serverCertDer)
         } catch (e: Exception) {
@@ -666,7 +666,7 @@ object MoonlightList {
         val target = picked.first
         val httpsPort = picked.second.httpsPort
         val creds = readClientCreds(pkg) ?: run {
-            lastError = "读取 Moonlight 客户端证书失败（需要 Root 增强）"
+            lastError = "读取 Moonlight 客户端证书失败（需要开启增强功能）"
             return@withContext false
         }
         val factory = try {
@@ -1142,47 +1142,7 @@ object MoonlightList {
         suBytes(cmd, timeoutMs)?.toString(Charsets.UTF_8)
 
     private fun suBytes(cmd: String, timeoutMs: Long): ByteArray? {
-        if (!RootEnhance.enabled || !RootEnhance.active()) return null
-        val bins = arrayOf("su", "/system/bin/su", "/product/bin/su")
-        for (bin in bins) {
-            for (args in listOf(arrayOf(bin, "-t", "0", "-c", cmd), arrayOf(bin, "-c", cmd))) {
-                val p = try {
-                    Runtime.getRuntime().exec(args)
-                } catch (e: Exception) {
-                    continue
-                }
-                try {
-                    val outF = pool.submit(Callable {
-                        p.inputStream.use { it.readBytesCapped(8 * 1024 * 1024) }
-                    })
-                    val errF = pool.submit(Callable {
-                        p.errorStream.use { it.readBytesCapped(1 * 1024 * 1024) }
-                    })
-                    if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
-                        outF.cancel(true)
-                        errF.cancel(true)
-                        try { p.inputStream.close() } catch (_: Exception) {}
-                        try { p.errorStream.close() } catch (_: Exception) {}
-                        try { p.destroyForcibly() } catch (_: Exception) {}
-                        return null
-                    }
-                    val code = p.exitValue()
-                    val out = try { outF.get(2, TimeUnit.SECONDS) } catch (e: Exception) { ByteArray(0) }
-                    val err = try { errF.get(2, TimeUnit.SECONDS) } catch (e: Exception) { ByteArray(0) }
-                    val errText = String(err, Charsets.UTF_8)
-                    val outText = if (out.size <= 4096) String(out, Charsets.UTF_8) else ""
-                    val denied = errText.contains("Permission denied", true) ||
-                        errText.contains("not allowed", true) ||
-                        outText.contains("Permission denied", true)
-                    if (code == 0 && !denied) return out
-                    Log.w(TAG, "su[$bin ${args.getOrNull(1) ?: ""}] exit=$code err=${errText.take(120)}")
-                } catch (e: Exception) {
-                    Log.w(TAG, "su[$bin] failed: ${e.message}")
-                } finally {
-                    try { p.destroy() } catch (_: Exception) {}
-                }
-            }
-        }
-        return null
+        if (!RootEnhance.enabled) return null
+        return RootEnhance.execBytes(cmd, timeoutMs)
     }
 }

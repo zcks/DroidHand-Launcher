@@ -347,7 +347,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
                     delay(180)
                     val ok = QuickSys.persistBrightness(activity, v)
                     if (ok) QuickSys.clearWindowBrightness(activity)
-                    else toast("亮度：没有系统写入权限（需要 Root 增强或「修改系统设置」）")
+                    else toast("亮度：没有系统写入权限（需要开启增强功能或「修改系统设置」）")
                 }
             }
             QuickItems.VOLUME -> {

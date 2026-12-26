@@ -676,7 +676,7 @@ internal fun RootStartupEffects(
     // HOME 旁路监听依赖 root getevent：只在已授权时启动，关闭增强/未授权时停掉。
     LaunchedEffect(rootStatus) {
         if (rootStatus == RootEnhance.Status.GRANTED) {
-            HomeKeyMonitor.start {
+            HomeKeyMonitor.start(ctx) {
                 // 手柄按键测试页打开时 HOME 交给测试页捕获，不触发回主页。
                 if (!PadKeyCapture.mounted) KeyRouter.homeShortPress?.invoke()
             }

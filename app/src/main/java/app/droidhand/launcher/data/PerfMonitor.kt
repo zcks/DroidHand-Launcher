@@ -11,7 +11,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
+import java.io.RandomAccessFile
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -79,6 +81,7 @@ object PerfMonitor {
     private val generation = AtomicInteger(0)
     @Volatile private var listener: ((PerfSnapshot) -> Unit)? = null
     @Volatile private var proc: Process? = null
+    @Volatile private var bgPid: Int = 0
     private var worker: Thread? = null
     private var appCtx: Context? = null
     private var battReceiver: BroadcastReceiver? = null
@@ -252,6 +255,11 @@ object PerfMonitor {
         val p = proc
         proc = null
         try { p?.destroy() } catch (_: Throwable) {}
+        val pid = bgPid
+        bgPid = 0
+        if (pid > 0) {
+            Thread({ RootEnhance.killBackground(pid) }, "droidhand-perf-kill").apply { isDaemon = true }.start()
+        }
         val r = battReceiver
         battReceiver = null
         val c = appCtx
@@ -264,6 +272,14 @@ object PerfMonitor {
 
     private fun loop(ctx: Context, gen: Int) {
         while (running.get() && gen == generation.get()) {
+            if (RootEnhance.backendNow() == PrivilegeKind.PSERVER) {
+                loopPserver(ctx, gen)
+                return
+            }
+            if (RootEnhance.enabled && RootEnhance.cached() == null) {
+                try { Thread.sleep(200) } catch (_: InterruptedException) { break }
+                continue
+            }
             var p: Process? = null
             try {
                 p = execSu(SCRIPT)
@@ -294,15 +310,71 @@ object PerfMonitor {
         }
     }
 
-    private fun execSu(script: String): Process? {
-        if (!RootEnhance.active()) return null
-        for (bin in arrayOf("su", "/system/bin/su")) {
+    private fun execSu(script: String): Process? = RootEnhance.spawn(script)
+
+    /**
+     * PServer 后端不支持长驻进程直接读流：让 pservice 在后台跑 SCRIPT 并把 DH| 行写进
+     * app 外部文件目录的日志，这里按追加方式 tail 同一份脚本输出。
+     */
+    private fun loopPserver(ctx: Context, gen: Int) {
+        val dir = ctx.filesDir.also { runCatching { it.mkdirs() } }
+        val scriptFile = File(dir, "perf_${gen}.sh")
+        val outFile = File(dir, "perf_${gen}.out")
+        while (running.get() && gen == generation.get()) {
+            var pid = 0
             try {
-                return Runtime.getRuntime().exec(arrayOf(bin, "-c", script))
-            } catch (_: Throwable) {
+                pid = RootEnhance.launchBackground(SCRIPT, scriptFile, outFile, 5_000L) ?: 0
+                if (pid <= 0) {
+                    try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
+                    continue
+                }
+                bgPid = pid
+                if (gen != generation.get()) break
+                RandomAccessFile(outFile, "r").use { raf ->
+                    var pos = 0L
+                    var partial = ""
+                    while (running.get() && gen == generation.get()) {
+                        val len = raf.length()
+                        if (len > pos) {
+                            raf.seek(pos)
+                            val n = (len - pos).coerceAtMost(64 * 1024L).toInt()
+                            val buf = ByteArray(n)
+                            raf.readFully(buf)
+                            pos += n
+                            partial += String(buf, Charsets.UTF_8)
+                            while (true) {
+                                val nl = partial.indexOf('\n')
+                                if (nl < 0) break
+                                val line = partial.substring(0, nl)
+                                partial = partial.substring(nl + 1)
+                                if (line.startsWith("DH|")) {
+                                    try { handleLine(line) } catch (e: Throwable) {
+                                        Log.w(TAG, "parse: ${e.message}")
+                                    }
+                                }
+                            }
+                        } else if (len < pos) {
+                            pos = 0L
+                            partial = ""
+                        }
+                        try { Thread.sleep(160) } catch (_: InterruptedException) { break }
+                    }
+                }
+                Log.i(TAG, "perf pserver script ended")
+            } catch (e: Throwable) {
+                if (running.get() && gen == generation.get()) Log.w(TAG, "perf pserver loop: ${e.message}")
+            } finally {
+                if (pid > 0) {
+                    RootEnhance.killBackground(pid)
+                    if (bgPid == pid) bgPid = 0
+                }
+                runCatching { scriptFile.delete() }
+                runCatching { outFile.delete() }
+            }
+            if (running.get() && gen == generation.get()) {
+                try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
             }
         }
-        return null
     }
 
     private fun handleLine(line: String) {

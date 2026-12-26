@@ -476,6 +476,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startHomeMonitor() {
-        HomeKeyMonitor.start(onShortPress = { KeyRouter.homeShortPress?.invoke() })
+        HomeKeyMonitor.start(this, onShortPress = { KeyRouter.homeShortPress?.invoke() })
     }
 }
