@@ -25,13 +25,13 @@
 - `SteamList.kt` 按 DroidDeck 公开的「前端文件 / Frontend files」文档读取其导出的游戏列表并调用其 `FrontEndActivity`，
   仅做互操作，未复制其代码。第三方前端（ES-DE / Daijisho / Cocoon）只作为文档中的示例被提及，没有使用它们的代码。
 
-### Moonlight（月光·阿西西版）/ Sunshine 串流互操作
+### Moonlight（原版 / 衍生版）/ Sunshine 串流互操作
 
 - 关系：`MoonlightList.kt` 通过 root 只读读取 Moonlight 的 `computers4.db` 与 `applist` 缓存，
   用 HTTP `/serverinfo` 探测主机，并用已配对客户端证书调用 Sunshine / NVIDIA GameStream 的公开 HTTPS 接口（`/applist`、`/cancel`）与 Wake-on-LAN（含经用户自配 HTTPS 服务的远程唤醒）；
   `MoonlightDiscovery.kt` 通过系统 `NsdManager` 做 mDNS（`_nvstream._tcp`）发现，不读取 Moonlight 数据；
   仅做互操作，不修改宿主数据、不复制其代码，也不包含 Moonlight 或 Sunshine 的源码、二进制或素材。
-  Moonlight 与 Sunshine 为各自作者的开源项目（GPL-3.0），与本项目无隶属关系。
+  Moonlight 与 Sunshine 为各自作者的开源项目（GPL-3.0），与本项目无隶属关系；对 Moonlight 的支持仅面向用户已安装的原版 / 衍生客户端做读取与启动互操作，不包含任何衍生版代码或素材，也不代表与任何衍生版开发者存在合作或认可关系。
 
 ### MiSans（小米字体）
 

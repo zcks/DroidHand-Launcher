@@ -42,8 +42,9 @@
         <package android:name="dev.bananative.android" />
         <package android:name="dev.nxnative.android.peanuts" />
         <package android:name="com.droiddeck.launcher" />
-        <package android:name="com.limelight.unofficialA" />
         <package android:name="com.limelight" />
+        <package android:name="com.limelight.unofficialA" />
+        <package android:name="com.limelight.qiin" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="image/*" />

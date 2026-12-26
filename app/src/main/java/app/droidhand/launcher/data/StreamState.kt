@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
  *  - 启动遮罩：等 Moonlight 串流页真正到前台后再撤掉封面遮罩。
  */
 object StreamState {
-    private val MOONLIGHT_PKGS = setOf("com.limelight.unofficialA", "com.limelight")
+    private val MOONLIGHT_PKGS = setOf("com.limelight", "com.limelight.unofficialA", "com.limelight.qiin")
 
     private val _foreground = MutableStateFlow<Pair<String?, String?>>(null to null)
     /** Compose 可观察的前台窗口（包名 to 类名）。 */

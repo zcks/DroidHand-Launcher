@@ -24,7 +24,7 @@ data class AppInfo(
     val steamSource: String? = null,
     /** Steam 游戏 / Moonlight 串流游戏的封面文件（竖版海报/boxart 缓存）。普通应用为 null。 */
     val artPath: String? = null,
-    /** Moonlight（月光·阿西西版）串流游戏：真正的 Moonlight 包名。 */
+    /** Moonlight（原版 / 衍生版）串流游戏：真正的 Moonlight 包名。 */
     val moonlightPkg: String? = null,
     val moonlightHostUuid: String? = null,
     val moonlightHostName: String? = null,

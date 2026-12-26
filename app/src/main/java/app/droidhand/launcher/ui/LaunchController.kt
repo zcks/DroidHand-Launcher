@@ -246,7 +246,7 @@ internal class LaunchController(
                 launch.launchJob.value = null
                 if (AppList.launch(ctx, a.pkg)) {
                     recordMoonlightLaunch(a)
-                    LaunchCover.watchStream(ctx, listOf(a.moonlightPkg ?: "com.limelight.unofficialA"))
+                    LaunchCover.watchStream(ctx, listOf(a.moonlightPkg ?: MoonlightList.installedPackage(ctx) ?: "com.limelight"))
                 } else {
                     LaunchCover.dismiss()
                     showLaunchFail("启动失败", "打不开「${a.label}」：Moonlight 未安装或没有接住请求")
@@ -297,7 +297,7 @@ internal class LaunchController(
                     LaunchCover.dismiss()
                     showLaunchFail("找不到 Desktop 应用", "请到 主机管理 → 打开 Moonlight 应用列表，让 Moonlight 拉取一次应用列表后重试")
                 } else if (MoonlightList.launchDesktop(ctx, h, appId)) {
-                    LaunchCover.watchStream(ctx, listOf(MoonlightList.installedPackage(ctx) ?: "com.limelight.unofficialA"))
+                    LaunchCover.watchStream(ctx, listOf(MoonlightList.installedPackage(ctx) ?: "com.limelight"))
                 } else {
                     LaunchCover.dismiss()
                     showLaunchFail("启动失败", "打不开串流：Moonlight 未安装或没有接住请求")

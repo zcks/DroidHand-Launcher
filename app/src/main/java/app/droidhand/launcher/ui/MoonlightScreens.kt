@@ -207,12 +207,12 @@ fun MoonlightHostsScreen(
                             ) {
                                 Column {
                                     Text(
-                                        if (!installed) "未安装 Moonlight（阿西西版）" else "还没有已配对主机",
+                                        if (!installed) "未安装 Moonlight（原版 / 衍生版）" else "还没有已配对主机",
                                         color = c.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        if (!installed) "请先安装 com.limelight.unofficialA，配对一台 PC 后再回来刷新。"
+                                        if (!installed) "请先安装 Moonlight（原版 / 衍生版），配对一台 PC 后再回来刷新。"
                                         else "先在 Moonlight 里配对一台 PC 并打开一次它的库，再按右上角刷新。",
                                         color = c.sub, fontSize = 19.sp, lineHeight = 27.sp,
                                     )
@@ -311,7 +311,7 @@ fun MoonlightHostsScreen(
                         if (!installed) {
                             Text("Moonlight 未安装", color = c.text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(10.dp))
-                            Text("安装阿西西版 Moonlight（包名 com.limelight.unofficialA），配对主机并打开一次主机库后，这里会显示主机状态与串流入口。", color = c.sub, fontSize = 21.sp, lineHeight = 31.sp)
+                            Text("安装 Moonlight（原版 / 衍生版），配对主机并打开一次主机库后，这里会显示主机状态与串流入口。", color = c.sub, fontSize = 21.sp, lineHeight = 31.sp)
                         } else {
                             Text("还没有可显示的串流主机", color = c.text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(10.dp))
@@ -599,7 +599,7 @@ fun HostsHubScreen(
                     Text("Moonlight 串流", color = c.text, fontSize = 31.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     val summary = when {
-                        !moonInstalled -> "未安装 Moonlight（阿西西版）"
+                        !moonInstalled -> "未安装 Moonlight（原版 / 衍生版）"
                         moonHosts.isEmpty() -> "还没有已配对主机 · 在 Moonlight 里配对后进入管理"
                         else -> moonHosts.joinToString(" ｜ ") { h ->
                             h.label + " " + when {

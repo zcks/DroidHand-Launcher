@@ -63,7 +63,7 @@ import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
 
 /**
- * Moonlight（月光·阿西西版）串流主机管理。
+ * Moonlight（原版 / 衍生版）串流主机管理。
  *
  * 一台主机对应主页一块「串流设备磁贴」：读取 computers4.db 的配对主机、在线 / RTT / 当前运行应用，
  * 以及 applist XML 里的 Desktop AppId（只用于点击后直接进串流，不再展开成每个游戏一块磁贴）。
@@ -72,9 +72,10 @@ import javax.net.ssl.X509TrustManager
 object MoonlightList {
     private const val TAG = "MoonlightList"
 
-    private val HOST_PKGS = listOf("com.limelight.unofficialA", "com.limelight")
+    private val HOST_PKGS = listOf("com.limelight", "com.limelight.unofficialA", "com.limelight.qiin")
     private const val ACTIVITY = "com.limelight.ShortcutTrampoline"
-    private const val DB_NAME = "computers4.db"
+    /** 原版 / 阿西西版使用 computers4.db；部分衍生版（如 V+）仍使用旧文件名 computers.db。 */
+    private val DB_NAMES = listOf("computers4.db", "computers.db")
     private const val WAKE_TIMEOUT_MS = 90_000L
     private const val SESSION_PREFS = "droidhand_moonlight_session"
     private const val STREAM_UNIQUE_ID = "0123456789ABCDEF"
@@ -181,21 +182,23 @@ object MoonlightList {
         }
         var dataRoot: String? = null
         var dbBytes: ByteArray? = null
-        for (candidate in listOf("/data/user/0/$pkg", "/data/data/$pkg")) {
-            val b = suBytes("cat '${sq("$candidate/databases/$DB_NAME")}'", 6_000L)
-            if (b != null && b.isNotEmpty()) {
-                dataRoot = candidate
-                dbBytes = b
-                break
+        loop@ for (candidate in listOf("/data/user/0/$pkg", "/data/data/$pkg")) {
+            for (dbName in DB_NAMES) {
+                val b = suBytes("cat '${sq("$candidate/databases/$dbName")}'", 6_000L)
+                if (b != null && b.isNotEmpty()) {
+                    dataRoot = candidate
+                    dbBytes = b
+                    break@loop
+                }
             }
         }
         val root = dataRoot
         if (root == null || dbBytes == null) {
-            lastError = "读取 Moonlight 数据失败：需要 Root 授权，或 Moonlight 还没有配对数据"
-            Log.w(TAG, "read $DB_NAME failed")
+            lastError = "读取 Moonlight 数据失败：需要增强功能权限，或 Moonlight 还没有配对数据"
+            Log.w(TAG, "read Moonlight database failed")
             return@withContext false
         }
-        val dbCopy = File(ctx.cacheDir, "moonlight/$DB_NAME")
+        val dbCopy = File(ctx.cacheDir, "moonlight/computers.db")
         try {
             dbCopy.parentFile?.mkdirs()
             dbCopy.writeBytes(dbBytes)
@@ -335,7 +338,11 @@ object MoonlightList {
                 }
             }.awaitAll().filterNotNull()
         }
-        val best = probed.minByOrNull { it.second }
+        // 连接方式优先级：LOCAL（局域网 IPv4）> IPV6 > FRP；同类型再比延迟。
+        // 不能只看最低延迟，否则同一主机在 LOCAL/IPV6 延迟接近时会来回切换。
+        val best = probed.minWithOrNull(
+            compareBy({ connectionRank(it.first.host) }, { it.second })
+        )
         val bestAddr = best?.first
         val resolvedMac = if (host.mac == null) {
             val lan = (bestAddr?.takeIf { isLanIpv4(it.host) }
@@ -351,6 +358,14 @@ object MoonlightList {
             host.uuid, true, best.second, runningName, runningId, resolvedMac,
             "${bestAddr.host}:${bestAddr.port}", classifyConnection(bestAddr.host),
         )
+    }
+
+    /** 连接方式的优先级：LOCAL 0 > IPV6 1 > FRP 2（未知类型排最后）。 */
+    private fun connectionRank(host: String): Int = when (classifyConnection(host)) {
+        "LOCAL" -> 0
+        "IPV6" -> 1
+        "FRP" -> 2
+        else -> 3
     }
 
     /** 当前可用地址类型：局域网 IPv4 = LOCAL；IPv6 字面量 = IPV6；域名/公网地址 = FRP。 */
@@ -427,7 +442,9 @@ object MoonlightList {
 
     private suspend fun pickServerInfo(host: Host): Pair<Address, ServerInfo>? = coroutineScope {
         val all = host.addresses.mapIndexed { idx, addr -> async { idx to fetchServerInfo(addr) } }.awaitAll()
-        val hit = all.firstOrNull { it.second != null } ?: return@coroutineScope null
+        val hit = all.filter { it.second != null }
+            .minWithOrNull(compareBy({ connectionRank(host.addresses[it.first].host) }, { it.first }))
+            ?: return@coroutineScope null
         host.addresses[hit.first] to hit.second!!
     }
 
@@ -455,8 +472,12 @@ object MoonlightList {
             val rtts = coroutineScope {
                 online.map { h ->
                     async {
-                        val ms = h.addresses.map { addr -> async { tcpProbe(addr) } }.awaitAll().filterNotNull().minOrNull()
-                        h.uuid to ms
+                        val probed = h.addresses.map { addr -> async { addr to tcpProbe(addr) } }.awaitAll()
+                            .filter { it.second != null }
+                        val best = probed.minWithOrNull(
+                            compareBy({ connectionRank(it.first.host) }, { it.second })
+                        )
+                        h.uuid to best?.second
                     }
                 }.awaitAll().toMap()
             }
