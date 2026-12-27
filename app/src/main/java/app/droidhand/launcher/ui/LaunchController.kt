@@ -153,7 +153,7 @@ internal class LaunchController(
         }
         when {
             host == null -> {
-                showLaunchFail("没有可用的宿主", "已安装的宿主都不支持打开发 ${e.format.label} 文件。请在「设置 → 游戏与宿主」检查已装宿主，或在游戏菜单里指定其他宿主。")
+                showLaunchFail("没有可用的宿主", "已安装的宿主都不支持打开 ${e.format.label} 文件。请在「设置 → 游戏与宿主」检查已装宿主，或在游戏菜单里指定其他宿主。")
                 ScanLog.write(
                     ctx, "launch",
                     "launch SKIP ${e.name.replace('\n', ' ')} | reason=没有已安装宿主能打开 ${e.format.label}"

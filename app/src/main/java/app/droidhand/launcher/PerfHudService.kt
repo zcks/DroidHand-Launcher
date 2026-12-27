@@ -79,11 +79,19 @@ class PerfHudService : Service() {
     private lateinit var lp: WindowManager.LayoutParams
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile
+    private var permChecking = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        // 服务可能被系统按 START_STICKY 在全新进程里拉起：先初始化 Store，避免 Store.update 崩溃。
+        Store.ensureInit(applicationContext)
+        if (!Store.state.value.perfHud) {
+            stopSelf()
+            return
+        }
         running = true
         createChannel()
         try {
@@ -97,7 +105,6 @@ class PerfHudService : Service() {
             KeyLog.write("hud foreground fail=${e.message}")
         }
         ensureOverlayPermission()
-        main.postDelayed({ addOverlayIfNeeded() }, 150)
         PerfMonitor.start(applicationContext) { snap ->
             view?.update(snap)
         }
@@ -114,7 +121,7 @@ class PerfHudService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (view == null) addOverlayIfNeeded()
+        if (view == null) ensureOverlayPermission()
         return START_STICKY
     }
 
@@ -171,7 +178,12 @@ class PerfHudService : Service() {
 
     private fun ensureOverlayPermission() {
         val app = applicationContext
-        if (Settings.canDrawOverlays(app)) return
+        if (Settings.canDrawOverlays(app)) {
+            addOverlayIfNeeded()
+            return
+        }
+        if (permChecking) return
+        permChecking = true
         Thread({
             try {
                 if (!Settings.canDrawOverlays(app)) {
@@ -179,7 +191,10 @@ class PerfHudService : Service() {
                 }
             } catch (_: Throwable) {
             }
-            main.post { addOverlayIfNeeded() }
+            main.post {
+                permChecking = false
+                addOverlayIfNeeded()
+            }
         }, "droidhand-hud-perm").apply { isDaemon = true }.start()
     }
 

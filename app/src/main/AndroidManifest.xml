@@ -3,8 +3,14 @@
     xmlns:tools="http://schemas.android.com/apk/tools">
 
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Android 12（API 31/32）仍使用旧存储权限读相册；Android 13+ 改用下面的细分媒体权限。 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- Android 14+「选择部分照片和视频」授权状态。 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <!-- 手柄按键测试页每按一个键震一下（顺便测震动）；缺这条会 SecurityException 闪退。 -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- No-root fallback for killing a host left running in the background. -->

@@ -51,9 +51,14 @@ object ScreenShot {
             val ok = resolver.openOutputStream(uri)?.use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             } == true
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
+            if (ok) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } else {
+                // 写入失败别留下 IS_PENDING 的坏条目。
+                runCatching { resolver.delete(uri, null, null) }
+            }
             KeyLog.write("shot $note save ok=$ok")
             ok
         }

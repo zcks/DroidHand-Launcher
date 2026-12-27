@@ -106,21 +106,11 @@ class ScreenshotAccessibilityService : AccessibilityService() {
         }
         try {
             serviceInfo = serviceInfo?.apply {
-                flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS or
-                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                // 不申请 canRetrieveWindowContent；前台窗口统一由 TYPE_WINDOW_STATE_CHANGED 事件更新。
+                flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
                 eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
             }
             StreamState.accessibilityAlive = true
-            // 先按当前活跃窗口同步一次，避免服务重连后状态滞后。
-            try {
-                val active = windows?.firstOrNull { it.isActive } ?: windows?.firstOrNull()
-                val root = active?.root
-                val p = root?.packageName?.toString()
-                if (!p.isNullOrBlank() && p != packageName) {
-                    StreamState.update(p, root?.className?.toString())
-                }
-            } catch (_: Throwable) {
-            }
             KeyLog.write("a11y connected")
         } catch (_: Throwable) {
         }

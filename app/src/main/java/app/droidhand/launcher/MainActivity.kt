@@ -77,22 +77,32 @@ class MainActivity : ComponentActivity() {
         Store.init(applicationContext)
         // 蓝牙二级页（已配对设备 / 当前连接设备名）要读 BluetoothAdapter，Android 12+ 需要 BLUETOOTH_CONNECT 运行时授权。
         val needed = ArrayList<String>()
-        if (android.os.Build.VERSION.SDK_INT >= 31 &&
-            checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
+        val sdk = android.os.Build.VERSION.SDK_INT
+        fun granted(perm: String): Boolean =
+            checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (sdk >= 31 && !granted(android.Manifest.permission.BLUETOOTH_CONNECT)) {
             needed.add(android.Manifest.permission.BLUETOOTH_CONNECT)
         }
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) needed.add(android.Manifest.permission.POST_NOTIFICATIONS)
-            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) needed.add(android.Manifest.permission.READ_MEDIA_IMAGES)
-            if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) needed.add(android.Manifest.permission.READ_MEDIA_VIDEO)
+        if (sdk >= 33) {
+            if (!granted(android.Manifest.permission.POST_NOTIFICATIONS)) {
+                needed.add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            val imagesOk = granted(android.Manifest.permission.READ_MEDIA_IMAGES)
+            val videoOk = granted(android.Manifest.permission.READ_MEDIA_VIDEO)
+            // Android 14+ 用户选择「部分照片和视频」时只授予 READ_MEDIA_VISUAL_USER_SELECTED；
+            // 不能因为细分权限是 denied 就在每次冷启动重复弹窗。
+            val partial = sdk >= 34 &&
+                granted(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            if (!imagesOk && !partial) needed.add(android.Manifest.permission.READ_MEDIA_IMAGES)
+            if (!videoOk && !partial) needed.add(android.Manifest.permission.READ_MEDIA_VIDEO)
+            if (sdk >= 34 && !partial && (!imagesOk || !videoOk)) {
+                needed.add(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+            }
+        } else if (sdk >= 31) {
+            // Android 12 还没有 READ_MEDIA_*，相册需要旧的 READ_EXTERNAL_STORAGE。
+            if (!granted(android.Manifest.permission.READ_EXTERNAL_STORAGE)) {
+                needed.add(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
         }
         if (needed.isNotEmpty()) {
             runCatching { requestPermissions(needed.toTypedArray(), 1001) }

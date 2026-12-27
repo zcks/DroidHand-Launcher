@@ -288,6 +288,8 @@ internal data class ShopDownload(
     val progress: Int = 0,
     val active: Boolean = false,
     val error: String? = null,
+    /** 下载代次：取消后立刻重下时，旧协程不能用过期回调覆盖新任务状态。 */
+    val id: Long = 0L,
 )
 
 /** 游戏商店页：清单、加载状态、筛选/光标与每条游戏的下载进度。 */

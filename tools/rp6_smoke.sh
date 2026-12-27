@@ -67,6 +67,28 @@ if [ "$DO_INSTALL" = 1 ]; then
   "$R" install "${INSTALL_ARGS[@]}" || exit 1
 fi
 
+step "版本校验"
+gradle_file="$HERE/../app/build.gradle.kts"
+want_ver="$(python3 - "$gradle_file" <<'PY'
+import re,sys
+s=open(sys.argv[1],encoding='utf-8').read()
+m=re.search(r'appVersion\s*=\s*"(\d+)\.(\d+)\.(\d+)"', s)
+if not m: raise SystemExit(1)
+print(m.group(0).split('"')[1])
+PY
+)" || want_ver=""
+if [ -n "$want_ver" ]; then
+  want_code="$(python3 -c "import sys; a,b,c=map(int,sys.argv[1].split('.')); print(a*10000+b*100+c)" "$want_ver")"
+  pkg_info="$("$R" shell dumpsys package app.droidhand.launcher 2>/dev/null | grep -E 'versionCode=|versionName=' | head -4 || true)"
+  if printf '%s\n' "$pkg_info" | grep -q "versionCode=$want_code\b" && printf '%s\n' "$pkg_info" | grep -q "versionName=$want_ver\b"; then
+    echo "OK   已装版本 = $want_ver (versionCode $want_code)"
+  else
+    fail "已装版本与 appVersion 不一致（期望 $want_ver / $want_code，实际：${pkg_info:-空}）"
+  fi
+else
+  fail "无法从 app/build.gradle.kts 读取 appVersion"
+fi
+
 step "唤醒/冷启动"
 # 息屏状态下先亮屏并解锁（解锁次数默认按 3 次；如改过解锁次数可先手动解锁再跑 --no-install）。
 if "$R" shell dumpsys power 2>/dev/null | grep -qE 'mWakefulness=(Asleep|Dozing)'; then
@@ -80,6 +102,21 @@ fi
 sleep 2.5
 expect_focus 'app\.droidhand\.launcher.*MainActivity' "主页启动"
 shot "01-home"
+
+step "扫描日志检查"
+scan_ok=0
+for _ in 1 2 3 4 5; do
+  if "$R" logcat --lines 400 --grep 'DHSCAN.*matched=' 2>/dev/null | grep -q 'matched='; then
+    scan_ok=1
+    break
+  fi
+  sleep 1
+done
+if [ "$scan_ok" = 1 ]; then
+  echo "OK   scan.log 已记录 matched="
+else
+  fail "scan.log 未出现 matched= 记录"
+fi
 
 step "M2 全局面板打开/关闭"
 send_m2
@@ -127,7 +164,7 @@ if [ "$CHECK_GAME" = 1 ]; then
 fi
 
 step "检查崩溃日志"
-crash_log="$("$R" logcat --lines 600 --grep 'FATAL EXCEPTION|Process: app.droidhand.launcher' 2>/dev/null | tail -20 || true)"
+crash_log="$("$R" logcat --lines 600 --grep 'FATAL EXCEPTION|Fatal signal' 2>/dev/null | tail -20 || true)"
 if [ -n "$crash_log" ]; then
   fail "日志出现 FATAL："
   printf '%s\n' "$crash_log" >&2

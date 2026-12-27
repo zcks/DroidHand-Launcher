@@ -180,7 +180,7 @@ object MoonlightList {
             return@withContext false
         }
         if (!RootEnhance.active()) {
-            clearHosts("需要 Root 授权（设置 → 增强与设备 → 授权方式）后读取 Moonlight 主机")
+            clearHosts("需要系统通道或 Root 授权（设置 → 增强与设备 → 授权方式）后读取 Moonlight 主机")
             return@withContext false
         }
         var dataRoot: String? = null

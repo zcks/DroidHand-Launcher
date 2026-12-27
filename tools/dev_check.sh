@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 本地开发快速检查：文档一致性 + 弹层清单 + JVM 单元测试（可选 --release 再编 release）。
 # 用法：
-#   tools/dev_check.sh              # 静态检查 + testDebugUnitTest + assembleDebug
+#   tools/dev_check.sh              # 静态检查 + JVM 单元测试（不构建 debug 包）
 #   tools/dev_check.sh --release    # 额外执行 assembleRelease（含 lintVital）
 #   tools/dev_check.sh --checks-only # 只跑文档与弹层静态检查
 set -euo pipefail
@@ -41,8 +41,8 @@ fi
 
 if [ -x "$REPO/build.sh" ]; then GRADLE_CMD=("$REPO/build.sh"); else GRADLE_CMD=(./gradlew); fi
 
-echo "== 3/4 JVM 单元测试 + Debug 编译"
-"${GRADLE_CMD[@]}" testDebugUnitTest assembleDebug
+echo "== 3/4 JVM 单元测试"
+"${GRADLE_CMD[@]}" testDebugUnitTest
 
 if [ "$DO_RELEASE" = 1 ]; then
   echo "== 4/4 Release 编译 + lintVital"

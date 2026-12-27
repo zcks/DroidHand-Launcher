@@ -3,10 +3,10 @@
 
 用法：
   python3 tools/rp6_visual.py record <shots-dir> <baseline-dir>
-  python3 tools/rp6_visual.py compare <shots-dir> <baseline-dir> [--diff-dir DIR] [--threshold 0.2]
+  python3 tools/rp6_visual.py compare <shots-dir> <baseline-dir> [--diff-dir DIR] [--threshold 0.5]
 
-默认忽略顶部 HUD 胶囊（x 300..1620, y 0..75）、右上时钟/电量区（x 1400..1920, y 75..155）
-和主页 Moonlight 磁贴动态状态区。
+默认忽略顶部 HUD 胶囊（x 300..1620, y 0..75）、右上时钟/电量区（x 1400..1920, y 75..155）；
+主页截图（01-home*.png）额外忽略 Moonlight 磁贴动态状态区。
 退出码 0 = 全部在阈值内；1 = 有差异或缺少文件；2 = 用法/环境错误。
 """
 from __future__ import annotations
@@ -25,6 +25,9 @@ except Exception as e:  # pragma: no cover
 DEFAULT_MASKS = [
     (300, 0, 1620, 75),     # 顶部性能 HUD
     (1400, 75, 1920, 155),  # 右上时钟 / 电量
+]
+# 只对主页截图生效的动态区，避免把设置/资料库等页面的真实差异遮掉。
+HOME_MASKS = [
     (1540, 595, 1775, 690), # 主页 Moonlight 设备磁贴：在线状态 / RTT 动态文案
 ]
 
@@ -74,9 +77,12 @@ def main() -> int:
     masks = list(DEFAULT_MASKS)
     for spec in args.mask:
         try:
-            masks.append(tuple(int(x) for x in spec.split(",")))  # type: ignore[arg-type]
+            vals = [int(x) for x in spec.split(",")]
+            if len(vals) != 4:
+                raise ValueError("需要 4 个整数")
+            masks.append(tuple(vals))  # type: ignore[arg-type]
         except Exception:
-            print(f"rp6_visual: 无效 mask：{spec}", file=sys.stderr)
+            print(f"rp6_visual: 无效 mask（需要 x0,y0,x1,y1）：{spec}", file=sys.stderr)
             return 2
     if not baseline.is_dir():
         print(f"rp6_visual: 基线目录不存在：{baseline}", file=sys.stderr)
@@ -99,12 +105,15 @@ def main() -> int:
             print(f"FAIL 尺寸不同：{name} {base_img.size} != {cur_img.size}", file=sys.stderr)
             bad += 1
             continue
-        a = apply_masks(base_img, masks)
-        b = apply_masks(cur_img, masks)
+        masks_now = masks + (HOME_MASKS if name.lower().startswith("01-home") else [])
+        a = apply_masks(base_img, masks_now)
+        b = apply_masks(cur_img, masks_now)
         diff = ImageChops.difference(a, b)
-        # 轻微抗锯齿/压缩差异按阈值归零：任意通道 > 12 才算变化。
-        gray = diff.convert("L").point(lambda v: 255 if v > 12 else 0)
-        changed = sum(gray.histogram()[1:])
+        # 轻微抗锯齿/压缩差异按阈值归零：任一通道 > 12 才算变化（避免只按亮度漏掉色相差异）。
+        r, g, bl = diff.split()
+        peak = ImageChops.lighter(ImageChops.lighter(r, g), bl)
+        mask = peak.point(lambda v: 255 if v > 12 else 0)
+        changed = sum(mask.histogram()[1:])
         ratio = changed * 100.0 / (a.size[0] * a.size[1])
         status = "OK" if ratio <= args.threshold else "FAIL"
         print(f"{status} {name}: diff={ratio:.3f}% (阈值 {args.threshold}%)")

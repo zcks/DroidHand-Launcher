@@ -143,7 +143,11 @@ def mix(tracks, dur):
 
 
 def main():
-    outdir = sys.argv[1] if len(sys.argv) > 1 else "app/src/main/res/raw"
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print("用法：python3 tools/make_sfx_own.py [输出目录，默认 app/src/main/res/raw]")
+        return
+    here = os.path.dirname(os.path.abspath(__file__))
+    outdir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "app/src/main/res/raw")
     os.makedirs(outdir, exist_ok=True)
 
     # move：很轻的软木"嗒"（约 420 Hz，短促、起音柔）

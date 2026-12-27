@@ -54,6 +54,9 @@ internal class ShopController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var refreshJob: Job? = null
     private val jobs = HashMap<String, Job>()
+    /** 每个 item.key 当前有效的下载代次；旧协程完成/取消时不能动新代次的状态。 */
+    private val activeIds = HashMap<String, Long>()
+    private val nextId = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun open() {
         sfx.play(Slot.CONFIRM)
@@ -164,36 +167,46 @@ internal class ShopController(
             return
         }
         jobs[item.key]?.cancel()
-        storeUi.downloads[item.key] = ShopDownload(progress = 0, active = true)
+        val id = nextId.incrementAndGet()
+        activeIds[item.key] = id
+        storeUi.downloads[item.key] = ShopDownload(progress = 0, active = true, id = id)
         sfx.play(Slot.CONFIRM)
         jobs[item.key] = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     GameShop.download(item, dir) { pct ->
                         mainHandler.post {
-                            if (storeUi.downloads[item.key]?.active == true) {
-                                storeUi.downloads[item.key] = ShopDownload(progress = pct, active = true)
+                            val cur = storeUi.downloads[item.key]
+                            if (cur?.active == true && cur.id == id) {
+                                storeUi.downloads[item.key] = ShopDownload(progress = pct, active = true, id = id)
                             }
                         }
                     }
                 }
+                if (storeUi.downloads[item.key]?.id != id) return@launch
                 storeUi.downloads.remove(item.key)
                 toast(ctx, "已下载：${item.title}")
                 catalogCtrl.rescan()
             } catch (e: CancellationException) {
-                storeUi.downloads.remove(item.key)
+                if (storeUi.downloads[item.key]?.id == id) storeUi.downloads.remove(item.key)
                 throw e
             } catch (e: Exception) {
-                val msg = (e as? GameShop.ShopError)?.message ?: e.message ?: "下载失败"
-                storeUi.downloads[item.key] = ShopDownload(error = msg)
-                toast(ctx, "下载失败：$msg")
+                if (storeUi.downloads[item.key]?.id == id) {
+                    val msg = (e as? GameShop.ShopError)?.message ?: e.message ?: "下载失败"
+                    storeUi.downloads[item.key] = ShopDownload(error = msg, id = id)
+                    toast(ctx, "下载失败：$msg")
+                }
             } finally {
-                jobs.remove(item.key)
+                if (activeIds[item.key] == id) {
+                    activeIds.remove(item.key)
+                    jobs.remove(item.key)
+                }
             }
         }
     }
 
     fun cancel(item: GameShop.Item) {
+        activeIds.remove(item.key)
         val job = jobs.remove(item.key)
         job?.cancel()
         storeUi.downloads.remove(item.key)

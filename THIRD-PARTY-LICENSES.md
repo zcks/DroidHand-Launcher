@@ -22,6 +22,7 @@
 | Android Gradle Plugin (com.android.application) | 8.7.3 | Apache-2.0 |
 | Kotlin Gradle Plugin (org.jetbrains.kotlin.android / compose) | 2.0.21 | Apache-2.0 |
 | Gradle Wrapper | 8.9 | Apache-2.0 |
+| JUnit 4（`junit:junit`，仅单元测试） | 4.13.2 | EPL-1.0 |
 
 ## 字体与音效素材
 

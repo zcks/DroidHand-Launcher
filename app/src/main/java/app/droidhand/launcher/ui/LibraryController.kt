@@ -100,7 +100,7 @@ internal class LibraryController(
                 homePins = st.homePins.filter { it !in keys },
             )
         }
-        toast(ctx, "已从主页隐藏 ${keys.size} 项")
+        toast(ctx, "已从主页隐藏 ${hiddenKeys.size} 项")
         sfx.play(Slot.CONFIRM)
         exitLibSelect()
     }

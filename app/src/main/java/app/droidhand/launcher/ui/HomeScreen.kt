@@ -167,7 +167,7 @@ fun HomeScreen(
                 addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
                 addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
             },
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            ContextCompat.RECEIVER_EXPORTED
         )
         // 兜底：部分 ROM 不投递 WIFI_STATE_CHANGED 给已注册接收者，5 秒补读一次
         val tick = android.os.Handler(android.os.Looper.getMainLooper())

@@ -60,8 +60,9 @@ internal class UserController(
         hideIme()
         if (text.isEmpty()) return
         if (field == "user_rename") {
-            Store.update { it.copy(userName = text.take(20)) }
-            toast(ctx, "昵称已改为「$text」")
+            val saved = text.take(20)
+            Store.update { it.copy(userName = saved) }
+            toast(ctx, "昵称已改为「$saved」")
         }
     }
 

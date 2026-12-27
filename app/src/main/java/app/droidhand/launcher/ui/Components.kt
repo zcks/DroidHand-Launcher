@@ -840,7 +840,7 @@ fun Modifier.liquidGlassPill(fallback: Color): Modifier =
 fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
     val c = LocalDroidHand.current
     // The pill is stretched by its slots, not the other way round: add a slot and the pill grows.
-    // 固定端距，药丸跟着按钮数量收紧（Dock 现为 6 键，不再按旧版 10 键撑满）。
+    // 固定端距，药丸跟着按钮数量收紧（Dock 现为 7 键，不再按旧版 10 键撑满）。
     // dockScale：整体放大倍数，药丸高度、按钮、间距、底部名字一起缩放，保持比例。
     val barH = D.barHeight
     val btn = D.barButton
@@ -1186,7 +1186,7 @@ fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
     val teal = Color(0xFF35B0AE)
     val grey = neutral
     when (id) {
-        // ---- 底栏 6 个图标：复原「开源前」那套柔和描边风（约 6.6% 圆头线宽、旧版柔和配色、无叠层） ----
+        // ---- 底栏 7 个图标：复原「开源前」那套柔和描边风（约 6.6% 圆头线宽、旧版柔和配色、无叠层） ----
         // 颜色取自开源前那套图标：绿 #3FA96B / 红 #E2544C / 蓝 #3468E6（深色 #4B7DF0）/ 灰 #7E7881（深色 #C9C5CD）
         Glyph.CHAT -> Canvas(Modifier.size(size)) {
             val u = this.size.minDimension / 100f
@@ -1528,8 +1528,8 @@ val MANUAL_LINES = listOf(
     "熄屏后再亮屏时弹出锁屏，按同一按键连续（设置里可调的次数，默认 3 次）或点击屏幕空白处同样次数解锁；回到主页不会锁屏。锁屏右下角「休眠」可熄屏，也可用电源键或电源菜单。",
     "■ 主页",
     "左右切换游戏 / 软件卡片，A 开始游戏或打开软件；X 弹出结束宿主确认框，确认后尝试结束宿主进程（需要开启增强功能，基础模式会提示）；+ 查看软件信息（含「管理」栏）；左上角头像按 A 打开个人资料；按「下」进入底部 Dock，按「上」回到卡片行。",
-    "■ 底部 Dock（6 键）",
-    "从左到右：全部游戏 / 启动器更新 / 相册 / 手柄 / 设置 / 电源。左右选择、A 进入；电源菜单提供休眠、重新启动、关闭电源。「启动器更新」只检查启动器 APK 有没有新版本（有 Root 时静默安装，否则调起系统安装器），不检查游戏本体、更新包或 DLC。",
+    "■ 底部 Dock（7 键）",
+    "从左到右：全部游戏 / 商店 / 启动器更新 / 相册 / 手柄 / 设置 / 电源。左右选择、A 进入；电源菜单提供休眠、重新启动、关闭电源。「启动器更新」只检查启动器 APK 有没有新版本（有 Root 时静默安装，否则调起系统安装器），不检查游戏本体、更新包或 DLC。",
     "■ 快速设置",
     "按右背键 M2 打开快速设置：亮度、音量、蓝牙、Wi-Fi、性能选项、性能监控、休眠、系统设置；上下选行（长按可连续快速滚动，带移动音效）、左右调亮度/音量、A 打开或切换，B 或 BACK 收起。没有 M1 / M2 背键的掌机可在 设置 → 增强与设备 → 快捷入口 里自定义组合键呼出快速设置和串流中的 Steam 菜单（按 A 录制，弹层内有风险说明，默认未设置；设置自定义后对应的 M1 / M2 恢复原键值，清除自定义后重新作为预设）。",
     "■ 截图",

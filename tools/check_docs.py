@@ -18,6 +18,8 @@ FORBIDDEN = [
     ("README.md", "把游戏文件或标题 ID"),
     ("README.md", "-e title_id"),
     ("NOTICE.md", "-e title_id"),
+    ("NOTICE.md", "底栏 6 个图标"),
+    ("NOTICE.md", "底部 Dock（6 键）"),
 ]
 
 
@@ -28,7 +30,11 @@ def read(path: Path) -> str:
 def main() -> int:
     errors: list[str] = []
 
-    gradle = read(REPO / "app/build.gradle.kts")
+    try:
+        gradle = read(REPO / "app/build.gradle.kts")
+    except OSError as e:
+        print(f"FAIL 无法读取 app/build.gradle.kts：{e}", file=sys.stderr)
+        return 1
     m = re.search(r'appVersion\s*=\s*"(\d+\.\d+\.\d+)"', gradle)
     if not m:
         print("FAIL 无法从 app/build.gradle.kts 读取 appVersion", file=sys.stderr)
@@ -38,8 +44,12 @@ def main() -> int:
 
     readme_path = REPO / "README.md"
     notice_path = REPO / "NOTICE.md"
-    readme = read(readme_path)
-    notice = read(notice_path)
+    try:
+        readme = read(readme_path)
+        notice = read(notice_path)
+    except OSError as e:
+        print(f"FAIL 无法读取 README/NOTICE：{e}", file=sys.stderr)
+        return 1
 
     rm = re.search(r"当前版本\s*\*\*(\d+\.\d+\.\d+)\*\*", readme)
     if not rm:
@@ -73,8 +83,15 @@ def main() -> int:
     # 外层 CLAUDE.md 也记录当前版本，一并校验（不存在于仓库时跳过）。
     claude = WORKSPACE / "CLAUDE.md"
     if claude.is_file():
-        cm = re.search(r"当前版本：\*\*([0-9]+\.[0-9]+\.[0-9]+)\*\*", read(claude))
-        if cm and cm.group(1) != version:
+        try:
+            claude_text = read(claude)
+        except OSError as e:
+            errors.append(f"无法读取 CLAUDE.md：{e}")
+            claude_text = ""
+        cm = re.search(r"当前版本：\*\*([0-9]+\.[0-9]+\.[0-9]+)\*\*", claude_text)
+        if cm is None:
+            errors.append("CLAUDE.md 缺少「当前版本：**x.y.z**（versionCode N）」")
+        elif cm.group(1) != version:
             errors.append(f"CLAUDE.md 当前版本 {cm.group(1)} != appVersion {version}")
         else:
             print("OK   CLAUDE.md 当前版本与 appVersion 一致")

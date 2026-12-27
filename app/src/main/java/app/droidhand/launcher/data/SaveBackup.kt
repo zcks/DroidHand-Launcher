@@ -181,13 +181,26 @@ object SaveBackup {
         else -> "$bytes B"
     }
 
-    fun latestBackup(tid: String?): File? {
+    /** 新格式备份文件名：`<hostId>--<TID>-<时间>.zip`；旧格式 `<TID>-<时间>.zip` 仍可兜底读取。 */
+    private fun backupPrefix(host: Host, id: String): String = "${host.id.lowercase(Locale.ROOT)}--$id-"
+
+    fun latestBackup(host: Host?, tid: String?): File? {
         val id = tid?.uppercase()?.takeIf { it.isNotBlank() } ?: return null
         val d = File(BACKUP_DIR)
         if (!d.isDirectory) return null
         return try {
-            d.listFiles { f -> f.isFile && f.name.startsWith("$id-") && f.name.endsWith(".zip") }
-                ?.maxByOrNull { it.lastModified() }
+            val all = d.listFiles { f -> f.isFile && f.name.endsWith(".zip") } ?: return null
+            val typed = if (host != null) {
+                val prefix = backupPrefix(host, id)
+                all.filter { it.name.startsWith(prefix) }
+            } else {
+                emptyList()
+            }
+            // 有带宿主标记的新备份就只用新备份；没有时兼容旧版未带宿主的备份。
+            val pool = typed.ifEmpty {
+                all.filter { it.name.startsWith("$id-") }
+            }
+            pool.maxByOrNull { it.lastModified() }
         } catch (_: Exception) {
             null
         }
@@ -200,7 +213,7 @@ object SaveBackup {
         if (dirs.isEmpty()) return false to "没有找到 ${host.label} 的存档"
         val outDir = File(BACKUP_DIR)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val target = File(outDir, "$id-$stamp.zip")
+        val target = File(outDir, "${backupPrefix(host, id)}$stamp.zip")
         val tmp = File(outDir, "${target.name}.tmp")
         try {
             if (!outDir.isDirectory) outDir.mkdirs()
@@ -237,7 +250,7 @@ object SaveBackup {
     fun restoreLatest(host: Host, tid: String?): Pair<Boolean, String> {
         val id = tid?.uppercase()?.takeIf { it.isNotBlank() } ?: return false to "这个游戏没有标题 ID"
         if (isEden(host)) return restoreLatestEden(host, id)
-        val zipFile = latestBackup(id) ?: return false to "DroidHandSaves 里没有这个游戏的备份"
+        val zipFile = latestBackup(host, id) ?: return false to "DroidHandSaves 里没有这个游戏的备份"
         val roots = savesRoots(host)
         val base: File = roots.firstOrNull() ?: run {
             val pkg = host.packages.firstOrNull() ?: return false to "未知宿主"
@@ -335,7 +348,7 @@ object SaveBackup {
 
     /** Eden 存档还原：条目路径相对 `files/`，基准根优先已存在存档的根。 */
     private fun restoreLatestEden(host: Host, id: String): Pair<Boolean, String> {
-        val zipFile = latestBackup(id) ?: return false to "DroidHandSaves 里没有这个游戏的备份"
+        val zipFile = latestBackup(host, id) ?: return false to "DroidHandSaves 里没有这个游戏的备份"
         val existing = edenDirsFor(host, id)
         val filesRoots = edenFilesRoots(host)
         val base: File = existing.firstOrNull()?.first

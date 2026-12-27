@@ -132,6 +132,7 @@ def main() -> int:
     source = "\n".join(lines)
     state_path = path.with_name("AppUiState.kt")
     state_source = "\n".join(read(state_path)) if state_path.is_file() else ""
+    key_path = path.with_name("AppKeyHandler.kt")
 
     # 状态可以继续写成 App.kt 里的 `var x by remember { mutableStateOf(...) }`，
     # 也可以收进 AppUiState.kt 的域 holder（`val x = mutableStateOf(...)`），
@@ -141,7 +142,7 @@ def main() -> int:
     bound_in_app = set(re.findall(r"\b(?:var|val)\s+(\w+)\s+(?:by|=)\s+\w+\.\w+\b", source))
     state_vars = declared_in_app | declared_in_holder
     modal_block = extract_assignment_block(lines, r"^\s*val\s+modalUpNow\s*=")
-    key_lines = read(KEY_KT) if KEY_KT.is_file() else lines
+    key_lines = read(key_path) if key_path.is_file() else lines
     dispatch_block = ""
     for i, l in enumerate(key_lines):
         if re.search(r"^\s*fun\s+dispatchKey\s*\(", l):

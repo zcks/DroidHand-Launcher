@@ -277,7 +277,7 @@ internal class SettingsController(
                 Liveness.observed.value = false
                 scope.launch {
                     val n = withContext(Dispatchers.IO) { SessionGuard.installedHostPackages(ctx).size }
-                    toast(ctx, if (n == 0) "没有检测到宿主" else "正在结束 $n 个宿主进程")
+                    toast(ctx, if (n == 0) "没有检测到宿主" else "正在结束 $n 个宿主")
                 }
             }
             "emus" -> {
@@ -417,7 +417,8 @@ internal class SettingsController(
             )
         }
         library.games.value = library.games.value.map { if (it.key == g.key) renamed else it }
-        scrapeIntro(renamed, true)
+        // 遵守「联网获取简介」开关：开着才自动补新简介，关着不联网。
+        scrapeIntro(renamed, false)
         toast(ctx, "已改名为「$next」")
     }
 

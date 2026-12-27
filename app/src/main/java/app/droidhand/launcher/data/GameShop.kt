@@ -231,8 +231,8 @@ object GameShop {
         if (!urlAllowed(item.url)) throw ShopError("下载地址不允许（需要 https 或局域网 http）")
         if (!targetDir.isDirectory && !targetDir.mkdirs()) throw ShopError("无法创建目录：${targetDir.absolutePath}")
         val target = File(targetDir, item.file)
-        val part = tmpFile(targetDir, item.file)
-        part.delete()
+        // 每次下载用唯一临时文件：取消后立刻重下时，旧任务不能删掉/覆盖新任务的 .part。
+        val part = File(targetDir, "$TMP_PREFIX${item.file}.${System.nanoTime()}$TMP_SUFFIX")
         val conn = (URL(item.url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 30_000

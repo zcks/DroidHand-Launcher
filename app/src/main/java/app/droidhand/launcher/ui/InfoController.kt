@@ -137,7 +137,7 @@ internal class InfoController(
         }
         scope.launch {
             val (bytes, hasBackup) = withContext(Dispatchers.IO) {
-                SaveBackup.size(host, tid) to (SaveBackup.latestBackup(tid) != null)
+                SaveBackup.size(host, tid) to (SaveBackup.latestBackup(host, tid) != null)
             }
             if (overlays.modal.value.infoGameSheet()?.game?.key == g.key) {
                 overlays.saveSizeText.value = SaveBackup.sizeText(bytes)
@@ -366,7 +366,7 @@ internal class InfoController(
             "restore" -> {
                 val host = s.hostOf(g)
                 scope.launch {
-                    val hasBackup = withContext(Dispatchers.IO) { SaveBackup.latestBackup(g.titleId) != null }
+                    val hasBackup = withContext(Dispatchers.IO) { SaveBackup.latestBackup(host, g.titleId) != null }
                     if (!hasBackup) {
                         toast(ctx, "DroidHandSaves 里还没有这个游戏的备份")
                     } else if (Store.runningOrNull()?.key == g.key) {

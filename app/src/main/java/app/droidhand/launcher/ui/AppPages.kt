@@ -1123,7 +1123,7 @@ internal fun AppTopOverlays(host: RenderHost) {
         val host = m.host
         SaveRestoreOverlay(
             gameName = g.name,
-            backupName = SaveBackup.latestBackup(g.titleId)?.name ?: "",
+            backupName = SaveBackup.latestBackup(host, g.titleId)?.name ?: "",
             onConfirm = {
                 modal = m.under
                 scope.launch {

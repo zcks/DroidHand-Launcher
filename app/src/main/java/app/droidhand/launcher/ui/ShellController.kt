@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 顶层壳动作控制器：返回主页 / 底栏 6 键 / 资料库选项菜单。
+ * 顶层壳动作控制器：返回主页 / 底栏 7 键 / 资料库选项菜单。
  *
  * 取代 AppRoot 里同名局部函数；设置统一读 Store.state.value，不捕获重组快照。
  * 键盘收起依赖组合层的 LocalSoftwareKeyboardController，由组合层刷新 hideIme。
