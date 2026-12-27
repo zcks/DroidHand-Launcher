@@ -262,15 +262,10 @@ internal class SettingsController(
                 home.lastPadKey.value = null
             }
             "user_avatar" -> {
-                overlays.modal.value = OverlayState.UserAvatar(
-                    sel = avatarPickIndex(s.users.getOrNull(s.current)?.avatar)
-                )
+                overlays.modal.value = OverlayState.UserAvatar(sel = avatarPickIndex(s.avatar))
             }
-            "user_switch" -> {
-                overlays.modal.value = OverlayState.UserPick(sel = s.current)
-            }
-            "user_add" -> {
-                overlays.modal.value = OverlayState.Rename(field = "user_add", draft = "")
+            "user_rename" -> {
+                overlays.modal.value = OverlayState.Rename(field = "user_rename", draft = s.nickname)
             }
             "user_profile" -> {
                 overlays.modal.value = OverlayState.UserProfile(sel = 0)

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Host
+import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.LibTab
 import app.droidhand.launcher.data.byLetter
@@ -137,7 +138,6 @@ private fun AppRoot(
     val library = remember { LibraryUiState(Environment.isExternalStorageManager()) }
     val album = remember { AlbumUiState() }
     val settingsUi = remember { SettingsUiState() }
-    val userUi = remember { UserUiState() }
     val hostUi = remember { HostUiState(Host.installed(ctx)) }
     val overlays = remember { OverlayUiState(settings.firstRunSeen) }
     val picker = remember { PickerUiState() }
@@ -154,7 +154,7 @@ private fun AppRoot(
     val launchCtrl = remember { LaunchController(ctx, scope, sfx, launch, library, overlays) }
     val pickerCtrl = remember { PickerController(ctx, scope, sfx, picker, overlays) }
     val infoCtrl = remember {
-        InfoController(ctx, scope, sfx, library, overlays, picker, libCtrl, launchCtrl, pickerCtrl)
+        InfoController(ctx, scope, sfx, pageState, library, overlays, picker, libCtrl, launchCtrl, pickerCtrl)
     }
     val catalogCtrl = remember {
         CatalogController(ctx, scope, sfx, pageState, library, home, hostUi, overlays)
@@ -182,7 +182,7 @@ private fun AppRoot(
     var libLetter by library.libLetter
     /** 资料库搜索词：非空时在当前标签页内按名称/包名/key 过滤。 */
     var libSearch by library.libSearch
-    /** 资料库多选模式：选中的项目 key 集合；长按卡片或 MENU 进入。 */
+    /** 资料库多选模式：选中的项目 key 集合；长按卡片或 −（SELECT/MENU）进入。 */
     var libSelect by library.libSelect
     var libSel by library.libSel
     /** 叶子弹层（确认框 / 通知 / 关于）：同一时刻只有一个，取代原先散落的布尔量。 */
@@ -291,8 +291,6 @@ private fun AppRoot(
     val updScrollState = rememberScrollState()
     /** 关于弹层正文滚动：长说明可上下滚动查看。 */
     val aboutScrollState = rememberScrollState()
-    /** 冷启动自动选人只弹一次。 */
-    var bootUserAsked by userUi.bootUserAsked
 
     var clock by home.clock
     var battery by home.battery
@@ -403,6 +401,12 @@ private fun AppRoot(
     settingsCtrl.scrapeIntro = { g, force -> infoCtrl.scrapeIntro(g, force) }
     settingsCtrl.openMoonlight = { moonCtrl.openMoonlightHosts(fromHosts = false, backTo = Page.SETTINGS) }
     infoCtrl.homeTilesProvider = { homeTiles }
+    libCtrl.openSoftwareInfo = { item ->
+        when (item) {
+            is LibItem.Game -> infoCtrl.openSoftwareInfo(item.e)
+            is LibItem.App -> infoCtrl.openAppInfo(item.a)
+        }
+    }
     shellCtrl.modalUpNow = { modalUpNow }
 
     // 启动/设置变化时同步 HUD 服务的启停；关闭 Root 增强或未授权时自动停掉。
@@ -434,7 +438,7 @@ private fun AppRoot(
 
     val keyHandler = remember {
         AppKeyHandler(
-            ctx, scope, sfx, pageState, home, library, album, settingsUi, userUi, hostUi, overlays, picker, launch, lockUi,
+            ctx, scope, sfx, pageState, home, library, album, settingsUi, hostUi, overlays, picker, launch, lockUi,
             live, updScrollState, aboutScrollState, imeVisible,
             albumCtrl, moonCtrl, userCtrl, libCtrl, settingsCtrl, launchCtrl, pickerCtrl, infoCtrl, catalogCtrl, shellCtrl,
             storeUi, shopCtrl,
@@ -453,9 +457,6 @@ private fun AppRoot(
 
     // 每次换一屏更新弹层都从正文顶部开始看（重试/发现新版本后不沿用上次滚动位置）。
     UpdateScrollEffect(modal, updScrollState)
-
-    // 冷启动时若配置了多个用户，解锁后自动弹一次选人（v1.0.267 恢复多用户）。
-    BootUserEffect(settings, userUi, overlays, lockUi)
 
     // 空闲屏保与自动熄屏。
     IdleSaverEffect(ctx, settings, lockUi, overlays, page, modalUpNow)
@@ -522,7 +523,7 @@ private fun AppRoot(
             setLevel = 0
         } else if (page == Page.PIN) {
             pinItem = null
-            page = Page.LIBRARY
+            page = library.pinBackPage.value
         } else if (page == Page.MOONLIGHT) {
             page = moonBackPage
         } else if (page == Page.HOSTS) {
@@ -534,7 +535,7 @@ private fun AppRoot(
 
     val renderHost = RenderHost(
         ctx, scope, sfx, settings, running, runAlive == true, mlHosts, rootStatus,
-        pageState, home, library, album, settingsUi, userUi, hostUi, overlays, picker, launch, lockUi, live,
+        pageState, home, library, album, settingsUi, hostUi, overlays, picker, launch, lockUi, live,
         albumCtrl, moonCtrl, userCtrl, libCtrl, settingsCtrl, launchCtrl, pickerCtrl, infoCtrl, catalogCtrl, shellCtrl,
         storeUi, shopCtrl,
         homeTiles, libColumns, libItems, shownLib, groups, rows, statsList, extraHosts, versionLabel,

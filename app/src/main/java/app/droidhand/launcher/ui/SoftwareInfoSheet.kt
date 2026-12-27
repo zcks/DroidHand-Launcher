@@ -52,20 +52,21 @@ import coil.compose.AsyncImage
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.FrontendExport
 import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.LibItem
-import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
+import app.droidhand.launcher.data.statsFor
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 软件信息的五个一级栏目。 */
-val INFO_MENUS = listOf("软件信息", "更新软件", "数据管理", "保管保存数据", "其他信息")
+/** 软件信息的四个一级栏目：软件信息 / 数据管理 / 保管保存数据 / 管理。 */
+val INFO_MENUS = listOf("软件信息", "数据管理", "保管保存数据", "管理")
 
-/** 一级栏目：五个常规栏目 + 本机新增的「从主页移除 / 添加到主页」（直接改主页游戏栏）。 */
-fun infoMenus(onHome: Boolean): List<String> =
-    INFO_MENUS + listOf(if (onHome) "从主页移除" else "添加到主页")
+/** 一级栏目：固定 4 个（封面 / 宿主 / 主页管理都在「管理」栏）。 */
+@Suppress("UNUSED_PARAMETER")
+fun infoMenus(onHome: Boolean = true): List<String> = INFO_MENUS
 
 /** One focusable row of the right-hand column. The id is what App.kt acts on when A is pressed. */
 data class InfoRow(val id: String, val label: String, val value: String? = null, val off: Boolean = false)
@@ -96,49 +97,38 @@ fun infoRows(
     saveHasBackup: Boolean = false,
 ): List<InfoRow> =
     when (menu) {
-        0 -> listOf(
-            InfoRow("name", "软件名称", g.name),
-            InfoRow("intro", "重新搜刮介绍", if (introBusy) "搜刮中…" else if (intro == null) "未找到" else "已取得"),
-            InfoRow("cover", "设置封面"),
-            InfoRow("detail", "游戏详情（本体 / 更新 / 追加内容）"),
-            InfoRow("eshop", "在线搜索游戏资料"),
-            InfoRow("vcard", "游戏卡信息", "本版本不支持", off = true),
-            InfoRow("support", "咨询窗口", "本版本不支持", off = true),
-            InfoRow("important", "重要信息", "本版本不支持", off = true),
-        )
-        1 -> buildList {
-            add(InfoRow("update_check", "更新软件", "本版本不支持", off = true))
-            add(InfoRow("version", "当前版本", g.version ?: "1.0.0"))
-            g.publisher?.takeIf { it.isNotBlank() }?.let { add(InfoRow("publisher", "发行商", it)) }
-            if (g.addonCount > 0) add(InfoRow("dlc", "追加内容", "${g.addonCount} 个"))
+        0 -> buildList {
+            val (playedMs, lastAt) = settings.statsFor(g)
+            add(InfoRow("name", "软件名称", g.name))
+            add(InfoRow("intro", "重新搜刮介绍", if (introBusy) "搜刮中…" else if (intro == null) "未找到" else "已取得"))
+            add(InfoRow("detail", "游戏详情（本体 / 更新 / 追加内容）"))
+            add(InfoRow("version", "当前版本", g.version ?: "1.0.0", off = true))
+            g.publisher?.takeIf { it.isNotBlank() }?.let { add(InfoRow("publisher", "发行商", it, off = true)) }
+            if (g.addonCount > 0) add(InfoRow("dlc", "追加内容", "${g.addonCount} 个", off = true))
+            add(InfoRow("play_total", "累计游玩", if (playedMs > 0L) playTime(playedMs) else "无记录", off = true))
+            add(InfoRow("play_last", "上次游玩", lastAt?.let { lastSeen(it) } ?: "无记录", off = true))
         }
-        2 -> buildList {
+        1 -> buildList {
             add(InfoRow("size", "软件大小", sizeText(g.sizeBytes)))
             add(InfoRow("path", "游戏文件位置", g.path))
             hostPrepareRow(g)?.let { add(InfoRow("prepare", "准备状态", it)) }
         }
-        3 -> listOf(
+        2 -> listOf(
             InfoRow("save", "保管保存数据", saveSize ?: "查看"),
             InfoRow("backup", "备份到本机", "DroidHandSaves"),
             InfoRow("restore", "从备份还原", if (saveHasBackup) "最近一次" else "无备份", off = !saveHasBackup),
         )
-        5 -> buildList {
-            add(InfoRow(
-                "home_toggle",
-                if (onHome) "从主页移除" else "添加到主页",
-                if (onHome) "仍保留在「全部游戏」" else "放回主页游戏栏"
-            ))
-            // 不在主页时没有排序意义，直接不显示排序行。
-            if (onHome) {
-                add(InfoRow("order_top", "移到最前"))
-                add(InfoRow("order_up", "上移"))
-                add(InfoRow("order_down", "下移"))
-            }
-        }
-        else -> listOf(
-            InfoRow("points", "点数方案", "本版本不支持", off = true),
-            InfoRow("eshop", "在线搜索游戏资料"),
+        3 -> listOf(
+            InfoRow("cover", "设置封面", if (settings.covers.containsKey(g.key)) "已自定义" else "未设置"),
+            InfoRow(
+                "host",
+                "指定宿主",
+                settings.hostOverride[g.key]?.let { Host.ofOrNull(it)?.let { h -> "${h.short}（手动）" } ?: it }
+                    ?: "自动（${g.host.short}）",
+            ),
+            InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"),
         )
+        else -> emptyList()
     }
 
 // 软件信息弹层跟随主题明暗。
@@ -618,72 +608,70 @@ fun RenameDialog(
     }
 }
 
-/** 软件信息弹层栏目：软件信息 / 数据管理 / 封面。 */
-val APP_INFO_MENUS = listOf("软件信息", "数据管理", "封面")
+/** 软件信息弹层栏目：安卓软件 软件信息 / 数据管理 / 管理。 */
+val APP_INFO_MENUS = listOf("软件信息", "数据管理", "管理")
 
 /** 软件信息弹层的右栏行，索引方式与 [infoRows] 一致；[size] 是已统计的占用文本（可为空）。 */
-fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: String? = null): List<InfoRow> {
-    // Moonlight 串流游戏：和 Steam 游戏共用六栏布局，信息来自 Moonlight 的配对主机。
+fun appInfoRows(
+    menu: Int,
+    a: AppInfo,
+    onHome: Boolean,
+    ctx: Context,
+    size: String? = null,
+    hasCover: Boolean = false,
+): List<InfoRow> {
+    // Moonlight 串流游戏：4 栏布局（软件信息 / 数据管理 / 保管保存数据 / 管理），信息来自 Moonlight 的配对主机。
     if (a.isMoonlight) {
         return when (menu) {
             0 -> listOf(
                 InfoRow("open", "开始串流"),
                 InfoRow("name", "游戏名称", a.label),
                 InfoRow("rename", "重命名"),
-                InfoRow("cover", "设置封面"),
-                InfoRow("cover_clear", "恢复自动封面"),
                 InfoRow("pkg", "Moonlight 应用 ID", a.moonlightAppId?.toString() ?: "-"),
                 InfoRow("host", "串流主机", a.moonlightHostName?.takeIf { it.isNotBlank() } ?: (a.moonlightHostUuid ?: "-")),
+                InfoRow("hdr", "HDR 支持", if (a.moonlightHdr) "是" else "否", off = true),
+                InfoRow("pc_uuid", "主机 UUID", a.moonlightHostUuid ?: "-", off = true),
+                InfoRow("stream_note", "串流说明", "离开 Moonlight 或断网后会话结束，再点磁贴重新连接", off = true),
             )
             1 -> listOf(
-                InfoRow("open", "打开 Moonlight 应用列表", "在 Moonlight 里刷新该主机的库"),
-                InfoRow("version", "应用列表来源", "Moonlight 缓存（由主机提供）"),
-            )
-            2 -> listOf(
                 InfoRow("size", "数据管理", "由 Moonlight 管理"),
                 InfoRow("path", "缓存来源", "Moonlight 应用列表缓存（只读）"),
+                InfoRow("version", "应用列表来源", "Moonlight 缓存（由主机提供）", off = true),
             )
-            3 -> listOf(
+            2 -> listOf(
                 InfoRow("save", "保管保存数据", "游戏存档在 PC 上，由 PC / 主机管理"),
             )
-            4 -> listOf(
-                InfoRow("hdr", "HDR 支持", if (a.moonlightHdr) "是" else "否"),
-                InfoRow("pc_uuid", "主机 UUID", a.moonlightHostUuid ?: "-"),
-                InfoRow("stream_note", "串流说明", "离开 Moonlight 或断网后会话结束，再点磁贴重新连接"),
-            )
-            else -> listOf(
-                InfoRow("pin", if (onHome) "从主页移除" else "添加到主页", if (onHome) "当前已在主页" else "未添加"),
-            )
+            3 -> buildList {
+                add(InfoRow("cover", "更换封面"))
+                if (hasCover) add(InfoRow("cover_clear", "恢复自动封面"))
+                add(InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"))
+            }
+            else -> emptyList()
         }
     }
-    // Steam 游戏（DroidDeck）用和普通游戏一样的六栏布局，只是内容换成 DroidDeck 那边的信息。
+    // Steam 游戏（DroidDeck）：4 栏布局，内容换成 DroidDeck 那边的信息。
     if (a.isSteam) {
         return when (menu) {
             0 -> listOf(
                 InfoRow("open", "开始游戏"),
                 InfoRow("name", "游戏名称", a.label),
                 InfoRow("rename", "重命名"),
-                InfoRow("cover", "设置封面"),
-                InfoRow("cover_clear", "恢复自动封面"),
                 InfoRow("pkg", "DroidDeck id", a.steamId ?: "-"),
+                InfoRow("version", "版本", "由 DroidDeck 管理", off = true),
             )
             1 -> listOf(
-                InfoRow("update", "更新游戏", "在 DroidDeck / Steam 里更新"),
-                InfoRow("version", "版本", "由 DroidDeck 管理"),
-            )
-            2 -> listOf(
                 InfoRow("size", "数据管理", "由 DroidDeck 管理"),
                 InfoRow("path", "存放位置", (a.steamDir ?: "/sdcard/DroidHand/DroidDeck") + "（仅索引）"),
             )
-            3 -> listOf(
+            2 -> listOf(
                 InfoRow("save", "保管保存数据", "Steam 云存档（由 Steam 客户端管理）"),
             )
-            4 -> listOf(
-                InfoRow("points", "点数方案", "不适用"),
-            )
-            else -> listOf(
-                InfoRow("pin", if (onHome) "从主页移除" else "添加到主页", if (onHome) "当前已在主页" else "未添加"),
-            )
+            3 -> buildList {
+                add(InfoRow("cover", "更换封面"))
+                if (hasCover) add(InfoRow("cover_clear", "恢复自动封面"))
+                add(InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"))
+            }
+            else -> emptyList()
         }
     }
     val pm = ctx.packageManager
@@ -696,29 +684,24 @@ fun appInfoRows(menu: Int, a: AppInfo, onHome: Boolean, ctx: Context, size: Stri
     val installed = pi?.let {
         SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(it.firstInstallTime))
     } ?: "未知"
-    val rootReady = RootEnhance.uiReady()
     return when (menu) {
         0 -> listOf(
             InfoRow("open", "打开软件"),
             InfoRow("rename", "软件名称", a.label),
             InfoRow("version", "版本", ver),
             InfoRow("pkg", "包名", a.pkg),
-            InfoRow("pin", "加入主页", if (onHome) "已添加" else "未添加"),
             InfoRow("installed", "安装时间", installed),
         )
-        2 -> listOf(
-            InfoRow("cover", "更换封面", "从相册选图"),
-            InfoRow("cover_clear", "恢复应用图标", "清除自定义封面"),
-        )
-        else -> buildList {
+        1 -> buildList {
             add(InfoRow("size", "软件大小", size ?: "计算中…"))
-            if (rootReady) {
-                add(InfoRow("data", "清除数据"))
-                add(InfoRow("uninstall", "卸载软件", "确认后直接卸载（Root）"))
-            } else {
-                add(InfoRow("root_only", "清除数据 / 卸载软件", "需要增强功能", off = true))
-            }
+            add(InfoRow("sysinfo", "打开系统应用信息", "在系统设置中管理/卸载"))
         }
+        2 -> buildList {
+            add(InfoRow("cover", "更换封面"))
+            if (hasCover) add(InfoRow("cover_clear", "恢复应用图标"))
+            add(InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"))
+        }
+        else -> emptyList()
     }
 }
 
@@ -742,7 +725,7 @@ fun AppSoftwareSheet(
 ) {
     val angle = sweepAngle()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val rows = appInfoRows(menuIndex, app, onHome, ctx, sizeLabel)
+    val rows = appInfoRows(menuIndex, app, onHome, ctx, sizeLabel, hasCover = !cover.isNullOrBlank())
     val rightState = rememberLazyListState()
 
     LaunchedEffect(menuIndex, rowIndex, level) {

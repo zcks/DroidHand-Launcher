@@ -29,22 +29,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 点击头像或 设置 → 当前用户 弹出的小卡片：重命名 / 更换头像 / 删除用户 / 取消。
- *
- * 数据层是 Store 的 users/profile 快照：名称和头像会跟着配置一起写进 SharedPreferences，
- * 也就能被 设置 → 配置备份 导出/导入带走（v1.0.267 起多用户的选人弹层 [UserSheet] 已恢复；
- * 这里管当前用户本身，切换/新增走选人弹层）。
- * [canDelete] 为 false（只剩一个用户）时不显示「删除用户」行，末尾仍是「取消」。
- * 行号即 onPick 的入参：0 重命名 / 1 更换头像 / 2 删除用户（仅 canDelete）/ 最后一行取消。
- *
- * 键盘：上下移动焦点，A 触发当前行，B 关闭。
+ * 个人资料弹层：改名 / 更换头像 / 查看游玩统计 / 取消。
+ * 单资料（昵称 + 头像），不再是多用户切换/删除。
+ * 行号即 onPick 入参：0 重命名 / 1 更换头像 / 2 查看全部游玩统计 / 3 取消。
  */
 @Composable
 fun UserProfileDialog(
     name: String,
     avatarPath: String?,
     index: Int,
-    canDelete: Boolean = true,
+    playTotal: String,
+    recentLines: List<String>,
     onPick: (Int) -> Unit,
 ) {
     val angle = sweepAngle()
@@ -60,13 +55,13 @@ fun UserProfileDialog(
     ) {
         Column(
             Modifier
-                .width(880.dp)
+                .width(900.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(shell)
         ) {
             // 头部：头像预览 + 当前昵称
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 44.dp, vertical = 34.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 44.dp, vertical = 32.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AvatarImage(
@@ -78,7 +73,7 @@ fun UserProfileDialog(
                 )
                 Spacer(Modifier.width(30.dp))
                 Column {
-                    Text("当前用户", color = sub, fontSize = 24.sp)
+                    Text("个人资料", color = sub, fontSize = 24.sp)
                     Spacer(Modifier.height(10.dp))
                     Text(
                         name,
@@ -93,14 +88,27 @@ fun UserProfileDialog(
 
             Box(Modifier.fillMaxWidth().height(1.dp).background(line))
 
+            // 游玩记录摘要
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 44.dp, vertical = 18.dp)
+            ) {
+                Text("游玩记录", color = sub, fontSize = 22.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("累计游玩 $playTotal", color = ink, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+                recentLines.forEach { lineText ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(lineText, color = sub, fontSize = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+
             ProfileRow(0, "重命名", name, index, angle, ink, sub, line) { onPick(0) }
             ProfileRow(1, "更换头像", avatarSummary(avatarPath), index, angle, ink, sub, line) { onPick(1) }
-            if (canDelete) {
-                ProfileRow(2, "删除用户", "私人数据一并删除", index, angle, ink, sub, line) { onPick(2) }
-                ProfileRow(3, "取消", "", index, angle, ink, sub, line) { onPick(3) }
-            } else {
-                ProfileRow(2, "取消", "", index, angle, ink, sub, line) { onPick(2) }
-            }
+            ProfileRow(2, "查看全部游玩统计", "", index, angle, ink, sub, line) { onPick(2) }
+            ProfileRow(3, "取消", "", index, angle, ink, sub, line) { onPick(3) }
         }
     }
 }
@@ -117,7 +125,7 @@ private fun ProfileRow(
     line: Color,
     onClick: () -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().height(112.dp).padding(horizontal = 10.dp)) {
+    Box(Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 10.dp)) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -136,13 +144,13 @@ private fun ProfileRow(
             contentAlignment = Alignment.CenterStart
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = ink, fontSize = 32.sp)
+                Text(label, color = ink, fontSize = 30.sp)
                 Spacer(Modifier.weight(1f))
                 if (value.isNotBlank()) {
                     Text(
                         value,
                         color = sub,
-                        fontSize = 24.sp,
+                        fontSize = 22.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

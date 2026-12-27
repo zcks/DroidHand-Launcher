@@ -201,20 +201,13 @@ fun settingsGroups(
             "user", "用户与音效",
             buildList {
                 add(SettingRow(
-                    "user_profile", "当前用户",
-                    s.nickname + (s.users.getOrNull(s.current)?.avatar?.let { " · " + avatarSummary(it) } ?: ""),
-                    "user_profile", hint = "名称和头像会跟着配置备份一起导出 / 导入",
-                    section = "用户",
+                    "user_rename", "昵称", s.nickname,
+                    "user_rename", hint = "昵称和头像会跟着配置备份一起导出 / 导入",
+                    section = "个人资料",
                 ))
                 add(SettingRow(
-                    "user_switch", "切换用户",
-                    "${s.users.size} 个用户 · 当前「${s.nickname}」", "user_switch",
-                    hint = "每个用户的封面、隐藏、游玩时长与启动参数互相独立",
-                ))
-                add(SettingRow("user_add", "添加用户", "新用户从干净状态开始", "user_add"))
-                add(SettingRow(
-                    "user_avatar", "自定义头像",
-                    s.users.getOrNull(s.current)?.avatar?.let { avatarSummary(it) } ?: "未设置",
+                    "user_avatar", "头像",
+                    s.userAvatar?.let { avatarSummary(it) } ?: "未设置",
                     "user_avatar", hint = "可用预置头像，或从相册选择图片",
                 ))
                 add(SettingRow("sfx_on", "音效总开关", if (s.sfxOn) "开" else "关", "sfx_on", section = "音效", isSwitch = true))
@@ -235,7 +228,7 @@ fun settingsGroups(
                     hint = "清空自定义音效，继续使用当前音效方案",
                 ))
             },
-            "用户资料、切换用户、音效方案与自定义音效",
+            "个人资料、昵称头像、音效方案与自定义音效",
         )
     )
 

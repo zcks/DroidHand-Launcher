@@ -28,6 +28,7 @@ import app.droidhand.launcher.QuickPanelActivity
 import app.droidhand.launcher.isPanelKey
 import app.droidhand.launcher.data.HudConfig
 import app.droidhand.launcher.data.MoonlightList
+import app.droidhand.launcher.data.PowerCtl
 import app.droidhand.launcher.data.StreamState
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.RootCapability
@@ -148,9 +149,9 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         }
         if (QuickItems.WIFI !in pending) wifi = w
         if (QuickItems.BLUETOOTH !in pending) bluetooth = b
-        if (QuickItems.FLIGHT !in pending) flight = f
+        flight = f
     }
-    // Wi-Fi / 蓝牙 / 飞行模式：广播即时刷新 + 1 秒轮询兜底（RP6 上部分 ROM 不投递 WIFI_STATE_CHANGED）。
+    // Wi-Fi / 蓝牙 / 飞行模式状态：广播即时刷新 + 1 秒轮询兜底（RP6 上部分 ROM 不投递 WIFI_STATE_CHANGED）。
     LaunchedEffect(Unit) {
         while (true) {
             syncToggles()
@@ -190,7 +191,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             val s = withContext(Dispatchers.IO) { QuickSys.read(ctx) }
             bright = s.bright
             volume = s.volume
-            if (QuickItems.FLIGHT !in pending) flight = s.flight
+            flight = s.flight
             if (QuickItems.BLUETOOTH !in pending) bluetooth = s.bluetooth
             if (QuickItems.WIFI !in pending) wifi = s.wifi
             perfMode = s.perfMode
@@ -284,7 +285,6 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         val direct: Intent? = when (item) {
             QuickItems.WIFI -> Intent(SysSettings.Panel.ACTION_INTERNET_CONNECTIVITY)
             QuickItems.BLUETOOTH -> Intent(SysSettings.ACTION_BLUETOOTH_SETTINGS)
-            QuickItems.FLIGHT -> Intent(SysSettings.ACTION_AIRPLANE_MODE_SETTINGS)
             else -> null
         }
         // WIFI 面板不存在时退回系统 Wi-Fi 设置页（与 App.kt openSystemQuick 同口径）。
@@ -314,17 +314,15 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
     }.getOrDefault(false)
 
     fun toggleQuick(item: Int, want: Boolean) {
-        if (item != QuickItems.FLIGHT && item != QuickItems.BLUETOOTH && item != QuickItems.WIFI) return
+        if (item != QuickItems.BLUETOOTH && item != QuickItems.WIFI) return
         if (!pending.add(item)) return   // 上一次切换还没落定，忽略连按
         // 乐观显示：开关立刻翻过去；真实值回来后由 sync() 校正。
         when (item) {
-            QuickItems.FLIGHT -> flight = want
             QuickItems.BLUETOOTH -> bluetooth = want
             QuickItems.WIFI -> wifi = want
         }
         scope.launch {
             val ok = when (item) {
-                QuickItems.FLIGHT -> QuickSys.setFlight(ctx, want)
                 QuickItems.BLUETOOTH -> QuickSys.setBluetooth(ctx, want)
                 QuickItems.WIFI -> QuickSys.setWifi(ctx, want)
                 else -> true
@@ -396,6 +394,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         delay(420L)
         while (true) {
             delay(70L)
+            sfx.play(Slot.MOVE)
             stepQuickNav(d)
         }
     }
@@ -447,6 +446,16 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         }
     }
 
+    /** 「休眠」：立即休眠屏幕（与电源菜单同口径：先关面板，失败 toast 原因）。 */
+    fun sleepNow() {
+        activity.closePanel()
+        // 用不随面板销毁取消的 persistScope，避免关面板后 su 命令被取消。
+        persistScope.launch {
+            val r = PowerCtl.sleep(ctx)
+            if (r.isFailure) CapsuleNotify.show(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
+        }
+    }
+
     fun activateQuick(i: Int) {
         val target = i.coerceIn(0, quickCount - 1)
         sfx.play(Slot.CONFIRM)
@@ -454,7 +463,6 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         index = target
         when (target) {
             QuickItems.BRIGHT, QuickItems.VOLUME -> Unit
-            QuickItems.FLIGHT -> toggleQuick(target, !flight)
             QuickItems.BLUETOOTH -> {
                 perfSub = false
                 hudSub = false
@@ -481,6 +489,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
                 hudSub = true
                 hudIndex = 0
             }
+            QuickItems.SLEEP -> sleepNow()
             QuickItems.ALL -> openLauncherSettings()
             QuickItems.STREAM_EXIT -> exitStream()
         }

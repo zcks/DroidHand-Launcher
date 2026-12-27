@@ -74,7 +74,6 @@ fun LibraryScreen(
     onLetter: (String?) -> Unit,
     onSelect: (Int) -> Unit,
     onLaunch: (LibItem) -> Unit,
-    onMenu: (LibItem) -> Unit,
     onPinSelected: (LibItem) -> Unit = {},
     onSearch: () -> Unit = {},
     onClearSearch: () -> Unit = {},
@@ -94,7 +93,6 @@ fun LibraryScreen(
     onRestoreHidden: () -> Unit = {},
     onLongSelect: (LibItem) -> Unit = {},
     onBatchRefresh: () -> Unit = {},
-    onBatchUninstall: () -> Unit = {},
     onBatchRescan: () -> Unit = {},
 ) {
     val c = LocalDroidHand.current
@@ -275,7 +273,7 @@ fun LibraryScreen(
                                     selectMode = selectMode, checked = selectMode && shown[i].key in selectedKeys,
                                     settings = settings, c = c,
                                     onSelect = onSelect, onLaunch = onLaunch, onToggleSelect = onToggleSelect,
-                                    onLongSelect = onLongSelect, onMenu = onMenu,
+                                    onLongSelect = onLongSelect, onInfo = onPinSelected,
                                 )
                             }
                         }
@@ -290,7 +288,7 @@ fun LibraryScreen(
                                     selectMode = selectMode, checked = selectMode && shown[i].key in selectedKeys,
                                     settings = settings, c = c,
                                     onSelect = onSelect, onLaunch = onLaunch, onToggleSelect = onToggleSelect,
-                                    onLongSelect = onLongSelect, onMenu = onMenu,
+                                    onLongSelect = onLongSelect, onInfo = onPinSelected,
                                 )
                             }
                         }
@@ -301,7 +299,7 @@ fun LibraryScreen(
                                 selectMode = selectMode, checked = selectMode && shown[i].key in selectedKeys,
                                 settings = settings, c = c,
                                 onSelect = onSelect, onLaunch = onLaunch, onToggleSelect = onToggleSelect,
-                                onLongSelect = onLongSelect, onMenu = onMenu,
+                                onLongSelect = onLongSelect, onInfo = onPinSelected,
                             )
                         }
                     }
@@ -317,20 +315,19 @@ fun LibraryScreen(
                 HintAction("Y", "移出", onClick = onBatchRemove, enabled = selectedKeys.isNotEmpty()),
                 HintAction("LT", "刷新封面", onClick = onBatchRefresh, enabled = selectedKeys.isNotEmpty()),
                 HintAction("RT", "重扫描", onClick = onBatchRescan),
-                HintAction("MENU", "卸载", onClick = onBatchUninstall, enabled = selectedKeys.isNotEmpty()),
+                HintAction("−", "退出", onClick = onExitSelect),
                 HintAction("B", "完成", onClick = onExitSelect),
             ) else listOf(
                 HintAction("LB/RB", "切栏"),
                 HintAction("LT/RT", "首字母"),
                 HintAction("X", "搜索", onClick = onSearch),
-                HintAction("+", "加入主页", onClick = { shown.getOrNull(selected)?.let(onPinSelected) }, enabled = shown.isNotEmpty()),
-                HintAction("Y", "选项/排序", onClick = { shown.getOrNull(selected)?.let(onMenu) }, enabled = shown.isNotEmpty()),
+                HintAction("+", "软件信息", onClick = { shown.getOrNull(selected)?.let(onPinSelected) }, enabled = shown.isNotEmpty()),
                 HintAction(
                     "A", if (tab == LibTab.GAMES) "开始游戏" else "打开软件",
                     onClick = { shown.getOrNull(selected)?.let(onLaunch) },
                     enabled = shown.isNotEmpty(),
                 ),
-                HintAction("MENU", "多选", onClick = onEnterSelect),
+                HintAction("−", "多选", onClick = onEnterSelect),
                 HintAction("B", "返回", onClick = onBack),
             )
         )
@@ -391,7 +388,7 @@ private fun LibraryGridItem(
     onLaunch: (LibItem) -> Unit,
     onToggleSelect: (LibItem) -> Unit,
     onLongSelect: (LibItem) -> Unit,
-    onMenu: (LibItem) -> Unit,
+    onInfo: (LibItem) -> Unit,
 ) {
     Column(
         Modifier
@@ -441,7 +438,7 @@ private fun LibraryGridItem(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f)
             )
-            // The same "选项" the +/Y key opens, for touch users.
+            // 触屏入口：与 + 一致，打开软件信息弹层。
             Text(
                 "…",
                 color = c.sub,
@@ -449,7 +446,7 @@ private fun LibraryGridItem(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { onSelect(index); onMenu(item) }
+                    .clickable { onSelect(index); onInfo(item) }
                     .padding(horizontal = 8.dp)
             )
         }

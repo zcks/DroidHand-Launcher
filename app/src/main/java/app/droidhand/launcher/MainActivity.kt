@@ -323,7 +323,8 @@ class MainActivity : ComponentActivity() {
                 MotionEvent.ACTION_MOVE -> {
                     updatePadAxes(event)
                     if (PadAxes.leftX != 0f || PadAxes.leftY != 0f ||
-                        PadAxes.rightX != 0f || PadAxes.rightY != 0f
+                        PadAxes.rightX != 0f || PadAxes.rightY != 0f ||
+                        PadAxes.leftTrigger != 0f || PadAxes.rightTrigger != 0f
                     ) {
                         UiIdle.poke()
                     }
@@ -363,16 +364,33 @@ class MainActivity : ComponentActivity() {
         PadAxes.leftY = deadzone(event.getAxisValue(MotionEvent.AXIS_Y))
         PadAxes.rightX = deadzone(event.getAxisValue(rxAxis))
         PadAxes.rightY = deadzone(event.getAxisValue(ryAxis))
+        // 扳机模拟量：优先 LTRIGGER/RTRIGGER，回退 BRAKE/GAS（RP6 的 Retroid Pocket Controller
+        // 走 ABS_BRAKE / ABS_GAS，范围 0..32767）。
+        PadAxes.leftTrigger = triggerAxis(event, MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE)
+        PadAxes.rightTrigger = triggerAxis(event, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS)
+    }
+
+    /** 读取扳机轴并归一化到 0..1；设备没有主用轴时退回备用轴（BRAKE/GAS）。 */
+    private fun triggerAxis(event: MotionEvent, primary: Int, fallback: Int): Float {
+        val device = event.device
+        val hasPrimary = device?.getMotionRange(primary) != null || event.getAxisValue(primary) != 0f
+        val axis = if (hasPrimary) primary else fallback
+        val raw = event.getAxisValue(axis)
+        val range = device?.getMotionRange(axis)
+        val v = when {
+            range == null || range.max <= range.min -> raw.coerceIn(0f, 1f)
+            // 居中轴（-1..1）静止在 0：按单边 0..1 截断；单边轴按 min..max 归一化。
+            range.min < 0f -> raw.coerceIn(0f, 1f)
+            else -> ((raw - range.min) / (range.max - range.min)).coerceIn(0f, 1f)
+        }
+        return if (v < 0.03f) 0f else v
     }
 
     private fun deadzone(value: Float): Float =
         if (kotlin.math.abs(value) < 0.06f) 0f else value
 
     private fun resetPadAxes() {
-        PadAxes.leftX = 0f
-        PadAxes.leftY = 0f
-        PadAxes.rightX = 0f
-        PadAxes.rightY = 0f
+        PadAxes.reset()
     }
 
     /** Every return to the front closes a play session the launcher opened. */

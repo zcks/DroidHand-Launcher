@@ -331,6 +331,38 @@ private fun DrawScope.drawRp6Device(pressed: Set<Int>, tm: TextMeasurer, p: Rp6P
         label(text, x + w / 2f, y + h / 2f, if (on) p.onAccent else p.ctrlText, sizeSp)
     }
 
+    /** 扳机胶囊：数字按下点亮 + 模拟量进度条与百分比，直观看到 0..100% 行程。 */
+    fun triggerPill(
+        x: Float, y: Float, w: Float, h: Float, r: Float,
+        codes: List<Int>, analog: Float, text: String, sizeSp: Float,
+    ) {
+        val digital = lit(codes)
+        val v = maxOf(analog.coerceIn(0f, 1f), if (digital) 1f else 0f)
+        val on = v > 0.04f
+        val fill = if (digital) p.accent else p.ctrl
+        val edge = if (on) p.accent else p.ctrlEdge
+        drawRoundRect(fill, Offset(x, y), Size(w, h), CornerRadius(r, r))
+        val pad = 10f
+        val barH = 7f
+        val barY = y + h - 12f
+        drawRoundRect(
+            p.accent.copy(alpha = 0.22f),
+            Offset(x + pad, barY),
+            Size(w - pad * 2f, barH),
+            CornerRadius(barH / 2f, barH / 2f),
+        )
+        if (v > 0f) {
+            drawRoundRect(
+                p.accent,
+                Offset(x + pad, barY),
+                Size((w - pad * 2f) * v, barH),
+                CornerRadius(barH / 2f, barH / 2f),
+            )
+        }
+        drawRoundRect(edge, Offset(x, y), Size(w, h), CornerRadius(r, r), style = Stroke(2.5f))
+        label("$text ${(v * 100).toInt()}%", x + w / 2f, y + h / 2f - 4f, if (digital) p.onAccent else p.ctrlText, sizeSp)
+    }
+
     fun circleBtn(cx: Float, cy: Float, r: Float, codes: List<Int>, fillBase: Color = p.ctrl) {
         val on = lit(codes)
         drawCircle(if (on) p.accent else fillBase, r, Offset(cx, cy))
@@ -341,10 +373,10 @@ private fun DrawScope.drawRp6Device(pressed: Set<Int>, tm: TextMeasurer, p: Rp6P
 
     translate(left = ox, top = oy) {
         scale(k, k, Offset.Zero) {
-            // 肩键：分离在机外
-            pill(178f, 46f, 130f, 40f, 20f, K_L2, "L2", 18f)
+            // 肩键：分离在机外（L2/R2 支持模拟量显示百分比）
+            triggerPill(178f, 46f, 130f, 40f, 20f, K_L2, PadAxes.leftTrigger, "L2", 16f)
             pill(160f, 96f, 166f, 42f, 21f, K_L1, "L1", 18f)
-            pill(1290f, 46f, 130f, 40f, 20f, K_R2, "R2", 18f)
+            triggerPill(1290f, 46f, 130f, 40f, 20f, K_R2, PadAxes.rightTrigger, "R2", 16f)
             pill(1272f, 96f, 166f, 42f, 21f, K_R1, "R1", 18f)
 
             // M1 / M2：L 与 R 之间空白处，测试时点亮

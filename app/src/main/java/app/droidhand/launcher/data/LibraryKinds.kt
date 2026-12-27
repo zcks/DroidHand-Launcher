@@ -69,7 +69,7 @@ fun Settings.kindOf(item: LibItem): LibKind = when (kindOverride[item.key]?.uppe
 /** 资料库排序方式的数量：0 名称 / 1 最近游玩 / 2 游玩时长 / 3 宿主。 */
 const val LIB_SORT_COUNT = 4
 
-/** 排序方式的显示名（页眉 pill 与 Y 菜单共用）。 */
+/** 排序方式的显示名（页眉 pill 使用）。 */
 fun libSortLabel(mode: Int): String = when (mode) {
     1 -> "最近游玩"
     2 -> "游玩时长"

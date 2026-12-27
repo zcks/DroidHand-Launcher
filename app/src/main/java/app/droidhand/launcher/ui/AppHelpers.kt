@@ -46,114 +46,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@Composable
-internal fun GameMenu(
-    g: GameEntry,
-    index: Int,
-    settings: Settings,
-    kindText: String,
-    sortLabel: String,
-    onPick: (Int) -> Unit,
-) {
-    val c = LocalDroidHand.current
-    val ctx = LocalContext.current
-    val manual = settings.hostOverride[g.key]
-    val manualHost = Host.ofOrNull(manual)
-    val autoHost = Host.defaultFor(g.path, g.titleId, g.format, Host.installed(ctx))
-    val gameStats = settings.statsFor(g)
-    val played = gameStats.first
-    val gameArgSet = settings.gameArgs.containsKey(g.key)
-    val hostArgSet = settings.hostArgs[settings.hostOf(g).id].orEmpty().isNotBlank()
-    val argsHint = when {
-        gameArgSet -> "自定义"
-        hostArgSet -> "宿主默认"
-        else -> "未设置"
-    }
-    val entries = listOf(
-        "游戏详情（本体 / 更新 / 追加内容）" to null,
-        "设置封面" to null,
-        "指定宿主" to if (manualHost == null) "自动（${autoHost.short}）" else "${manualHost.short}（手动）",
-        "启动参数" to argsHint,
-        "在宿主里打开（添加/准备）" to null,
-        kindText to null,
-        "排序方式：$sortLabel" to null,
-        "关闭" to null,
-    )
-    Box(
-        Modifier.fillMaxSize().background(Color(0x99000000)).blockTouches().padding(120.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            Modifier
-                .width(900.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(c.bg)
-                .border(1.dp, c.divider, RoundedCornerShape(22.dp))
-                .padding(32.dp)
-        ) {
-            Text(g.name, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-            Text(g.path, color = c.sub, fontSize = 19.sp)
-            val facts = listOfNotNull(
-                settings.hostOf(g).label,
-                g.titleId?.let { "ID $it" },
-                g.version?.let { "v$it" },
-                g.altName?.takeIf { it != g.name },
-                if (played > 0) "已玩 " + playTime(played) else null,
-                gameStats.second?.let { "上次 " + lastSeen(it) },
-            ).joinToString(" · ")
-            if (facts.isNotEmpty()) Text(facts, color = c.sub, fontSize = 19.sp)
-            Spacer(Modifier.height(20.dp))
-            entries.forEachIndexed { i, pair ->
-                MenuRow(pair.first, pair.second, i == index) { onPick(i) }
-            }
-        }
-    }
-}
-
-/** The shorter 选项 sheet shown for an installed Android app. */
-@Composable
-internal fun AppOptionsMenu(
-    app: AppInfo,
-    index: Int,
-    kindText: String,
-    sortLabel: String,
-    hasCover: Boolean,
-    onPick: (Int) -> Unit,
-) {
-    val c = LocalDroidHand.current
-    val borderline = listOf("打开这个软件", "更换封面") +
-        (if (hasCover) listOf("恢复应用图标") else emptyList()) +
-        listOf("排序方式：$sortLabel", kindText, "关闭")
-    Box(
-        Modifier.fillMaxSize().background(Color(0x99000000)).blockTouches().padding(120.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            Modifier
-                .width(760.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(c.bg)
-                .border(1.dp, c.divider, RoundedCornerShape(22.dp))
-                .padding(32.dp)
-        ) {
-            Text(app.label, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-            Text(if (app.isSteam) "由 DroidDeck 提供 · id ${app.steamId}" else app.pkg, color = c.sub, fontSize = 19.sp)
-            Text(
-                when {
-                    app.isSteam -> "Steam 游戏"
-                    app.isGame -> "安卓游戏"
-                    else -> "安卓软件"
-                },
-                color = c.sub, fontSize = 19.sp,
-            )
-            Spacer(Modifier.height(20.dp))
-            borderline.forEachIndexed { i, label ->
-                MenuRow(label, null, i == index) { onPick(i) }
-            }
-        }
-    }
-}
-
 /** 资料库网格上下移动：GAMES 页有「本地游戏 / Moonlight 串流」全行分区标题，按视觉行计算邻项。 */
 internal fun libVerticalNeighbor(list: List<LibItem>, tab: LibTab, cur: Int, delta: Int): Int {
     if (list.isEmpty()) return 0
@@ -235,28 +127,15 @@ internal fun toast(ctx: Context, msg: String) {
  * 直接读 Store.state.value，不依赖组合期捕获的 settings 快照。
  */
 internal fun saveAvatarFromUri(ctx: Context, scope: CoroutineScope, uri: Uri) {
-    val user = Store.state.value.users.getOrNull(Store.state.value.current)
-    if (user == null) {
-        toast(ctx, "当前用户不存在")
-        return
-    }
-    val targetId = user.id
-    val oldPath = user.avatar
+    val oldPath = Store.state.value.userAvatar
     scope.launch {
-        val newKey = "u_" + targetId + "_" + System.currentTimeMillis()
+        val newKey = "u_" + System.currentTimeMillis()
         val path = withContext(Dispatchers.IO) {
             Store.importImage(ctx, uri, "avatars", newKey)
         }
         if (path != null) {
-            Store.update { s ->
-                val idx = s.users.indexOfFirst { it.id == targetId }
-                if (idx >= 0) s.copy(users = s.users.toMutableList().also {
-                    it[idx] = it[idx].copy(avatar = path)
-                }) else s
-            }
-            // 只有没有任何用户再引用旧头像时才删除文件。
-            val stillUsed = Store.state.value.users.any { it.avatar == oldPath }
-            if (!oldPath.isNullOrEmpty() && oldPath != path && !stillUsed) {
+            Store.update { it.copy(userAvatar = path) }
+            if (!oldPath.isNullOrEmpty() && oldPath != path) {
                 withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
             }
             toast(ctx, "头像已更新")
@@ -264,6 +143,25 @@ internal fun saveAvatarFromUri(ctx: Context, scope: CoroutineScope, uri: Uri) {
             toast(ctx, "这张图读不出来，换一张试试")
         }
     }
+}
+
+/** 个人资料里的游玩记录摘要：累计游玩 + 最近 2 款（名称/时长/上次）。 */
+internal fun profilePlaySummary(
+    settings: Settings,
+    games: List<GameEntry>,
+    apps: List<AppInfo>,
+): Pair<String, List<String>> {
+    val total = settings.playtime.values.sum()
+    val recent = settings.lastPlayed.entries.sortedByDescending { it.value }.take(2).map { (key, at) ->
+        val g = games.firstOrNull { it.key == key }
+            ?: games.firstOrNull { it.titleId != null && key.contains(it.titleId, ignoreCase = true) }
+        val app = apps.firstOrNull { it.key == key }
+        val name = g?.let { settings.displayName(it) } ?: app?.label ?: key
+        val played = g?.let { settings.statsFor(it).first } ?: app?.let { settings.playtime[it.key] ?: 0L } ?: (settings.playtime[key] ?: 0L)
+        val playedText = if (played > 0) " · ${playTime(played)}" else ""
+        "$name$playedText · 上次 ${lastSeen(at)}"
+    }
+    return playTime(total) to recent
 }
 
 internal fun openHomeSettingsPage(ctx: Context) {

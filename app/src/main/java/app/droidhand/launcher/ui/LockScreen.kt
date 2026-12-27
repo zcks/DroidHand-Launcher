@@ -53,21 +53,25 @@ fun LockScreen(
     val sleepNow = rememberUpdatedState(onSleep)
     val fadingNow = rememberUpdatedState(fading)
     val noRipple = remember { MutableInteractionSource() }
-    // 解锁淡出：入场不再用整层 alpha（alpha < 1 时白色底会变成半透明，主页卡片就会透出来）。
+    // 解锁淡出：入场不再用整层 alpha（alpha < 1 时底色会变成半透明，主页卡片就会透出来）。
     val fadeAlpha by animateFloatAsState(
         targetValue = if (fading) 0f else 1f,
         animationSpec = tween(durationMillis = 450),
         label = "lockfade",
     )
-    val ink = Color(0xFF3C3C46)
-    val dotGrey = Color(0xFF9AA0A6)
+    val c = LocalDroidHand.current
+    // 锁屏跟随主题：浅色维持白底；深色用不透明深底 + 浅色文字，避免深色模式下一页白底刺眼。
+    val bg = if (c.dark) c.bg else Color.White
+    val ink = if (c.dark) c.text else Color(0xFF3C3C46)
+    val dotGrey = if (c.dark) c.sub else Color(0xFF9AA0A6)
+    val sleepBg = if (c.dark) c.surface else Color.White.copy(alpha = 0.75f)
     val tapsNow = taps.coerceIn(2, 5)
 
     Box(
         Modifier
             .fillMaxSize()
-            // 底色永远是不透明白：锁屏不能把下面的主页内容透出来。
-            .background(Color.White)
+            // 底色永远不透明：锁屏不能把下面的主页内容透出来。
+            .background(bg)
             .alpha(fadeAlpha)
             // 拦截全部触摸：不透传给底下的游戏封面。
             // 空白处计数只在抬手且位移不超过 touch slop 时触发；右下角「休眠」按钮自己在
@@ -111,7 +115,7 @@ fun LockScreen(
             ) {
                 Canvas(Modifier.size(230.dp)) {
                     val c = size.minDimension / 2f
-                    val tint = Color(0xFF3C3C46)
+                    val tint = ink
                     // 太阳/齿轮替代图标：中心圆 + 8 条短辐条
                     drawCircle(color = tint.copy(alpha = 0.92f), radius = c * 0.32f, center = Offset(c, c))
                     drawCircle(color = tint, radius = c * 0.46f, center = Offset(c, c), style = Stroke(width = c * 0.09f))
@@ -138,7 +142,7 @@ fun LockScreen(
                 .padding(end = 60.dp, bottom = 66.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .border(2.dp, ink.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                .background(Color.White.copy(alpha = 0.75f))
+                .background(sleepBg)
                 .clickable(interactionSource = noRipple, indication = null) {
                     if (!fadingNow.value) sleepNow.value()
                 }

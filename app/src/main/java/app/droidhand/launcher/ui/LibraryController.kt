@@ -2,20 +2,15 @@ package app.droidhand.launcher.ui
 
 import android.content.Context
 import androidx.compose.runtime.MutableState
-import app.droidhand.launcher.data.AppList
 import app.droidhand.launcher.data.AutoCovers
 import app.droidhand.launcher.data.DetailPart
 import app.droidhand.launcher.data.DumpFormat
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.LIB_LETTERS
 import app.droidhand.launcher.data.LibItem
-import app.droidhand.launcher.data.LibKind
 import app.droidhand.launcher.data.Nsp
 import app.droidhand.launcher.data.Nup
 import app.droidhand.launcher.data.Nx
-import app.droidhand.launcher.data.RootCapability
-import app.droidhand.launcher.data.RootEnhance
-import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.Sniff
@@ -42,6 +37,8 @@ internal class LibraryController(
 ) {
     /** 由组合层在扫描入口就绪后刷新。 */
     var requestRescan: () -> Unit = {}
+    /** 主页管理页 → 软件信息：由组合层注入打开软件信息弹层的入口。 */
+    var openSoftwareInfo: (LibItem) -> Unit = {}
 
     private fun columns(): Pair<List<LibItem>, List<LibItem>> =
         libraryColumns(library.games.value, library.apps.value, Store.state.value)
@@ -159,71 +156,6 @@ internal class LibraryController(
         toast(ctx, "正在重新扫描资料库")
     }
 
-    fun requestBatchUninstall() {
-        val sel = library.libSel.value
-        if (sel.isEmpty()) return
-        val all = (columns().first + columns().second).associateBy { it.key }
-        val keys = sel.filter { key ->
-            val a = (all[key] as? LibItem.App)?.a
-            a != null && !a.isSteam && !a.isMoonlight
-        }
-        if (keys.isEmpty()) {
-            toast(ctx, "选中项里没有可卸载的应用")
-            return
-        }
-        overlays.modal.value = OverlayState.BatchUninstall(keys = keys, sel = 0)
-    }
-
-    fun confirmBatchUninstall() {
-        val keys = (overlays.modal.value as? OverlayState.BatchUninstall)?.keys ?: emptyList()
-        overlays.modal.value = null
-        if (keys.isEmpty()) return
-        val all = (columns().first + columns().second).associateBy { it.key }
-        val targets = keys.mapNotNull { (all[it] as? LibItem.App)?.a }
-        if (targets.isEmpty()) return
-        if (!RootEnhance.uiReady()) {
-            toast(ctx, "卸载软件：${RootCapability.requirement()}")
-            exitLibSelect()
-            return
-        }
-        sfx.play(Slot.CONFIRM)
-        scope.launch {
-            var ok = 0
-            var failed = 0
-            val doneKeys = mutableSetOf<String>()
-            for (a in targets) {
-                val done = withContext(Dispatchers.IO) {
-                    SessionGuard.su("pm uninstall --user 0 ${a.pkg}")
-                }
-                if (done) {
-                    ok++
-                    doneKeys.add(a.key)
-                } else {
-                    failed++
-                }
-            }
-            if (doneKeys.isNotEmpty()) {
-                val keysDone = doneKeys
-                Store.update { st ->
-                    st.copy(
-                        homePins = st.homePins.filter { it !in keysDone },
-                        libHidden = st.libHidden.filter { it !in keysDone },
-                    )
-                }
-                withContext(Dispatchers.IO) { library.apps.value = AppList.installed(ctx) }
-            }
-            toast(
-                ctx,
-                when {
-                    failed == 0 -> "已卸载 $ok 个应用"
-                    ok == 0 -> "卸载失败：${RootCapability.requirement()}"
-                    else -> "已卸载 $ok 个，$failed 个失败"
-                }
-            )
-            exitLibSelect()
-        }
-    }
-
     // ---- 详情页 ----
 
     fun openDetail(e: GameEntry) {
@@ -284,23 +216,7 @@ internal class LibraryController(
         }
     }
 
-    // ---- 列表菜单 / 排序 / 主页管理页 ----
-
-    /** The +/Y "选项" action: put the selected tile in the other column, and remember it. */
-    fun setKind(item: LibItem, kind: LibKind) {
-        sfx.play(Slot.CONFIRM)
-        // Back in its natural column: drop the override rather than storing a no-op entry.
-        Store.update {
-            val next = if (kind == item.defaultKind) it.kindOverride - item.key
-            else it.kindOverride + (item.key to kind.name)
-            it.copy(kindOverride = next)
-        }
-        when (overlays.modal.value) {
-            is OverlayState.GameMenu, is OverlayState.AppMenu -> overlays.modal.value = null
-            else -> Unit
-        }
-        toast(ctx, "「${item.name}」放到" + if (kind == LibKind.GAME) "「我的游戏」" else "「安卓软件」")
-    }
+    // ---- 列表排序 / 主页管理页 ----
 
     /** 切到下一个资料库排序方式（名称 → 最近游玩 → 游玩时长 → 宿主）；排序变了光标回第一格。 */
     fun cycleLibSort() {
@@ -309,24 +225,12 @@ internal class LibraryController(
         sfx.play(Slot.MOVE)
     }
 
-    fun openItemMenu(item: LibItem) {
-        sfx.play(Slot.MOVE)
-        when (item) {
-            is LibItem.Game -> overlays.modal.value = OverlayState.GameMenu(item.e, index = 0)
-            // Steam / Moonlight 串流游戏：和普通游戏同一套「软件信息」六栏面板（就地开，避免前向引用）
-            is LibItem.App -> if (item.a.isSteam || item.a.isMoonlight) {
-                overlays.modal.value = OverlayState.InfoApp(app = item.a, level = 0, menu = 0, row = 0)
-            } else {
-                overlays.modal.value = OverlayState.AppMenu(item.a, index = 0)
-            }
-        }
-    }
-
-    /** 资料库 → +：所选软件的主页管理页。 */
-    fun openPinScreen(item: LibItem) {
+    /** 资料库 → + / 软件信息 → 管理：所选软件的主页管理页。 */
+    fun openPinScreen(item: LibItem, backTo: Page = Page.LIBRARY) {
         sfx.play(Slot.CONFIRM)
         library.pinItem.value = item
         library.pinIndex.value = 0
+        library.pinBackPage.value = backTo
         pageState.value = Page.PIN
     }
 
@@ -391,9 +295,12 @@ internal class LibraryController(
         sfx.play(Slot.CONFIRM)
         when (index) {
             0 -> toggleHome(item)
-            1 -> toast(ctx, "设置到其他设备还没接上功能，敬请期待")
-            2 -> toast(ctx, "借出给家庭成员还没接上功能，敬请期待")
-            3 -> openItemMenu(item) // the same 选项 menu the library's Y key opens
+            1 -> {
+                val backTo = library.pinBackPage.value
+                library.pinItem.value = null
+                pageState.value = backTo
+                openSoftwareInfo(item)
+            }
         }
     }
 

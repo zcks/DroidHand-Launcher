@@ -47,10 +47,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -61,6 +63,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,7 +80,7 @@ import app.droidhand.launcher.data.WifiDetail
  * 右侧浮起的圆角玻璃卡片（796×956，距右 64、距上 60），颜色全部跟随 [LocalDroidHand]：
  * 浅色主题 = 白卡 + 淡灰行卡 + #1E6FD9 蓝；深色主题 = 深灰玻璃 + #59B4FF 蓝。
  * 焦点行用主页/设置页同款「4px 旋转渐变环 + 白色细边」；行序与逻辑不变：
- * 8 行 = 亮度 / 音量 / 飞行模式 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 系统设置（串流中追加「退出串流」共 9 行）。
+ * 8 行 = 亮度 / 音量 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 休眠 / 系统设置（串流中追加「退出串流」共 9 行）。
  *
  * 四个二级视图共用同一张卡片（标题 / 底部提示条随页切换）：
  * - 性能监控：总开关 / 背景透明度（−＋ 与滑条）/ 显示栏位（8 个 chip）/ 栏位布局 / HUD 预览；
@@ -107,7 +110,7 @@ private val ROW_GAP = 10.dp
 private val ROW_RADIUS = 20.dp
 private val FOOTER_H = 60.dp
 
-enum class QuickRowKind { SLIDER, SWITCH, SUBPAGE, ACTION }
+enum class QuickRowKind { SLIDER, SUBPAGE, ACTION }
 
 /** 一行快速设置的定义：id 用于状态/按键匹配，title 用于显示，kind 决定控件样式。 */
 data class QuickRow(val id: Int, val title: String, val kind: QuickRowKind)
@@ -116,11 +119,12 @@ data class QuickRow(val id: Int, val title: String, val kind: QuickRowKind)
 object QuickItems {
     const val BRIGHT = 0
     const val VOLUME = 1
-    const val FLIGHT = 2
-    const val BLUETOOTH = 3
-    const val WIFI = 4
-    const val PERF = 5
-    const val HUD = 6
+    const val BLUETOOTH = 2
+    const val WIFI = 3
+    const val PERF = 4
+    const val HUD = 5
+    /** 立即休眠（PowerCtl.sleep：KEYCODE_POWER / 无障碍锁屏兜底）。 */
+    const val SLEEP = 6
     const val ALL = 7
     /** 仅串流中出现在一级面板末尾：取消 Sunshine 会话并回到 DroidHand。 */
     const val STREAM_EXIT = 8
@@ -128,11 +132,11 @@ object QuickItems {
     val rows: List<QuickRow> = listOf(
         QuickRow(BRIGHT, "亮度", QuickRowKind.SLIDER),
         QuickRow(VOLUME, "音量", QuickRowKind.SLIDER),
-        QuickRow(FLIGHT, "飞行模式", QuickRowKind.SWITCH),
         QuickRow(BLUETOOTH, "蓝牙", QuickRowKind.SUBPAGE),
         QuickRow(WIFI, "Wi-Fi", QuickRowKind.SUBPAGE),
         QuickRow(PERF, "性能选项", QuickRowKind.SUBPAGE),
         QuickRow(HUD, "性能监控", QuickRowKind.SUBPAGE),
+        QuickRow(SLEEP, "休眠", QuickRowKind.ACTION),
         QuickRow(ALL, "系统设置", QuickRowKind.ACTION),
     )
     val streamRows: List<QuickRow> = rows + QuickRow(STREAM_EXIT, "退出串流", QuickRowKind.ACTION)
@@ -616,7 +620,6 @@ private fun Footer(pal: QsPalette, mode: Int, mainId: Int = 0, streaming: Boolea
         3 -> listOf(QsHint(2, "选行"), QsHint(0, "切换/打开"), QsHint(1, "返回"))
         else -> when (QuickItems.rowsFor(streaming).getOrNull(mainId)?.kind) {
             QuickRowKind.SLIDER -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(1, "返回"))
-            QuickRowKind.SWITCH -> listOf(QsHint(2, "选行"), QsHint(0, "切换"), QsHint(1, "返回"))
             else -> listOf(QsHint(2, "选行"), QsHint(0, "打开"), QsHint(1, "返回"))
         }
     }
@@ -744,7 +747,7 @@ private fun RowCard(
     )
 }
 
-/** 一级面板：8 行（亮度 / 音量 / 飞行 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 系统设置；串流中多「退出串流」）。 */
+/** 一级面板：9 行（亮度 / 音量 / 飞行 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 休眠 / 系统设置；串流中多「退出串流」共 10 行）。 */
 @Composable
 private fun MainBody(
     st: QuickState,
@@ -757,87 +760,103 @@ private fun MainBody(
 ) {
     val rows = QuickItems.rowsFor(streaming)
     val rowH = if (streaming) 74.dp else ROW_H
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(ROW_GAP)
-    ) {
-        rows.forEach { row ->
-            val focused = index == row.id
-            val value = when (row.id) {
-                QuickItems.BRIGHT -> st.brightness
-                QuickItems.VOLUME -> st.volume
-                else -> 0
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // 8/9 行超过面板内容区高度时靠滚动；保证当前焦点行始终整行可见。
+        val viewH = with(density) { maxHeight.toPx() }
+        val stepPx = with(density) { (rowH + ROW_GAP).toPx() }
+        val rowPx = with(density) { rowH.toPx() }
+        LaunchedEffect(rows.size, index, scroll.maxValue) {
+            val pos = rows.indexOfFirst { it.id == index }
+            if (pos < 0) return@LaunchedEffect
+            val top = stepPx * pos
+            val bottom = top + rowPx
+            val delta = when {
+                top < scroll.value -> top - scroll.value
+                bottom > scroll.value + viewH -> bottom - (scroll.value + viewH)
+                else -> 0f
             }
-            val switchOn = row.id == QuickItems.FLIGHT && st.flight
-            val subHint = when (row.id) {
-                QuickItems.PERF -> {
-                    val p = QuickPerf.perfLabels.getOrElse(st.perfMode.coerceIn(0, 2)) { "--" }
-                    val f = QuickPerf.fanLabels.getOrElse(st.fanMode.coerceIn(0, 4)) { "--" }
-                    "$p · $f"
+            if (delta != 0f) {
+                scroll.animateScrollTo((scroll.value + delta).toInt().coerceIn(0, scroll.maxValue))
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(ROW_GAP)
+        ) {
+            rows.forEach { row ->
+                val focused = index == row.id
+                val value = when (row.id) {
+                    QuickItems.BRIGHT -> st.brightness
+                    QuickItems.VOLUME -> st.volume
+                    else -> 0
                 }
-                QuickItems.HUD -> if (st.perfHud) "已开启" else "关闭"
-                QuickItems.WIFI -> wifiStatusText(st.wifi, st.wifiDetail)
-                QuickItems.BLUETOOTH -> bleStatusText(st.bluetooth, st.bleDetail)
-                QuickItems.STREAM_EXIT -> "取消 PC 会话"
-                else -> null
-            }
-            val iconDim = when (row.id) {
-                QuickItems.FLIGHT -> !st.flight
-                QuickItems.BLUETOOTH -> !st.bluetooth
-                QuickItems.WIFI -> !st.wifi
-                else -> false
-            }
-            RowCard(focused, pal, angle, onClick = { onPick(row.id) }, height = rowH) {
-                Row(
-                    Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    RowIcon(row.id, pal, dim = iconDim)
-                    Text(
-                        row.title,
-                        color = pal.text,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Normal,
-                        maxLines = 1
-                    )
-                    when (row.kind) {
-                        QuickRowKind.SLIDER -> {
-                            SliderControl(
-                                value = value,
-                                pal = pal,
-                                modifier = Modifier.weight(1f).height(64.dp),
-                                label = row.title,
-                            ) { onSlide(row.id, it) }
-                            Text(
-                                "$value%",
-                                color = pal.accent,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.width(62.dp)
-                            )
-                        }
-                        QuickRowKind.SWITCH -> {
-                            Spacer(Modifier.weight(1f))
-                            QuickSwitch(switchOn, pal)
-                        }
-                        QuickRowKind.SUBPAGE, QuickRowKind.ACTION -> {
-                            if (subHint != null) {
+                val subHint = when (row.id) {
+                    QuickItems.PERF -> {
+                        val p = QuickPerf.perfLabels.getOrElse(st.perfMode.coerceIn(0, 2)) { "--" }
+                        val f = QuickPerf.fanLabels.getOrElse(st.fanMode.coerceIn(0, 4)) { "--" }
+                        "$p · $f"
+                    }
+                    QuickItems.HUD -> if (st.perfHud) "已开启" else "关闭"
+                    QuickItems.WIFI -> wifiStatusText(st.wifi, st.wifiDetail)
+                    QuickItems.BLUETOOTH -> bleStatusText(st.bluetooth, st.bleDetail)
+                    QuickItems.STREAM_EXIT -> "取消 PC 会话"
+                    else -> null
+                }
+                val iconDim = when (row.id) {
+                    QuickItems.BLUETOOTH -> !st.bluetooth
+                    QuickItems.WIFI -> !st.wifi
+                    else -> false
+                }
+                RowCard(focused, pal, angle, onClick = { onPick(row.id) }, height = rowH) {
+                    Row(
+                        Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        RowIcon(row.id, pal, dim = iconDim)
+                        Text(
+                            row.title,
+                            color = pal.text,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1
+                        )
+                        when (row.kind) {
+                            QuickRowKind.SLIDER -> {
+                                SliderControl(
+                                    value = value,
+                                    pal = pal,
+                                    modifier = Modifier.weight(1f).height(64.dp),
+                                    label = row.title,
+                                ) { onSlide(row.id, it) }
                                 Text(
-                                    subHint,
-                                    color = pal.sub,
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    "$value%",
+                                    color = pal.accent,
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Medium,
                                     textAlign = TextAlign.End,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.width(62.dp)
                                 )
-                            } else {
-                                Spacer(Modifier.weight(1f))
                             }
-                            ChevronGlyph(pal.sub, 26.dp)
+                            QuickRowKind.SUBPAGE, QuickRowKind.ACTION -> {
+                                if (subHint != null) {
+                                    Text(
+                                        subHint,
+                                        color = pal.sub,
+                                        fontSize = 24.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                                ChevronGlyph(pal.sub, 26.dp)
+                            }
                         }
                     }
                 }
@@ -853,11 +872,11 @@ private fun RowIcon(id: Int, pal: QsPalette, dim: Boolean = false) {
         when (id) {
             QuickItems.BRIGHT -> SunGlyph(tint, 36.dp)
             QuickItems.VOLUME -> SpeakerGlyph(tint, 34.dp)
-            QuickItems.FLIGHT -> AirplaneGlyph(tint, 34.dp)
             QuickItems.BLUETOOTH -> Glyph(Glyph.BLUETOOTH, tint, 36.dp, strokeWidth = 3.dp)
             QuickItems.WIFI -> Glyph(Glyph.WIFI, tint, 40.dp, strokeWidth = 3.2.dp)
             QuickItems.PERF -> GaugeGlyph(tint, 36.dp)
             QuickItems.HUD -> MonitorGlyph(tint, 36.dp)
+            QuickItems.SLEEP -> SleepGlyph(tint, 36.dp)
             QuickItems.STREAM_EXIT -> Glyph(Glyph.POWER, tint, 36.dp, strokeWidth = 3.dp)
             else -> GridGlyph(tint, 34.dp)
         }
@@ -2367,6 +2386,29 @@ private fun MonitorGlyph(tint: Color, dim: Dp) {
         drawLine(tint, Offset(tl.x + bw * 0.28f, baseY), Offset(tl.x + bw * 0.28f, baseY - bh * 0.26f), sw, StrokeCap.Round)
         drawLine(tint, Offset(tl.x + bw * 0.50f, baseY), Offset(tl.x + bw * 0.50f, baseY - bh * 0.48f), sw, StrokeCap.Round)
         drawLine(tint, Offset(tl.x + bw * 0.72f, baseY), Offset(tl.x + bw * 0.72f, baseY - bh * 0.36f), sw, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun SleepGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val s = this.size.minDimension
+        val outerR = s * 0.42f
+        val r = s * 0.17f
+        val outer = Path().apply {
+            addOval(Rect(Offset((size.width - outerR * 2f) / 2f, (size.height - outerR * 2f) / 2f), Size(outerR * 2f, outerR * 2f)))
+        }
+        val inner = Path().apply {
+            val cx = size.width / 2f + s * 0.20f
+            val cy = size.height / 2f - s * 0.10f
+            addOval(Rect(Offset(cx - r, cy - r), Size(r * 2f, r * 2f)))
+        }
+        val crescent = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addPath(outer)
+            addPath(inner)
+        }
+        drawPath(crescent, tint)
     }
 }
 

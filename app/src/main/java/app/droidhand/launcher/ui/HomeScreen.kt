@@ -142,7 +142,6 @@ fun HomeScreen(
     onSelect: (Int) -> Unit,
     onLaunch: (HomeTile) -> Unit,
     onAvatar: () -> Unit,
-    onSwitchUser: () -> Unit = {},
     onGrant: () -> Unit,
     onBar: (Int) -> Unit,
     /** 右下角提示的点按回调：与手柄 + / X / A 的行为一致。 */
@@ -268,10 +267,8 @@ fun HomeScreen(
             }
         }
 
-        // 左上角用户头像（直径 90、左起 74、顶部 68）。单用户模式（v1.0.219 起）：
-        // 只画当前用户那一枚——之前是把 settings.users 整个列表铺出来，用「＋」建过的
-        // 第二个人就会在主页并排显示。
-        settings.users.getOrNull(settings.current)?.let { u ->
+        // 左上角个人资料头像（直径 90、左起 74、顶部 68）。
+        run {
             // 外层 96 = 头像 90 + 当前用户外圈描边 3dp 的余地；描边画在外层，不占布局宽度
             Box(
                 Modifier.align(Alignment.TopStart).padding(start = 74.dp, top = 68.dp).size(D.avatar + 6.dp),
@@ -286,8 +283,8 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     AvatarImage(
-                        avatar = u.avatar,
-                        name = u.name,
+                        avatar = settings.avatar,
+                        name = settings.nickname,
                         modifier = Modifier.size(D.avatar).clip(CircleShape),
                         letterColor = c.text,
                     )
@@ -370,18 +367,7 @@ fun HomeScreen(
                 ) {
                     Text(settings.hostOf(focused.e).short, color = c.sub, fontSize = 19.sp)
                 }
-                val v = focused.e.version
-                if (v != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(c.surface)
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Text("v$v", color = c.sub, fontSize = 19.sp)
-                    }
-                }
+
             }
         } else if (focused is HomeTile.Stream) {
             Row(
@@ -501,30 +487,6 @@ fun HomeScreen(
             }
         }
 
-        // 选中卡正下方是「Y 切换用户」（蓝圆 Y + 蓝字，整组居中在选中卡下方；中心 y≈728）。
-        // 主界面不放「最近游玩」条；最近游玩只用于全部软件排序与游玩统计。
-        Box(
-            Modifier.offset(x = D.rowInset * wRatio, y = 700.dp).width(D.tile).height(56.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSwitchUser() }
-                    .padding(4.dp),
-            ) {
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(c.name),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Y", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                }
-                Text("切换用户", color = c.name, fontSize = 32.sp, fontWeight = FontWeight.Normal)
-            }
-        }
-
         // dock 与底部提示行都要贴着屏幕底边：其他页面（设置/游戏库等）的 HintBar 就是贴底的，
         // 这里以前多抬了 96dp，导致主页这一行比其他页高出一截。去掉后两者处在同一条线上。
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -543,7 +505,7 @@ fun HomeScreen(
                         HintAction("▲", "返回卡片"),
                     )
                     Zone.AVATAR -> listOf(
-                        HintAction("A", "用户", onClick = onAvatar),
+                        HintAction("A", "个人资料", onClick = onAvatar),
                         HintAction("▼", "返回卡片"),
                     )
                     else -> listOf(

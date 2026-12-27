@@ -3,10 +3,13 @@ package app.droidhand.launcher.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.runtime.MutableState
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.AppList
+import app.droidhand.launcher.data.Caps
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameIntro
+import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.RootCapability
@@ -32,6 +35,7 @@ internal class InfoController(
     private val ctx: Context,
     private val scope: CoroutineScope,
     private val sfx: Sfx,
+    private val pageState: MutableState<Page>,
     private val library: LibraryUiState,
     private val overlays: OverlayUiState,
     private val picker: PickerUiState,
@@ -174,13 +178,50 @@ internal class InfoController(
         if (!a.isSteam && !a.isMoonlight) queryAppSize(a.pkg)
     }
 
+    /** 游戏选项（原 Y 菜单）里的「指定宿主」：在可用宿主间循环，切回自动。 */
+    private fun cycleHost(g: GameEntry) {
+        val settings = Store.state.value
+        val capable = Host.installed(ctx).filter { Caps.canLaunch(g, it) }
+        if (capable.isEmpty()) {
+            toast(ctx, "没有宿主能打开 ${g.format.label} 文件")
+            return
+        }
+        val cycle = capable.map { it.id }
+        val manual = settings.hostOverride[g.key]
+        val autoHost = Host.defaultFor(g.path, g.titleId, g.format, Host.installed(ctx))
+        val cur = manual ?: autoHost.id
+        val at = cycle.indexOf(cur)
+        val next = when {
+            at < 0 -> cycle.firstOrNull()
+            at + 1 < cycle.size -> cycle[at + 1]
+            manual == null && cycle.size > 1 -> cycle.firstOrNull()
+            else -> null
+        }
+        Store.update { s ->
+            val m = s.hostOverride.toMutableMap()
+            if (next == null) m.remove(g.key) else m[g.key] = next
+            s.copy(hostOverride = m)
+        }
+        val now = Store.state.value.hostOf(g)
+        sfx.play(Slot.MOVE)
+        toast(ctx, if (next == null) "已恢复自动宿主：${now.short}" else "已指定宿主：${now.short}")
+    }
+
+    /** 进入主页管理页，B 返回打开菜单的页面（主页 / 资料库）。 */
+    private fun openPin(item: LibItem) {
+        val backTo = if (pageState.value == Page.HOME) Page.HOME else Page.LIBRARY
+        overlays.modal.value = null
+        libCtrl.openPinScreen(item, backTo)
+    }
+
     /** A/确认 on a row of the app sheet. */
     fun activateAppInfoRow(index: Int) {
         val cur = overlays.modal.value as? OverlayState.InfoApp ?: return
         val a = cur.app
         sfx.play(Slot.CONFIRM)
         when (appInfoRows(
-            cur.menu, a, libCtrl.isOnHome(LibItem.App(a)), ctx, overlays.appSize.value
+            cur.menu, a, libCtrl.isOnHome(LibItem.App(a)), ctx, overlays.appSize.value,
+            hasCover = Store.state.value.covers.containsKey(a.key)
         ).getOrNull(index)?.id) {
             "open" -> {
                 launchCtrl.launchApp(a)
@@ -188,25 +229,29 @@ internal class InfoController(
             "update" -> {
                 toast(ctx, "请在 DroidDeck / Steam 客户端里更新游戏")
             }
-            "pin" -> libCtrl.toggleHome(LibItem.App(a))
+            "pin" -> openPin(LibItem.App(a))
             "cover" -> {
+                overlays.modal.value = null
                 picker.pendingCover.value = a.key
                 pickerCtrl.open("cover")
             }
             "cover_clear" -> {
                 Store.update { it.copy(covers = it.covers - a.key) }
+                overlays.modal.value = cur.copy(row = 0)
                 toast(ctx, "已恢复应用图标")
             }
             "rename" -> {
                 overlays.modal.value = OverlayState.Rename(field = "app_rename", draft = a.label, under = cur)
             }
-            "data" -> {
-                if (!RootEnhance.uiReady()) {
-                    toast(ctx, "清除数据：${RootCapability.requirement()}")
-                } else {
-                    // 取消 starts focused: the wipe must never be one A press away.
-                    overlays.modal.value = OverlayState.ClearData(index = 0, app = a, under = cur)
-                }
+            "sysinfo" -> {
+                runCatching {
+                    ctx.startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:${a.pkg}")
+                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }.onFailure { toast(ctx, "打不开系统应用信息") }
             }
             "uninstall" -> {
                 if (!RootEnhance.uiReady()) {
@@ -275,9 +320,12 @@ internal class InfoController(
             // 「重新搜刮介绍」：用户手动点，即使「联网获取简介」关了也允许（force = true）。
             "intro" -> scrapeIntro(g, force = true)
             "cover" -> {
+                overlays.modal.value = null
                 picker.pendingCover.value = g.key
                 pickerCtrl.open("cover")
             }
+            "host" -> cycleHost(g)
+            "pin" -> openPin(LibItem.Game(g))
             "detail" -> {
                 library.detailBackToInfo.value = cur
                 overlays.modal.value = null

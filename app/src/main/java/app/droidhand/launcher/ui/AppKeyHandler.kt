@@ -45,7 +45,6 @@ internal class AppKeyHandler(
     private val library: LibraryUiState,
     private val album: AlbumUiState,
     private val settingsUi: SettingsUiState,
-    private val userUi: UserUiState,
     private val hostUi: HostUiState,
     private val overlays: OverlayUiState,
     private val picker: PickerUiState,
@@ -465,9 +464,11 @@ internal class AppKeyHandler(
         val yKey = k == Key.ButtonY
         val xKey = k == Key.ButtonX
         val menuKey = yKey || xKey || startKey
-        val optKey = k == Key.Menu
         // Shoulder buttons on the pad: LB/RB (L1/R1) switch columns, LT/RT (L2/R2) step A-Z.
         val keyCode = ev.nativeKeyEvent.keyCode
+        val optKey = k == Key.Menu
+        // Switch 习惯的「−」(SELECT) 与旧 MENU 键：资料库进入/退出多选。
+        val selectKey = k == Key.Menu || keyCode == android.view.KeyEvent.KEYCODE_BUTTON_SELECT
         val lbKey = keyCode == android.view.KeyEvent.KEYCODE_BUTTON_L1
         val rbKey = keyCode == android.view.KeyEvent.KEYCODE_BUTTON_R1
 
@@ -695,55 +696,10 @@ internal class AppKeyHandler(
             return true
         }
 
-        // 用户选择弹层（v1.0.267 恢复多用户）：左右/上下移动，A 选定或新增，X 编辑当前用户，B 返回。
-        if (modal is OverlayState.UserPick) {
-            val m = modal as OverlayState.UserPick
-            val total = settings.users.size
-            val n = total + 1
-            val prev = { modal = m.copy(sel = (m.sel - 1 + n) % n) }
-            val next = { modal = m.copy(sel = (m.sel + 1) % n) }
-            when {
-                left || up -> {
-                    prev()
-                    sfx.play(Slot.MOVE)
-                }
-                right || down -> {
-                    next()
-                    sfx.play(Slot.MOVE)
-                }
-                okKey -> {
-                    if (m.sel == total) userCtrl.openAddUser() else userCtrl.pickUser(m.sel)
-                }
-                xKey -> {
-                    sfx.play(Slot.CONFIRM)
-                    userCtrl.openUserProfile()
-                }
-                backKey -> modal = null
-                else -> Unit
-            }
-            return true
-        }
-
-        // 删除用户确认框：左右切换按钮，A 触发，B 取消。
-        if (modal is OverlayState.UserDel) {
-            val m = modal as OverlayState.UserDel
-            when {
-                left -> modal = m.copy(sel = 0)
-                right -> modal = m.copy(sel = 1)
-                okKey -> {
-                    if (m.sel == 1) userCtrl.confirmDeleteUser() else modal = null
-                }
-                backKey -> modal = null
-                else -> Unit
-            }
-            return true
-        }
-
-        // 当前用户弹层：上下移动，A 触发，B/X 取消。0 改名 / 1 换头像 / 2 删除（仅多用户）/ 最后一行取消。
+        // 个人资料弹层：上下移动，A 触发，B/X 取消。0 改名 / 1 换头像 / 2 查看全部游玩统计 / 3 取消。
         if (modal is OverlayState.UserProfile) {
             val m = modal as OverlayState.UserProfile
-            val canDelete = settings.users.size > 1
-            val n = if (canDelete) 4 else 3
+            val n = 4
             val prev = { modal = m.copy(sel = (m.sel - 1 + n) % n) }
             val next = { modal = m.copy(sel = (m.sel + 1) % n) }
             when {
@@ -757,12 +713,10 @@ internal class AppKeyHandler(
                             modal = OverlayState.Rename(field = "user_rename", draft = settings.nickname)
                         }
                         1 -> {
-                            modal = m.copy(
-                                avatar = AvatarPick(avatarPickIndex(settings.users.getOrNull(settings.current)?.avatar))
-                            )
+                            modal = m.copy(avatar = AvatarPick(avatarPickIndex(settings.avatar)))
                         }
                         2 -> {
-                            modal = if (canDelete) OverlayState.UserDel(user = settings.current, sel = 0) else null
+                            modal = OverlayState.Stats(scroll = 0)
                         }
                         else -> {
                             modal = null
@@ -813,18 +767,6 @@ internal class AppKeyHandler(
             return true
         }
 
-        // 批量卸载确认：左右切换「取消 / 卸载」，默认聚焦取消；A 执行，B 取消。
-        if (modal is OverlayState.BatchUninstall) {
-            val m = modal as OverlayState.BatchUninstall
-            when {
-                left -> modal = m.copy(sel = 0)
-                right -> modal = m.copy(sel = 1)
-                okKey -> if (m.sel == 1) libCtrl.confirmBatchUninstall() else modal = null
-                backKey || xKey -> modal = null
-                else -> Unit
-            }
-            return true
-        }
         // 顶层确认框的按键块必须排在所有弹层之前（真机踩过的坑：被背后弹层截胡）。
         if (modal is OverlayState.Uninstall) {
             val m = modal as OverlayState.Uninstall
@@ -877,7 +819,10 @@ internal class AppKeyHandler(
                     saveSizeText, saveHasBackup
                 )
             } else {
-                appInfoRows(menu, sheetApp!!, libCtrl.isOnHome(LibItem.App(sheetApp)), ctx, appSize)
+                appInfoRows(
+                    menu, sheetApp!!, libCtrl.isOnHome(LibItem.App(sheetApp)), ctx, appSize,
+                    hasCover = settingsLive.value.covers.containsKey(sheetApp.key)
+                )
             }
             val rowCount = sheetRows.size.coerceAtLeast(1)
             if (level == 0) {
@@ -947,36 +892,6 @@ internal class AppKeyHandler(
             return true
         }
 
-        if (modal is OverlayState.GameMenu || modal is OverlayState.AppMenu) {
-            val count = when (val cur = modal) {
-                is OverlayState.GameMenu -> 8
-                is OverlayState.AppMenu -> if (settings.covers.containsKey(cur.app.key)) 6 else 5
-                else -> 0
-            }
-            when {
-                up -> when (val cur = modal) {
-                    is OverlayState.GameMenu -> modal = cur.copy(index = (cur.index - 1 + count) % count)
-                    is OverlayState.AppMenu -> modal = cur.copy(index = (cur.index - 1 + count) % count)
-                    else -> Unit
-                }
-                down -> when (val cur = modal) {
-                    is OverlayState.GameMenu -> modal = cur.copy(index = (cur.index + 1) % count)
-                    is OverlayState.AppMenu -> modal = cur.copy(index = (cur.index + 1) % count)
-                    else -> Unit
-                }
-                backKey -> modal = null
-                okKey -> shellCtrl.activateMenu(
-                    when (val cur = modal) {
-                        is OverlayState.GameMenu -> cur.index
-                        is OverlayState.AppMenu -> cur.index
-                        else -> 0
-                    }
-                )
-                else -> return true
-            }
-            return true
-        }
-
         // 关于弹层：上下滚动说明，B/BACK/X/A 关闭。
         if (modal is OverlayState.About) {
             when {
@@ -1014,7 +929,7 @@ internal class AppKeyHandler(
                         }
                         // 上：磁贴行 → 左上角用户头像（A 打开用户/切换用户，下/右回磁贴）。
                         up -> {
-                            if (settings.users.getOrNull(settings.current) != null) zone = Zone.AVATAR
+                            zone = Zone.AVATAR
                         }
                         okKey -> homeTilesLive.value.getOrNull(tileIndex)?.let { tile ->
                             when (tile) {
@@ -1024,7 +939,7 @@ internal class AppKeyHandler(
                             }
                         }
                         // + opens this game's 软件信息 sheet; with nothing selected it does nothing.
-                        // Y 切换用户（选中卡下方也有提示），X asks before clearing the background.
+                        // Y 选项菜单已并入 + 软件信息 → 管理；Y 不再触发。
                         startKey -> homeTilesLive.value.getOrNull(tileIndex)?.let {
                             when (it) {
                                 is HomeTile.Game -> infoCtrl.openSoftwareInfo(it.e)
@@ -1032,7 +947,7 @@ internal class AppKeyHandler(
                                 is HomeTile.Stream -> moonCtrl.openMoonlightHosts(fromHosts = true, selectUuid = it.host.uuid, backTo = Page.HOME)
                             }
                         }
-                        yKey -> userCtrl.openUserPick()
+                        yKey -> Unit
                         xKey -> {
                             modal = OverlayState.CloseConfirm(index = 1)
                         }
@@ -1047,16 +962,11 @@ internal class AppKeyHandler(
                     when {
                         okKey -> {
                             sfx.play(Slot.CONFIRM)
-                            // 多用户：抬头像开选人弹层（切用户 / 新增）；单用户直接改名称头像。
-                            if (settings.users.size > 1) {
-                                modal = OverlayState.UserPick(settings.current)
-                            } else {
-                                userCtrl.openUserProfile()
-                            }
+                            userCtrl.openUserProfile()
                         }
                         down || right -> zone = Zone.TILES
                         left || up -> Unit
-                        yKey -> userCtrl.openUserPick()
+                        yKey -> userCtrl.openUserProfile()
                         xKey -> {
                             modal = OverlayState.CloseConfirm(index = 1)
                         }
@@ -1081,9 +991,9 @@ internal class AppKeyHandler(
                         okKey -> {
                             shellCtrl.activateBar(barIndex)
                         }
-                        // No game is selected while the dock has focus: + stays idle; Y 切换用户照常。
+                        // No game is selected while the dock has focus: + / Y stay idle.
                         startKey -> Unit
-                        yKey -> userCtrl.openUserPick()
+                        yKey -> Unit
                         xKey -> {
                             modal = OverlayState.CloseConfirm(index = 1)
                         }
@@ -1109,7 +1019,7 @@ internal class AppKeyHandler(
                     down -> {
                         libIndex = libVerticalNeighbor(list, libTab, libIndex, 1)
                     }
-                    // 多选模式：A 勾选、+ 加入主页、X 隐藏、Y 删除（移出资料库）、B 完成。
+                    // 多选模式：A 勾选、+ 加入主页、X 隐藏、Y 移除（移出资料库）、B 完成、−/MENU 退出。
                     libSelect -> when {
                         okKey -> list.getOrNull(libIndex)?.let { libCtrl.toggleLibSel(it) }
                         startKey -> libCtrl.batchPinLib()
@@ -1117,7 +1027,7 @@ internal class AppKeyHandler(
                         yKey -> libCtrl.batchRemoveLib()
                         ltKey -> libCtrl.batchRefreshCovers()
                         rtKey -> libCtrl.batchRescan()
-                        optKey -> libCtrl.requestBatchUninstall()
+                        optKey || selectKey -> libCtrl.exitLibSelect()
                         backKey -> libCtrl.exitLibSelect()
                         else -> return false
                     }
@@ -1138,11 +1048,16 @@ internal class AppKeyHandler(
                     rtKey -> libCtrl.nextLetter(1)
                     ltKey -> libCtrl.nextLetter(-1)
                     okKey -> list.getOrNull(libIndex)?.let { launchCtrl.launchItem(it) }
-                    // + 打开主页管理页；Y 打开选项菜单；X 搜索；MENU 多选。
-                    startKey -> list.getOrNull(libIndex)?.let { libCtrl.openPinScreen(it) }
+                    // + 打开软件信息；Y 打开选项菜单；X 搜索；−/MENU 多选。
+                    startKey -> list.getOrNull(libIndex)?.let { item ->
+                        when (item) {
+                            is LibItem.Game -> infoCtrl.openSoftwareInfo(item.e)
+                            is LibItem.App -> infoCtrl.openAppInfo(item.a)
+                        }
+                    }
                     xKey -> libCtrl.openLibSearch()
-                    yKey -> list.getOrNull(libIndex)?.let { libCtrl.openItemMenu(it) }
-                    optKey -> libCtrl.enterLibSelect(null)
+                    yKey -> Unit // Y 选项菜单已并入 + 软件信息 → 管理
+                    optKey || selectKey -> libCtrl.enterLibSelect(null)
                     backKey -> {
                         page = Page.HOME
                     }
@@ -1163,7 +1078,7 @@ internal class AppKeyHandler(
                     // + again does nothing here; B goes back to the library the page came from.
                     backKey -> {
                         pinItem = null
-                        page = Page.LIBRARY
+                        page = library.pinBackPage.value
                     }
                     else -> return false
                 }
@@ -1227,6 +1142,7 @@ internal class AppKeyHandler(
                 if (both) {
                     padPressed.clear()
                     lastPadKey = null
+                    PadAxes.reset()
                     page = Page.HOME
                 } else if (ev.nativeKeyEvent.repeatCount == 0) {
                     buzz(ctx)

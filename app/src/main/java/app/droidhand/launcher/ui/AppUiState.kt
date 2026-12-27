@@ -72,6 +72,8 @@ internal class LibraryUiState(initialAllFiles: Boolean) {
     /** 资料库 → + 主页管理页。 */
     val pinItem = mutableStateOf<LibItem?>(null)
     val pinIndex = mutableStateOf(0)
+    /** 主页管理页 B 返回的页面（资料库或主页）。 */
+    val pinBackPage = mutableStateOf(Page.LIBRARY)
 }
 
 /** 相册页：列表、排序筛选与光标（弹层/预览/选择头像模式已并入 OverlayState）。 */
@@ -100,12 +102,6 @@ internal class SettingsUiState {
 
 /** 预置头像选择弹层的光标：0..11 = 预置网格，12 = 从相册选择，13 = 取消。 */
 internal data class AvatarPick(val sel: Int)
-
-/** 用户管理：冷启动选人标记（弹层状态已并入 OverlayState）。 */
-internal class UserUiState {
-    /** 冷启动自动选人只弹一次。 */
-    val bootUserAsked = mutableStateOf(false)
-}
 
 /** 宿主与 Moonlight 主机管理页。 */
 internal class HostUiState(initialHosts: List<Host>) {
@@ -172,7 +168,6 @@ internal sealed interface OverlayState {
         val under: OverlayState? = null,
     ) : OverlayState
     /** 资料库批量卸载确认。 */
-    data class BatchUninstall(val keys: List<String>, val sel: Int = 0) : OverlayState
     /** 换游戏确认：正在玩的游戏名 → 要启动的那一个（游戏 / App / 串流）。 */
     data class SwitchAsk(val fromName: String, val target: SwitchTarget, val sel: Int = 0) : OverlayState
     /** 启动失败弹窗（标题 + 原因）。 */
@@ -203,18 +198,10 @@ internal sealed interface OverlayState {
     data class Storage(val sel: Int = 0, val report: StorageReport? = null) : OverlayState
     /** 电源菜单：level 0 是简短菜单，level 1 是展开项。 */
     data class Power(val level: Int = 0, val index: Int = 0) : OverlayState
-    /** 用户选择弹层（主页头像 / 设置「切换用户」/ 冷启动）。 */
-    data class UserPick(val sel: Int = 0) : OverlayState
     /** 当前用户弹层（改名 / 换头像 / 删除）；avatar 非空时其上叠着预置头像选择弹层。 */
     data class UserProfile(val sel: Int = 0, val avatar: AvatarPick? = null) : OverlayState
     /** 预置头像选择弹层（从设置直接打开，没有用户卡片垫底）。 */
     data class UserAvatar(val sel: Int = 0) : OverlayState
-    /** 删除用户确认框：user 为被删用户下标；sel 0 取消 / 1 删除。 */
-    data class UserDel(val user: Int, val sel: Int = 0) : OverlayState
-    /** 资料库游戏选项菜单。 */
-    data class GameMenu(val game: GameEntry, val index: Int = 0) : OverlayState
-    /** 资料库安卓软件选项菜单。 */
-    data class AppMenu(val app: AppInfo, val index: Int = 0) : OverlayState
     /**
      * 自更新弹窗：清单 → 比 versionCode → 下载 → 校验 → 系统安装器。
      * kind: check / avail / dl / latest / fail / perm；
@@ -238,7 +225,7 @@ internal sealed interface OverlayState {
     ) : OverlayState
     /**
      * 改名 / 文本输入弹层（文字输入交给系统输入法）。
-     * field: args / user_add / user_rename / app_rename / lib_search / update_url / cover_base / store_url / ml_wake_url / ml_wake_token；
+     * field: args / user_rename / app_rename / lib_search / update_url / cover_base / store_url / ml_wake_url / ml_wake_token；
      * targetKey 仅 field == "args" 时是目标游戏 key。
      */
     data class Rename(

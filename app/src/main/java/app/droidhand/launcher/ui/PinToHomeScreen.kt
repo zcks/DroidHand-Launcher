@@ -43,8 +43,8 @@ import app.droidhand.launcher.data.Settings
 import java.io.File
 
 /**
- * 资料库按 + 进入的软件主页管理页。
- * 标题在左上，封面在左，右侧四行选项，第一行负责添加 / 移除主页软件。
+ * + 软件信息 → 管理 →「加入主页 / 主页管理」进入的软件主页管理页。
+ * 标题在左上，封面在左，右侧两行：添加到 / 移除主页、查看软件信息。
  */
 
 // 该页跟随主题明暗，与软件信息保持一致。
@@ -58,8 +58,8 @@ private val Highlight: Color @Composable get() =
     if (LocalDroidHand.current.dark) Color(0xFF2A3B52) else Color(0xFFDCEBFB)
 private val Chevron: Color @Composable get() = LocalDroidHand.current.sub
 
-/** The four rows, top to bottom. Row 0 is the one that actually does something. */
-const val PIN_ROW_COUNT = 4
+/** The two rows, top to bottom: add/remove home, open 软件信息. */
+const val PIN_ROW_COUNT = 2
 
 @Composable
 fun PinToHomeScreen(
@@ -74,9 +74,7 @@ fun PinToHomeScreen(
 ) {
     val rows = listOf(
         if (onHome) "从主屏幕移除" else "添加到主屏幕",
-        "设置到其他设备（敬请期待）",
-        "借出给家庭成员（敬请期待）",
-        "软件选项",
+        "软件信息",
     )
 
     Box(Modifier.fillMaxSize().background(PageBg)) {

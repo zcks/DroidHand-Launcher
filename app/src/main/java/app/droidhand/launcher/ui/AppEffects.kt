@@ -594,29 +594,6 @@ internal fun UpdateScrollEffect(modal: OverlayState?, updScrollState: ScrollStat
 }
 
 /**
- * 冷启动多用户自动选人（只弹一次）。
- * 锁屏 / 首启向导期间不弹，避免按键被弹层吃掉。
- */
-@Composable
-internal fun BootUserEffect(
-    settings: Settings,
-    userUi: UserUiState,
-    overlays: OverlayUiState,
-    lockUi: LockUiState,
-) {
-    val isSetup = overlays.modal.value is OverlayState.Setup
-    LaunchedEffect(isSetup, lockUi.lockOpen.value) {
-        if (!userUi.bootUserAsked.value && overlays.modal.value !is OverlayState.Setup && !lockUi.lockOpen.value) {
-            userUi.bootUserAsked.value = true
-            // 只在冷启动就绪的那一刻判断一次；会话中途新增用户不自动弹层。
-            if (settings.users.size > 1) {
-                overlays.modal.value = OverlayState.UserPick(settings.current)
-            }
-        }
-    }
-}
-
-/**
  * 空闲屏保与自动熄屏：每 2 秒看一次自上次输入过了多久（分钟级定时，2 秒精度足够）。
  * 任务只在启动器前台时运行（MainActivity 的 onResume/onPause 维护 UiIdle.foreground）。
  */

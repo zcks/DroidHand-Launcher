@@ -10,35 +10,6 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
-/** One person on this launcher: a name and a picture. */
-data class User(
-    val id: String,
-    val name: String,
-    val avatar: String? = null,
-)
-
-/**
- * 一个用户的全部私人数据。当前用户的数据放在 [Settings] 顶层字段里（所有现有代码零改动），
- * 其余用户的数据以快照形式存在 [Settings.profiles] 里；切换用户即交换。
- */
-data class UserSave(
-    val covers: Map<String, String> = emptyMap(),
-    val hostOverride: Map<String, String> = emptyMap(),
-    val gameArgs: Map<String, String> = emptyMap(),
-    /** 宿主级启动参数（按用户保存；1.0.267 起随用户走，见 docs/待处理审查项.md §13）。 */
-    val hostArgs: Map<String, String> = emptyMap(),
-    val kindOverride: Map<String, String> = emptyMap(),
-    val gameNames: Map<String, String> = emptyMap(),
-    val descriptions: Map<String, String> = emptyMap(),
-    val homePins: List<String> = emptyList(),
-    val homeHidden: List<String> = emptyList(),
-    /** 被批量「移出资料库」的项目 key（不删原文件，可在资料库恢复）。 */
-    val libHidden: List<String> = emptyList(),
-    val homeOrder: List<String> = emptyList(),
-    val lastPlayed: Map<String, Long> = emptyMap(),
-    val playtime: Map<String, Long> = emptyMap(),
-)
-
 /**
  * 「正在游玩」的一条记录（P4-1）：哪个游戏交出去了、宿主可能在哪些包里、什么时候交的。
  *
@@ -48,9 +19,9 @@ data class UserSave(
 data class Running(val key: String, val pkgs: List<String>, val at: Long, val label: String = "")
 
 data class Settings(
-    val users: List<User> = listOf(User("u0", "玩家")),
-    /** Index into [users]; the one whose row is on the home screen. */
-    val current: Int = 0,
+    /** 个人资料：昵称与头像（单资料，不再有多用户切换）。 */
+    val userName: String = "玩家",
+    val userAvatar: String? = null,
     val roots: List<String> = emptyList(),
     /**
      * End the host's processes when the user comes back to HOME from a game.
@@ -85,8 +56,6 @@ data class Settings(
     val homeOrder: List<String> = emptyList(),
     /** 资料库排序：0 名称 / 1 最近游玩 / 2 游玩时长 / 3 宿主（全局偏好，不随用户切换）。 */
     val libSort: Int = 0,
-    /** 不在当前用户的用户们的私人数据，keyed by User.id；当前用户的在顶层字段里。 */
-    val profiles: Map<String, UserSave> = emptyMap(),
     val lastPlayed: Map<String, Long> = emptyMap(),
     /** Milliseconds actually spent in each game, added up across sessions. */
     val playtime: Map<String, Long> = emptyMap(),
@@ -154,53 +123,9 @@ data class Settings(
     /** HUD 布局：0 自动吸附，1 固定横条，2 固定竖条。 */
     val perfHudLayout: Int = HudConfig.LAYOUT_AUTO,
 ) {
-    val nickname: String get() = users.getOrNull(current)?.name ?: "玩家"
+    val nickname: String get() = userName.ifBlank { "玩家" }
 
-    val avatar: String? get() = users.getOrNull(current)?.avatar
-
-    /** Replace one user in the list without disturbing the rest. */
-    fun withUser(index: Int, user: User): Settings =
-        if (index !in users.indices) this else copy(users = users.toMutableList().also { it[index] = user })
-
-    /** 当前用户的私人数据快照。 */
-    fun snapshot(): UserSave = UserSave(
-        covers = covers, hostOverride = hostOverride, gameArgs = gameArgs, hostArgs = hostArgs,
-        kindOverride = kindOverride, gameNames = gameNames, descriptions = descriptions,
-        homePins = homePins, homeHidden = homeHidden, libHidden = libHidden,
-        homeOrder = homeOrder,
-        lastPlayed = lastPlayed, playtime = playtime,
-    )
-
-    /** 用一份快照换掉当前用户的私人数据。 */
-    fun restore(s: UserSave): Settings = copy(
-        covers = s.covers,
-        hostOverride = s.hostOverride,
-        gameArgs = s.gameArgs,
-        hostArgs = s.hostArgs,
-        kindOverride = s.kindOverride,
-        gameNames = s.gameNames,
-        descriptions = s.descriptions,
-        homePins = s.homePins,
-        homeHidden = s.homeHidden,
-        homeOrder = s.homeOrder,
-        lastPlayed = s.lastPlayed,
-        playtime = s.playtime,
-        libHidden = s.libHidden,
-    )
-
-    /**
-     * 切换用户：把当前用户的数据存回 profiles，再把目标用户的数据放到顶层。
-     * 目标用户没有存档就从干净状态开始（首次切换不丢任何东西——当前数据已存回）。
-     */
-    fun switchTo(index: Int): Settings {
-        if (index !in users.indices || index == current) return this
-        val cur = users.getOrNull(current) ?: return this
-        val map = profiles.toMutableMap()
-        map[cur.id] = snapshot()
-        val next = map[users[index].id] ?: UserSave()
-        map[users[index].id] = next
-        return restore(next).copy(profiles = map, current = index)
-    }
+    val avatar: String? get() = userAvatar
 
     fun hostOf(entry: GameEntry): Host =
         hostOverride[entry.key]?.let { Host.ofOrNull(it) } ?: entry.host
@@ -374,10 +299,12 @@ object Store {
         // 1.0.286：前端自己维护的共享游戏目录（不再猜宿主默认 ROM 目录）。
         SharedGames.ensure()
         sp = ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
-        val loadedUsers = readUsers()
+        // 单个人资料迁移：新键存在就读新键；否则从旧多用户数据里取「当前用户」的昵称/头像。
+        val hasNewUser = sp.contains("userName")
+        val legacyUser = if (hasNewUser) null else legacyCurrentUser()
         var s = Settings(
-            users = loadedUsers,
-            current = sp.getInt("currentUser", 0).coerceIn(0, loadedUsers.lastIndex),
+            userName = if (hasNewUser) sp.getString("userName", "玩家") ?: "玩家" else legacyUser!!.first,
+            userAvatar = if (hasNewUser) migrateOldAvatar(sp.getString("userAvatar", null)) else legacyUser!!.second,
             roots = readList("roots"),
             autoKillHost = sp.getBoolean("autoKillHost", false),
             rootEnhance = sp.getBoolean("rootEnhance", true),
@@ -437,8 +364,13 @@ object Store {
                 else -> HudConfig.ITEMS_ALL
             },
             perfHudLayout = HudConfig.clampLayout(sp.getInt("perfHudLayout", HudConfig.LAYOUT_AUTO)),
-            profiles = readProfiles(),
         )
+        // 迁移完成后写入新键，避免之后每次启动又读旧 users 覆盖；旧 users/currentUser/profiles 键保留不删作回退。
+        if (!hasNewUser) {
+            val ed = sp.edit().putString("userName", s.userName)
+            if (s.userAvatar != null) ed.putString("userAvatar", s.userAvatar) else ed.remove("userAvatar")
+            ed.apply()
+        }
         // 1.0.291：共享游戏目录 DroidHand 是固定根目录，不放在可删除的「扫描目录」列表里；
         // 旧版本把它写进 roots 的（含尾斜杠/别名路径）这里按规范路径清理掉。
         val sharedKey = runCatching { File(SharedGames.DIR).canonicalPath }.getOrElse { SharedGames.DIR }
@@ -500,8 +432,9 @@ object Store {
                 .putBoolean("perfHudItemsV2", true)
                 .putBoolean("perfHudItemsV3", true)
                 .putInt("perfHudLayout", next.perfHudLayout)
-                .putInt("currentUser", next.current)
                 .putInt("libSort", next.libSort)
+                .putString("userName", next.userName)
+                .putString("userAvatar", next.userAvatar)
             putList(ed, "quickComboKeys", next.quickComboKeys.map { it.toString() })
             putList(ed, "steamComboKeys", next.steamComboKeys.map { it.toString() })
             putList(ed, "roots", next.roots)
@@ -518,8 +451,6 @@ object Store {
             putList(ed, "homeOrder", next.homeOrder)
             putMapLong(ed, "lastPlayed", next.lastPlayed)
             putMapLong(ed, "playtime", next.playtime)
-            putUsers(ed, next.users)
-            putProfiles(ed, next.profiles)
             ed.apply()
         }
     }
@@ -597,110 +528,26 @@ object Store {
     }
 
 
-    /** Users are stored as JSON; a pre-multi-user install seeds the first one from its old fields. */
-    private fun readUsers(): List<User> {
+    /** 从旧版多用户 prefs 里取当前用户的昵称 + 头像（仅迁移用；旧键保留不删）。 */
+    private fun legacyCurrentUser(): Pair<String, String?> {
+        var name: String? = null
+        var avatar: String? = null
         val raw = sp.getString("users", null)
+        val cur = sp.getInt("currentUser", 0)
         if (raw != null) {
             try {
                 val arr = JSONArray(raw)
-                val out = ArrayList<User>(arr.length())
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    out.add(User(o.optString("id", "u$i"), o.optString("name", "玩家$i"), migrateOldAvatar(o.optString("avatar").ifEmpty { null })))
+                if (cur in 0 until arr.length()) {
+                    val o = arr.getJSONObject(cur)
+                    name = o.optString("name").takeIf { it.isNotBlank() }
+                    avatar = o.optString("avatar").takeIf { it.isNotBlank() }
                 }
-                if (out.isNotEmpty()) return out
-            } catch (e: Exception) {
+            } catch (_: Exception) {
             }
         }
-        return listOf(User("u0", sp.getString("nickname", "玩家") ?: "玩家", migrateOldAvatar(sp.getString("avatar", null))))
-    }
-
-    private fun writeUsers(users: List<User>) {
-        val ed = sp.edit()
-        putUsers(ed, users)
-        ed.apply()
-    }
-
-    private fun putUsers(ed: android.content.SharedPreferences.Editor, users: List<User>) {
-        val arr = JSONArray()
-        for (u in users) {
-            arr.put(JSONObject().put("id", u.id).put("name", u.name).put("avatar", u.avatar ?: ""))
-        }
-        ed.putString("users", arr.toString())
-    }
-
-    /** 每用户存档：一个 JSON 对象，键是 User.id。写坏了就从干净状态开始，不炸启动器。 */
-    private fun readProfiles(): Map<String, UserSave> {
-        val raw = sp.getString("profiles", null) ?: return emptyMap()
-        val out = LinkedHashMap<String, UserSave>()
-        try {
-            val o = JSONObject(raw)
-            val keys = o.keys()
-            while (keys.hasNext()) {
-                val id = keys.next()
-                val u = o.getJSONObject(id)
-                fun map(k: String): Map<String, String> {
-                    val m = u.optJSONObject(k) ?: JSONObject()
-                    val r = LinkedHashMap<String, String>()
-                    val it = m.keys()
-                    while (it.hasNext()) {
-                        val key = it.next()
-                        r[key] = m.optString(key)
-                    }
-                    return r
-                }
-                fun longMap(k: String): Map<String, Long> = map(k).mapValues { it.value.toLongOrNull() ?: 0L }
-                fun list(k: String): List<String> {
-                    val a = u.optJSONArray(k) ?: return emptyList()
-                    return (0 until a.length()).map { a.optString(it) }
-                }
-                out[id] = UserSave(
-                    covers = map("covers"),
-                    hostOverride = map("hostOverride"),
-                    gameArgs = map("gameArgs"),
-                    hostArgs = map("hostArgs"),
-                    kindOverride = map("kindOverride"),
-                    gameNames = map("gameNames"),
-                    descriptions = map("descriptions"),
-                    homePins = list("homePins"),
-                    homeHidden = list("homeHidden"),
-                    libHidden = list("libHidden"),
-                    homeOrder = list("homeOrder"),
-                    lastPlayed = longMap("lastPlayed"),
-                    playtime = longMap("playtime"),
-                )
-            }
-        } catch (e: Exception) {
-        }
-        return out
-    }
-
-    private fun writeProfiles(profiles: Map<String, UserSave>) {
-        val ed = sp.edit()
-        putProfiles(ed, profiles)
-        ed.apply()
-    }
-
-    private fun putProfiles(ed: android.content.SharedPreferences.Editor, profiles: Map<String, UserSave>) {
-        val o = JSONObject()
-        for ((id, s) in profiles) {
-            val u = JSONObject()
-                .put("covers", JSONObject(s.covers))
-                .put("hostOverride", JSONObject(s.hostOverride))
-                .put("gameArgs", JSONObject(s.gameArgs))
-                .put("hostArgs", JSONObject(s.hostArgs))
-                .put("kindOverride", JSONObject(s.kindOverride))
-                .put("gameNames", JSONObject(s.gameNames))
-                .put("descriptions", JSONObject(s.descriptions))
-                .put("homePins", JSONArray(s.homePins))
-                .put("homeHidden", JSONArray(s.homeHidden))
-                .put("libHidden", JSONArray(s.libHidden))
-                .put("homeOrder", JSONArray(s.homeOrder))
-                .put("lastPlayed", JSONObject(s.lastPlayed.mapValues { it.value.toString() }))
-                .put("playtime", JSONObject(s.playtime.mapValues { it.value.toString() }))
-            o.put(id, u)
-        }
-        ed.putString("profiles", o.toString())
+        if (name == null) name = sp.getString("nickname", null)
+        if (avatar == null) avatar = sp.getString("avatar", null)
+        return (name?.trim()?.takeIf { it.isNotEmpty() } ?: "玩家") to migrateOldAvatar(avatar)
     }
 
     private fun readList(key: String): List<String> = try {

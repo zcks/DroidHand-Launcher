@@ -206,7 +206,7 @@ object ConfigBackup {
 
     /** 只有这些 prefs 字段可能包含应用内部 filesDir 的绝对路径。 */
     private val PATH_KEYS = setOf(
-        "covers", "profiles", "users", "fontPath", "sfxMove", "sfxConfirm", "sfxBack",
+        "covers", "profiles", "users", "userAvatar", "fontPath", "sfxMove", "sfxConfirm", "sfxBack",
     )
 
     /** 把应用内部 filesDir 前缀（/data/data/<pkg>/files/ 或 /data/user/<n>/<pkg>/files/）换成新设备的 filesDir。 */

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.remember
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameIntro
@@ -48,7 +49,6 @@ internal class RenderHost(
     val library: LibraryUiState,
     val album: AlbumUiState,
     val settingsUi: SettingsUiState,
-    val userUi: UserUiState,
     val hostUi: HostUiState,
     val overlays: OverlayUiState,
     val picker: PickerUiState,
@@ -296,15 +296,9 @@ internal fun AppPageContent(host: RenderHost) {
                         is HomeTile.Stream -> launchCtrl.activateStreamTile(tile.host)
                     }
                 },
-                onSwitchUser = { userCtrl.openUserPick() },
                 onAvatar = {
                     sfx.play(Slot.CONFIRM)
-                    // 多用户：点头像开选人弹层（切用户 / 新增）；单用户仍直接改名称头像。
-                    if (settings.users.size > 1) {
-                        modal = OverlayState.UserPick(settings.current)
-                    } else {
-                        userCtrl.openUserProfile()
-                    }
+                    userCtrl.openUserProfile()
                 },
                 onGrant = { openAllFilesPage(ctx) },
                 onBar = { idx ->
@@ -349,8 +343,12 @@ internal fun AppPageContent(host: RenderHost) {
                 onLetter = { libLetter = it; libIndex = 0; sfx.play(Slot.MOVE) },
                 onSelect = { libIndex = it; sfx.play(Slot.MOVE) },
                 onLaunch = { launchCtrl.launchItem(it) },
-                onMenu = { libCtrl.openItemMenu(it) },
-                onPinSelected = { libCtrl.openPinScreen(it) },
+                onPinSelected = { item ->
+                    when (item) {
+                        is LibItem.Game -> infoCtrl.openSoftwareInfo(item.e)
+                        is LibItem.App -> infoCtrl.openAppInfo(item.a)
+                    }
+                },
                 onSearch = {
                     if (libSelect) { libSelect = false; libSel = emptySet() }
                     libCtrl.openLibSearch()
@@ -375,7 +373,6 @@ internal fun AppPageContent(host: RenderHost) {
                     if (!libSelect) libCtrl.enterLibSelect(item) else libCtrl.toggleLibSel(item)
                 },
                 onBatchRefresh = { libCtrl.batchRefreshCovers() },
-                onBatchUninstall = { libCtrl.requestBatchUninstall() },
                 onBatchRescan = { libCtrl.batchRescan() },
             )
 
@@ -390,7 +387,7 @@ internal fun AppPageContent(host: RenderHost) {
                     onBack = {
                         sfx.play(Slot.BACK)
                         pinItem = null
-                        page = Page.LIBRARY
+                        page = library.pinBackPage.value
                     },
                     onConfirm = { libCtrl.activatePinRow(pinIndex) },
                 )
@@ -402,6 +399,7 @@ internal fun AppPageContent(host: RenderHost) {
                 onExit = {
                     padPressed.clear()
                     lastPadKey = null
+                    app.droidhand.launcher.data.PadAxes.reset()
                     page = Page.HOME
                 },
                 onCapturedKey = { code, down ->
@@ -630,22 +628,6 @@ internal fun AppPageContent(host: RenderHost) {
 @Composable
 internal fun AppBoxOverlays(host: RenderHost) {
     with(host) {
-        (modal as? OverlayState.GameMenu)?.let { m ->
-            val g = m.game
-            val kindText = if (settings.kindOf(LibItem.Game(g)) == LibKind.GAME)
-                "归类：移到 安卓软件" else "归类：移到 我的游戏"
-            GameMenu(g, m.index, settings, kindText, libSortLabel(settings.libSort), onPick = { shellCtrl.activateMenu(it) })
-        }
-        (modal as? OverlayState.AppMenu)?.let { m ->
-            val a = m.app
-            val kindText = if (settings.kindOf(LibItem.App(a)) == LibKind.GAME)
-                "归类：移到 安卓软件" else "归类：移到 我的游戏"
-            AppOptionsMenu(
-                a, m.index, kindText, libSortLabel(settings.libSort),
-                settings.covers.containsKey(a.key), onPick = { shellCtrl.activateMenu(it) },
-            )
-        }
-
         (modal as? OverlayState.Manual)?.let { m ->
             ManualOverlay(
                 scroll = m.scroll,
@@ -802,8 +784,7 @@ internal fun AppBoxOverlays(host: RenderHost) {
                 draft = r.draft,
                 title = when {
                     field == "args" -> "启动参数"
-                    field == "user_add" -> "添加用户"
-                    field == "user_rename" -> "重命名用户"
+                    field == "user_rename" -> "修改昵称"
                     field == "app_rename" -> "重命名"
                     field == "lib_search" -> "搜索资料库"
                     field == "update_url" -> "更新源地址"
@@ -816,10 +797,8 @@ internal fun AppBoxOverlays(host: RenderHost) {
                 subtitle = when {
                     field == "args" ->
                         "按 am start 的写法敲：--es 键 文本 --ez 布尔开关 --ei 整数。清空保存即删除；键与启动器自己的重复时会被丢弃。"
-                    field == "user_add" ->
-                        "新用户从干净状态开始，各用户的封面、隐藏、游玩时长与启动参数互不影响。"
                     field == "user_rename" ->
-                        "改名只影响显示，各用户的数据互不移动。"
+                        "昵称只影响显示，会跟着配置备份一起导出 / 导入。"
                     field == "app_rename" ->
                         "只改这里的显示名；主页与库页面都会同步，DroidDeck 里的原名不变。"
                     field == "lib_search" ->
@@ -838,7 +817,7 @@ internal fun AppBoxOverlays(host: RenderHost) {
                         "主页游戏框和「我的游戏」都会同步使用新名字。"
                 },
                 maxLen = when {
-                    field == "user_rename" || field == "user_add" -> 20
+                    field == "user_rename" -> 20
                     field == "app_rename" -> 60
                     field == "lib_search" -> 60
                     field == "update_url" -> 300
@@ -863,7 +842,7 @@ internal fun AppBoxOverlays(host: RenderHost) {
                         field == "store_url" -> settingsCtrl.saveStoreUrl()
                         field == "ml_wake_url" -> settingsCtrl.saveMlWakeUrl()
                         field == "ml_wake_token" -> settingsCtrl.saveMlWakeToken()
-                        field == "user_rename" || field == "user_add" -> userCtrl.saveUserField()
+                        field == "user_rename" -> userCtrl.saveUserField()
                         field == "app_rename" -> settingsCtrl.saveAppRename()
                         field == "lib_search" -> {
                             modal = r.under
@@ -954,66 +933,26 @@ internal fun AppBoxOverlays(host: RenderHost) {
             }
         }
 
-        (modal as? OverlayState.UserPick)?.let { m ->
-            UserSheet(
-                users = settings.users,
-                current = settings.current,
-                sel = m.sel,
-                onMove = { i ->
-                    val cur = modal as? OverlayState.UserPick
-                    if (cur != null && i in 0..settings.users.size && i != cur.sel) {
-                        modal = cur.copy(sel = i)
-                        sfx.play(Slot.MOVE)
-                    }
-                },
-                onConfirm = { i ->
-                    if (i == settings.users.size) userCtrl.openAddUser() else userCtrl.pickUser(i)
-                },
-                onAdd = {
-                    sfx.play(Slot.CONFIRM)
-                    userCtrl.openAddUser()
-                },
-                onEdit = {
-                    sfx.play(Slot.CONFIRM)
-                    userCtrl.openUserProfile()
-                },
-                onClose = { modal = null },
-            )
-        }
-
-        (modal as? OverlayState.UserDel)?.let { m ->
-            UserDeleteDialog(
-                name = settings.users.getOrNull(m.user)?.name ?: "",
-                index = m.sel,
-                onPick = { i ->
-                    modal = m.copy(sel = i)
-                    if (i == 1) userCtrl.confirmDeleteUser() else modal = null
-                },
-            )
-        }
-
         (modal as? OverlayState.UserProfile)?.let { m ->
+            val (playTotal, recentLines) = remember(settings.playtime, settings.lastPlayed, settings.gameNames, games, apps) {
+                profilePlaySummary(settings, games, apps)
+            }
             UserProfileDialog(
                 name = settings.nickname,
-                avatarPath = settings.users.getOrNull(settings.current)?.avatar,
+                avatarPath = settings.avatar,
                 index = m.sel,
-                canDelete = settings.users.size > 1,
+                playTotal = playTotal,
+                recentLines = recentLines,
                 onPick = { i ->
                     when (i) {
                         0 -> {
                             modal = OverlayState.Rename(field = "user_rename", draft = settings.nickname)
                         }
                         1 -> {
-                            modal = m.copy(
-                                avatar = AvatarPick(avatarPickIndex(settings.users.getOrNull(settings.current)?.avatar))
-                            )
+                            modal = m.copy(avatar = AvatarPick(avatarPickIndex(settings.avatar)))
                         }
                         2 -> {
-                            modal = if (settings.users.size > 1) {
-                                OverlayState.UserDel(user = settings.current, sel = 0)
-                            } else {
-                                null
-                            }
+                            modal = OverlayState.Stats(scroll = 0)
                         }
                         else -> {
                             modal = null
@@ -1031,7 +970,7 @@ internal fun AppBoxOverlays(host: RenderHost) {
         if (avatarSelRender != null) {
             AvatarPickerDialog(
                 name = settings.nickname,
-                avatar = settings.users.getOrNull(settings.current)?.avatar,
+                avatar = settings.avatar,
                 index = avatarSelRender,
                 onPick = { i -> userCtrl.chooseAvatar(i) },
             )
@@ -1092,19 +1031,6 @@ internal fun AppBoxOverlays(host: RenderHost) {
                         modal = m.under
                     }
                 }
-            )
-        }
-
-        (modal as? OverlayState.BatchUninstall)?.let { m ->
-            val n = m.keys.size
-            ConfirmOverlay(
-                title = "批量卸载",
-                message = "确定卸载选中的 $n 个应用？卸载后应用及其数据会被移除。",
-                confirmLabel = "卸载",
-                danger = true,
-                selected = m.sel,
-                onConfirm = { libCtrl.confirmBatchUninstall() },
-                onCancel = { modal = null },
             )
         }
 
