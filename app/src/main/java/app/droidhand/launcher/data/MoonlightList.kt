@@ -169,7 +169,7 @@ object MoonlightList {
 
     private suspend fun refreshLocked(ctx: Context, preferHostUuid: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (!RootEnhance.enabled) {
-            clearHosts("需要开启增强功能（设置 → 系统与高级）后读取 Moonlight 主机")
+            clearHosts("需要开启增强功能（设置 → 增强与设备）后读取 Moonlight 主机")
             return@withContext false
         }
         val pkg = hostPkg(ctx)
@@ -180,7 +180,7 @@ object MoonlightList {
             return@withContext false
         }
         if (!RootEnhance.active()) {
-            clearHosts("需要 Root 授权（设置 → 系统与高级 → Root 授权状态）后读取 Moonlight 主机")
+            clearHosts("需要 Root 授权（设置 → 增强与设备 → 授权方式）后读取 Moonlight 主机")
             return@withContext false
         }
         var dataRoot: String? = null
@@ -258,7 +258,7 @@ object MoonlightList {
             )
         }
         if (!RootEnhance.enabled) {
-            clearHosts("需要开启增强功能（设置 → 系统与高级）后读取 Moonlight 主机")
+            clearHosts("需要开启增强功能（设置 → 增强与设备）后读取 Moonlight 主机")
             return@withContext false
         }
         val sortedHosts = nextHosts.sortedWith(compareBy({ it.name.lowercase() }, { it.uuid }))

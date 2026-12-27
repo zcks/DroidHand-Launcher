@@ -3,6 +3,7 @@ package app.droidhand.launcher.ui
 import android.content.Context
 import androidx.compose.runtime.MutableState
 import app.droidhand.launcher.PerfHudService
+import app.droidhand.launcher.QuickPanelActivity
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameShop
 import app.droidhand.launcher.data.HomeKeyMonitor
@@ -11,6 +12,7 @@ import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.PowerCtl
+import app.droidhand.launcher.data.QuickCombo
 import app.droidhand.launcher.data.RootCapability
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.SessionGuard
@@ -54,6 +56,8 @@ internal class SettingsController(
     var versionLabelText: () -> String = { "" }
     var hideIme: () -> Unit = {}
     var scrapeIntro: (GameEntry, Boolean) -> Unit = { _, _ -> }
+    /** 设置 → 增强与设备 → 远程唤醒：跳到 Moonlight 主机管理（设置里只放入口，不重复配置）。 */
+    var openMoonlight: () -> Unit = {}
 
     fun activateSetting(row: SettingRow) {
         when {
@@ -132,7 +136,7 @@ internal class SettingsController(
                 if (!on) {
                     PerfHudService.stop(ctx)
                     HomeKeyMonitor.stop()
-                    MoonlightList.clearHosts("需要开启增强功能（设置 → 系统与高级）后读取 Moonlight 主机")
+                    MoonlightList.clearHosts("需要开启增强功能（设置 → 增强与设备）后读取 Moonlight 主机")
                     toast(ctx, "已关闭增强功能：仅使用基础功能，不再调用特权命令")
                 } else {
                     toast(ctx, "已开启增强功能：正在检测可用授权方式…")
@@ -206,6 +210,23 @@ internal class SettingsController(
                 val on = !s.netIntro
                 Store.update { it.copy(netIntro = on) }
                 toast(ctx, if (on) "已开启：打开游戏信息时自动获取简介" else "已关闭：不再自动联网获取简介")
+            }
+            "perf_hud" -> {
+                // 打开快速设置面板并直接进入「性能监控」二级页。
+                if (!QuickPanelActivity.showHud(ctx)) toast(ctx, "打不开快速设置面板")
+            }
+            "remote_wake" -> openMoonlight()
+            "quick_combo" -> {
+                overlays.modal.value = OverlayState.ComboCapture(
+                    target = QuickCombo.TARGET_QUICK,
+                    keys = s.quickComboKeys,
+                )
+            }
+            "steam_combo" -> {
+                overlays.modal.value = OverlayState.ComboCapture(
+                    target = QuickCombo.TARGET_STEAM,
+                    keys = s.steamComboKeys,
+                )
             }
             "storage" -> {
                 overlays.modal.value = OverlayState.Storage(sel = 0, report = null)
@@ -301,7 +322,7 @@ internal class SettingsController(
         }
     }
 
-    /** 首启向导收尾：记下已看过；openManual = 直接跳到 设置 → 使用说明 → 使用说明书。 */
+    /** 首启向导收尾：记下已看过；openManual = 直接跳到 设置 → 关于与帮助 → 使用说明书。 */
     fun finishSetup(openManual: Boolean) {
         overlays.modal.value = null
         Store.update { it.copy(firstRunSeen = true) }
@@ -479,6 +500,42 @@ internal class SettingsController(
         hideIme()
         Store.update { it.copy(storeUrl = text) }
         toast(ctx, if (text.isEmpty()) "已清空商店源地址" else "商店源地址已保存")
+    }
+
+    /** 保存组合键录制结果：2~3 键，且不能与另一项的自定义组合键重复。 */
+    fun saveComboCapture() {
+        val cur = overlays.modal.value as? OverlayState.ComboCapture ?: return
+        val keys = cur.keys.distinct().take(QuickCombo.MAX_KEYS)
+        if (keys.size < QuickCombo.MIN_KEYS) {
+            toast(ctx, "请同时按住 2~3 个键")
+            return
+        }
+        val s = Store.state.value
+        val other = if (cur.target == QuickCombo.TARGET_QUICK) s.steamComboKeys else s.quickComboKeys
+        if (QuickCombo.sameSet(keys, other)) {
+            toast(ctx, "与另一项的自定义组合键相同，请换一组")
+            return
+        }
+        sfx.play(Slot.CONFIRM)
+        Store.update {
+            if (cur.target == QuickCombo.TARGET_QUICK) it.copy(quickComboKeys = keys)
+            else it.copy(steamComboKeys = keys)
+        }
+        overlays.modal.value = null
+        val what = if (cur.target == QuickCombo.TARGET_QUICK) "呼出快速设置" else "呼出 Steam 菜单"
+        toast(ctx, "已保存「$what」组合键：${QuickCombo.format(keys)}")
+    }
+
+    /** 清除当前项的自定义组合键（回到仅用机型自带背键 / 预设）。 */
+    fun clearComboCapture() {
+        val cur = overlays.modal.value as? OverlayState.ComboCapture ?: return
+        sfx.play(Slot.CONFIRM)
+        Store.update {
+            if (cur.target == QuickCombo.TARGET_QUICK) it.copy(quickComboKeys = emptyList())
+            else it.copy(steamComboKeys = emptyList())
+        }
+        overlays.modal.value = null
+        toast(ctx, "已清除自定义组合键")
     }
 
     /** 保存远程唤醒地址（Rename.field == "ml_wake_url"）：留空则只走本机 WoL。 */

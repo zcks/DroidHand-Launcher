@@ -63,7 +63,7 @@ private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.imm
  * 状态和动作在面板 Activity 自己的组合里维护（不依赖启动器主页是否还活着）。
  */
 @Composable
-fun GlobalQuickPanel(activity: QuickPanelActivity) {
+fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
     val ctx = LocalContext.current
     val settings by Store.state.collectAsState()
     val rootStatus by RootEnhance.status.collectAsState()
@@ -83,9 +83,16 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         sfx.reload(settings)
     }
 
-    var index by remember { mutableStateOf(0) }
+    var index by remember { mutableStateOf(if (openHud) QuickItems.HUD else 0) }
     // streaming 切换会改变一级行数（8 ↔ 9），把索引收敛在有效范围内，避免指向不存在的「退出串流」。
-    LaunchedEffect(streaming) { index = 0 }
+    // 首次组合不重置，保留从设置页「性能监控 HUD」入口指定的初始行。
+    var prevStreaming by remember { mutableStateOf(streaming) }
+    LaunchedEffect(streaming) {
+        if (streaming != prevStreaming) {
+            prevStreaming = streaming
+            index = 0
+        }
+    }
     val safeIndex = index.coerceIn(0, quickCount - 1)
     var bright by remember { mutableStateOf(70) }
     var volume by remember { mutableStateOf(50) }
@@ -97,7 +104,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
     var clock by remember { mutableStateOf(clockText()) }
     var battery by remember { mutableStateOf(50) }
     var charging by remember { mutableStateOf(false) }
-    var hudSub by remember { mutableStateOf(false) }
+    var hudSub by remember { mutableStateOf(openHud) }
     var hudIndex by remember { mutableStateOf(0) }
     var perfSub by remember { mutableStateOf(false) }
     var perfIndex by remember { mutableStateOf(0) }
@@ -109,6 +116,8 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
     var bleDetail by remember { mutableStateOf(BleDetail()) }
     // 亮度/音量左右键无级调节的按住方向（0 / -1 / 1）。
     var slideDir by remember { mutableStateOf(0) }
+    // 十字键上下长按连续滚动的方向（0 / -1 / 1）。
+    var navDir by remember { mutableStateOf(0) }
     // 乐观显示中的开关行 + 亮度持久化防抖任务。
     val pending = remember { mutableSetOf<Int>() }
     var brightSaveJob by remember { mutableStateOf<Job?>(null) }
@@ -365,6 +374,32 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         if (nv != cur) slideQuick(item, nv)
     }
 
+    /** 快速设置面板上下移动一步（长按 ticker 与首次按下共用）。 */
+    fun stepQuickNav(d: Int) {
+        fun wrap(i: Int, n: Int): Int = ((i % n) + n) % n
+        when {
+            wifiSub -> wifiIndex = wrap(wifiIndex + d, QuickWifi.ROW_COUNT)
+            bleSub -> bleIndex = wrap(bleIndex + d, QuickBle.ROW_COUNT)
+            perfSub -> perfIndex = wrap(perfIndex + d, QuickPerf.ROW_COUNT)
+            hudSub -> hudIndex = wrap(hudIndex + d, QuickHud.ROW_COUNT)
+            else -> {
+                slideDir = 0
+                index = wrap(index + d, quickCount)
+            }
+        }
+    }
+
+    // 十字键上下长按：先走一步，按住约 0.42 秒后开始连续快速滚动，松手即停。
+    LaunchedEffect(navDir, wifiSub, bleSub, perfSub, hudSub) {
+        val d = navDir
+        if (d == 0) return@LaunchedEffect
+        delay(420L)
+        while (true) {
+            delay(70L)
+            stepQuickNav(d)
+        }
+    }
+
     // 亮度 / 音量：按住左右键无级调节（50%/秒 → 0.55 秒后 115%/秒），松手即停。
     LaunchedEffect(slideDir, safeIndex, hudSub, perfSub, wifiSub, bleSub) {
         val dir = slideDir
@@ -480,14 +515,14 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             }
         }
         if (ev.action == KeyEvent.ACTION_UP) {
+            if (up || down) navDir = 0
             // 面板打开时按键可能已经按着（长按 BACK 呼出）：配对 DOWN 没经过面板也不能放给系统，
             // 否则 BACK 的 UP 可能触发一次多余返回；自己的按键全部吞掉。
             return@handler owned
         }
         if (ev.action != KeyEvent.ACTION_DOWN) return@handler false
         if (!owned) return@handler false
-        // 按住产生的重复 DOWN 只吞掉，不当成新的按键（连按会重复关闭/切换）；
-        // 首帧按键仍按着时的重复 DOWN 由 QuickPanelActivity.dispatchKeyEvent 拦截。
+        // 按住产生的重复 DOWN 只吞掉：长按连续滚动由上面的 navDir ticker 驱动，不依赖系统重复事件。
         if (ev.repeatCount > 0) return@handler true
         val ok = code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER ||
             code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
@@ -499,7 +534,8 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             when {
                 up || down -> {
                     sfx.play(Slot.MOVE)
-                    wifiIndex = (wifiIndex + 1) % QuickWifi.ROW_COUNT
+                    navDir = if (down) 1 else -1
+                    stepQuickNav(navDir)
                 }
                 ok -> {
                     sfx.play(Slot.CONFIRM)
@@ -521,7 +557,8 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             when {
                 up || down -> {
                     sfx.play(Slot.MOVE)
-                    bleIndex = (bleIndex + 1) % QuickBle.ROW_COUNT
+                    navDir = if (down) 1 else -1
+                    stepQuickNav(navDir)
                 }
                 ok -> {
                     sfx.play(Slot.CONFIRM)
@@ -545,7 +582,8 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             when {
                 up || down -> {
                     sfx.play(Slot.MOVE)
-                    perfIndex = (perfIndex + 1) % QuickPerf.ROW_COUNT
+                    navDir = if (down) 1 else -1
+                    stepQuickNav(navDir)
                 }
                 left || right -> {
                     sfx.play(Slot.MOVE)
@@ -572,13 +610,10 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
         if (hudSub) {
             val layoutNow = HudConfig.clampLayout(settings.perfHudLayout)
             when {
-                up -> {
+                up || down -> {
                     sfx.play(Slot.MOVE)
-                    hudIndex = (hudIndex - 1 + QuickHud.ROW_COUNT) % QuickHud.ROW_COUNT
-                }
-                down -> {
-                    sfx.play(Slot.MOVE)
-                    hudIndex = (hudIndex + 1) % QuickHud.ROW_COUNT
+                    navDir = if (down) 1 else -1
+                    stepQuickNav(navDir)
                 }
                 left || right -> {
                     sfx.play(Slot.MOVE)
@@ -609,15 +644,10 @@ fun GlobalQuickPanel(activity: QuickPanelActivity) {
             return@handler true
         }
         when {
-            up -> {
+            up || down -> {
                 sfx.play(Slot.MOVE)
-                slideDir = 0
-                index = (safeIndex - 1 + quickCount) % quickCount
-            }
-            down -> {
-                sfx.play(Slot.MOVE)
-                slideDir = 0
-                index = (safeIndex + 1) % quickCount
+                navDir = if (down) 1 else -1
+                stepQuickNav(navDir)
             }
             left || right -> Unit   // 亮度/音量行在上面已按「按住无级调节」处理
             ok -> activateQuick(safeIndex)

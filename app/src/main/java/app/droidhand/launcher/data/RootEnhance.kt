@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * 增强功能总开关 + 特权后端探测。
  *
- * - [enabled]：用户在「设置 → 系统与高级 → 增强功能」里的选择；关闭后应用完全不执行任何特权命令。
+ * - [enabled]：用户在「设置 → 增强与设备 → 增强功能」里的选择；关闭后应用完全不执行任何特权命令。
  * - [available]：本机是否有可用的特权后端（固件通道或 su，只探测一次并缓存；关闭增强时不会探测）。
  * - [backend]：当前选中的后端：
  *   1. [PrivilegeKind.PSERVER]：Retroid / 奥丁固件自带的 PServerBinder（uid=0，用户无需 Root）；

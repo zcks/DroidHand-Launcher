@@ -77,7 +77,7 @@ import app.droidhand.launcher.data.WifiDetail
  * 右侧浮起的圆角玻璃卡片（796×956，距右 64、距上 60），颜色全部跟随 [LocalDroidHand]：
  * 浅色主题 = 白卡 + 淡灰行卡 + #1E6FD9 蓝；深色主题 = 深灰玻璃 + #59B4FF 蓝。
  * 焦点行用主页/设置页同款「4px 旋转渐变环 + 白色细边」；行序与逻辑不变：
- * 8 行 = 亮度 / 音量 / 飞行模式 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 全部设置（串流中追加「退出串流」共 9 行）。
+ * 8 行 = 亮度 / 音量 / 飞行模式 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 系统设置（串流中追加「退出串流」共 9 行）。
  *
  * 四个二级视图共用同一张卡片（标题 / 底部提示条随页切换）：
  * - 性能监控：总开关 / 背景透明度（−＋ 与滑条）/ 显示栏位（8 个 chip）/ 栏位布局 / HUD 预览；
@@ -133,7 +133,7 @@ object QuickItems {
         QuickRow(WIFI, "Wi-Fi", QuickRowKind.SUBPAGE),
         QuickRow(PERF, "性能选项", QuickRowKind.SUBPAGE),
         QuickRow(HUD, "性能监控", QuickRowKind.SUBPAGE),
-        QuickRow(ALL, "全部设置", QuickRowKind.ACTION),
+        QuickRow(ALL, "系统设置", QuickRowKind.ACTION),
     )
     val streamRows: List<QuickRow> = rows + QuickRow(STREAM_EXIT, "退出串流", QuickRowKind.ACTION)
 
@@ -744,7 +744,7 @@ private fun RowCard(
     )
 }
 
-/** 一级面板：8 行（亮度 / 音量 / 飞行 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 全部设置；串流中多「退出串流」）。 */
+/** 一级面板：8 行（亮度 / 音量 / 飞行 / 蓝牙 / Wi-Fi / 性能选项 / 性能监控 / 系统设置；串流中多「退出串流」）。 */
 @Composable
 private fun MainBody(
     st: QuickState,

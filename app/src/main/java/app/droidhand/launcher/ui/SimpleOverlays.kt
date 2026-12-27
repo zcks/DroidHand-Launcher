@@ -172,3 +172,118 @@ fun ConfirmOverlay(
         }
     }
 }
+
+/** 自定义呼出组合键录制弹层：A 保存 / B 取消 / X 清除；同时按住 2~3 个键录入。 */
+@Composable
+fun ComboCaptureOverlay(
+    target: String,
+    keys: List<Int>,
+    pressed: List<Int>,
+    onSave: () -> Unit,
+    onClear: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val c = LocalDroidHand.current
+    val danger = Color(0xFFD0453F)
+    val isQuick = target == app.droidhand.launcher.data.QuickCombo.TARGET_QUICK
+    val action = if (isQuick) "呼出快速设置" else "呼出 Steam 菜单（串流中）"
+    val preset = if (isQuick) "M2" else "M1（仅串流中）"
+    val live = if (pressed.isNotEmpty()) pressed else keys
+    val shown = if (live.isEmpty()) "尚未录制" else app.droidhand.launcher.data.QuickCombo.format(live)
+    val risky = app.droidhand.launcher.data.QuickCombo.riskyKeys(keys)
+    Box(
+        Modifier.fillMaxSize().background(Color(0x99000000)).blockTouches(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .width(1100.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(c.surface)
+                .padding(horizontal = 52.dp, vertical = 38.dp)
+        ) {
+            Text("自定义组合键 · $action", color = c.text, fontSize = 34.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            Text("预设：$preset；设置自定义组合键后该预设按键恢复原键值（不再拦截），清除自定义即恢复。默认未设置。", color = c.sub, fontSize = 22.sp)
+            Spacer(Modifier.height(18.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.divider.copy(alpha = 0.35f))
+                    .padding(horizontal = 24.dp, vertical = 18.dp)
+            ) {
+                Text(
+                    if (live.isEmpty()) "当前录入：尚未录制" else "当前录入：$shown",
+                    color = c.name, fontSize = 32.sp, fontWeight = FontWeight.Medium
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "同时按住 2~3 个键即可录入（A / B / X 只用于保存 / 取消 / 清除，不计入组合）。",
+                color = c.sub, fontSize = 23.sp, lineHeight = 32.sp
+            )
+            Spacer(Modifier.height(18.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(danger.copy(alpha = 0.08f))
+                    .padding(horizontal = 22.dp, vertical = 14.dp)
+            ) {
+                Text("风险说明", color = danger, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "• 组合键只用于呼出菜单，不会拦截单个按键：只按其中一个键时，该键仍会传给游戏或宿主。",
+                    color = c.sub, fontSize = 22.sp, lineHeight = 32.sp
+                )
+                Text(
+                    "• X / Y / L3 / R3 / START / SELECT 在部分机型上可能被系统补发确认 / 返回 / 菜单事件，存在误触风险；建议优先用 L1 / R1 / L2 / R2。",
+                    color = c.sub, fontSize = 22.sp, lineHeight = 32.sp
+                )
+                if (risky.isNotEmpty()) {
+                    Text(
+                        "• 当前组合包含：${app.droidhand.launcher.data.QuickCombo.format(risky)}，存在误触风险。",
+                        color = danger, fontSize = 22.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium
+                    )
+                }
+                Text(
+                    "• 全局生效需要开启无障碍服务；两项自定义组合键不能相同；串流 Steam 菜单组合键仅在 Moonlight 串流中生效。",
+                    color = c.sub, fontSize = 22.sp, lineHeight = 32.sp
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(danger)
+                        .clickable { onClear() }
+                        .padding(horizontal = 30.dp, vertical = 14.dp)
+                ) {
+                    Text("清除自定义", color = Color.White, fontSize = 26.sp)
+                }
+                Spacer(Modifier.width(18.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.divider)
+                        .clickable { onCancel() }
+                        .padding(horizontal = 34.dp, vertical = 14.dp)
+                ) {
+                    Text("取消", color = c.text, fontSize = 26.sp)
+                }
+                Spacer(Modifier.width(18.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.name)
+                        .clickable { onSave() }
+                        .padding(horizontal = 40.dp, vertical = 14.dp)
+                ) {
+                    Text("保存", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}

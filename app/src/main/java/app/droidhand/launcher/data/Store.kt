@@ -103,6 +103,10 @@ data class Settings(
     val lockGear: Boolean = true,
     /** 亮屏（熄屏后再点亮）时是否弹出锁屏；关掉后不再自动锁屏。 */
     val lockOnWake: Boolean = true,
+    /** 自定义呼出快速设置的组合键（空 = 未设置，仅用机型自带 M2/背键）。 */
+    val quickComboKeys: List<Int> = emptyList(),
+    /** 自定义呼出串流 Steam 菜单的组合键（空 = 未设置，仅用机型自带 M1/背键）。 */
+    val steamComboKeys: List<Int> = emptyList(),
     /** 锁屏解锁需要按同一按键 / 点击空白处的次数（2–5）。 */
     val unlockTaps: Int = 3,
     /** 空闲多少分钟后进入时钟屏保（0 = 关闭）。 */
@@ -395,6 +399,8 @@ object Store {
             uiScale = sp.getFloat("uiScale", 1f),
             fontScale = sp.getFloat("fontScale", 1f),
             glassOn = sp.getBoolean("glassOn", true),
+            quickComboKeys = readList("quickComboKeys").mapNotNull { it.toIntOrNull() },
+            steamComboKeys = readList("steamComboKeys").mapNotNull { it.toIntOrNull() },
             firstRunSeen = sp.getBoolean("firstRunSeen", false),
             lockGear = sp.getBoolean("lockGear", true),
             lockOnWake = sp.getBoolean("lockOnWake", true),
@@ -496,6 +502,8 @@ object Store {
                 .putInt("perfHudLayout", next.perfHudLayout)
                 .putInt("currentUser", next.current)
                 .putInt("libSort", next.libSort)
+            putList(ed, "quickComboKeys", next.quickComboKeys.map { it.toString() })
+            putList(ed, "steamComboKeys", next.steamComboKeys.map { it.toString() })
             putList(ed, "roots", next.roots)
             putMap(ed, "covers", next.covers)
             putMap(ed, "hostOverride", next.hostOverride)

@@ -139,7 +139,7 @@ private fun WelcomeStep(sel: Int, onPick: (Int) -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "跳过后保留当前选择（默认均为开启），之后可在 设置 → 联网与隐私 修改。",
+            "跳过后保留当前选择（默认均为开启），之后可在 设置 → 联网与更新 修改。",
             color = c.sub,
             fontSize = 18.sp,
             lineHeight = 26.sp,
@@ -212,7 +212,7 @@ private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
         "先安装并打开一次宿主（如 Peanuts Native、Banana Native、DroidDeck、Eden；串流用 Moonlight）——启动器只负责把游戏交给它启动。",
         "把游戏放进共享目录 DroidHand（如 DroidHand/Peanuts，也可自建子目录），启动器会自动识别。",
         "回到主页，用十字键选游戏、按 A 开始；在资料库按 Y 可换封面、指定宿主。",
-        "完整说明随时可看：设置 → 使用说明 → 使用说明书。",
+        "完整说明随时可看：设置 → 关于与帮助 → 使用说明书。",
     )
     Column(Modifier.fillMaxWidth()) {
         items.forEachIndexed { i, line ->

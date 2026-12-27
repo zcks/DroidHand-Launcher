@@ -49,6 +49,7 @@ import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.PrivilegeKind
+import app.droidhand.launcher.data.QuickCombo
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.sfxPackLabel
@@ -103,29 +104,47 @@ private val NAV_BAR_H = 81.dp
 /** 右栏行块（1052 宽）：x690..1741，行内文字左缘 729，值/开关右缘 ≈1703。 */
 private val ROW_PAD_START = 39.dp  // 690 + 39 = 729
 private val ROW_PAD_END = 39.dp    // 1742 - 39 = 1703
-private val ROW_H = 113.dp         // 普通行（线间距 113）
-private val ROW_H_HINT = 155.dp    // 带说明小字的行：113 主行 + 42 说明行（说明在主行下方，不挤动标签与值）
-/** 分区块标题（6×35 竖条 + 30sp 标题 + 上下留白）的估算高度，仅用于快速跳到屏外项时估算滚动距离。 */
-private val SECTION_H = 56.dp
-private val CARD_H = 126.dp
-private val CARD_BORDER = 6.dp
-private val CARD_RADIUS = 11.dp
+private val ROW_H = 100.dp         // 普通行
+private val ROW_H_HINT = 146.dp    // 带说明小字的行：76 主行 + 最多两行说明（32sp 行高）
+private val ROW_MAIN_H_HINT = 76.dp
+/** 分区块标题（6×35 竖条 + 28sp 标题 + 上下留白）的估算高度，辅助屏外跳转。 */
+private val SECTION_H = 54.dp
+private val CARD_INSET = 3.dp      // 选中卡片上下各留 3，压在行线上
+private val CARD_BORDER = 5.dp
+private val CARD_RADIUS = 13.dp
 private val TOGGLE_W = 74.dp
 private val TOGGLE_H = 41.dp
+
+/** 说明文字 24sp、行宽约 974 → 一行约 38 个汉字；超过就按两行估算行高。 */
+private fun hintLines(hint: String?): Int =
+    when {
+        hint == null -> 0
+        hint.length > 38 -> 2
+        else -> 1
+    }
+
+private fun rowHeight(r: SettingRow): androidx.compose.ui.unit.Dp =
+    if (r.hint == null) ROW_H else ROW_MAIN_H_HINT + (32 * hintLines(r.hint)).dp + 6.dp
 
 data class SettingRow(
     val id: String, val label: String, val value: String? = null, val action: String,
     val danger: Boolean = false,
-    /** 右栏标签下的简短说明，扫一眼就知道这行是干嘛的。 */
+    /** 右栏标签下的简短说明，扫一眼就知道这行是干嘛的（最多显示两行）。 */
     val hint: String? = null,
     /** 栏目标题，同组里第一次出现时画一条。 */
     val section: String? = null,
     /** 真正的二态开关行（值为「开 / 关」时右栏画开关）；分钟数等普通文本行即使值是「关」也不画开关。 */
     val isSwitch: Boolean = false,
+    /** 只读信息行：值用灰色显示，不画右侧箭头。 */
+    val info: Boolean = false,
 )
 
 /** One column of the settings page: a list on the left and a panel on the right. */
-data class SettingsGroup(val id: String, val title: String, val rows: List<SettingRow>)
+data class SettingsGroup(
+    val id: String, val title: String, val rows: List<SettingRow>,
+    /** 左栏分类名下方的一行小字，说明这个分类里有什么。 */
+    val subtitle: String = "",
+)
 
 fun settingsGroups(
     s: Settings,
@@ -141,22 +160,26 @@ fun settingsGroups(
         SettingsGroup(
             "look", "显示与主题",
             buildList {
-                add(SettingRow("home_fx", "主页动效", if (s.homeFx) "新动效" else "经典", "home_fx", hint = "切换卡片选中动画"))
-                add(SettingRow("dark", "深色主题", if (s.dark) "开" else "关", "dark", isSwitch = true))
+                add(SettingRow("dark", "深色主题", if (s.dark) "开" else "关", "dark", isSwitch = true, section = "界面"))
                 add(SettingRow("glass_on", "界面玻璃效果", if (s.glassOn) "开" else "关", "glass_on", isSwitch = true))
+                add(SettingRow("home_fx", "主页动效", if (s.homeFx) "新动效" else "经典", "home_fx", hint = "切换卡片选中动画"))
+                add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
+                add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
+                add(SettingRow("font", "界面字体", s.fontPath?.let { java.io.File(it).name } ?: "内置 MiSans", "font", hint = "默认内置 MiSans，也可自选 .ttf/.otf/.ttc"))
+                if (s.fontPath != null) {
+                    add(SettingRow("font_clear", "恢复内置字体", null, "font_clear", danger = true))
+                }
                 add(SettingRow(
                     "lock_gear", "锁屏齿轮", if (s.lockGear) "显示" else "隐藏", "lock_gear",
                     hint = "锁屏中央的太阳图标是否显示",
+                    section = "锁屏与屏保",
                 ))
                 add(SettingRow(
                     "lock_on_wake", "熄屏后亮屏时锁屏", if (s.lockOnWake) "开" else "关", "lock_on_wake",
                     hint = "只在熄屏再亮屏时弹出锁屏；回到主页不会锁",
                     isSwitch = true,
                 ))
-                add(SettingRow(
-                    "unlock_taps", "解锁次数", "${s.unlockTaps} 次", "unlock_taps",
-                    hint = "按同一按键或点击空白处几次解锁",
-                ))
+                add(SettingRow("unlock_taps", "解锁次数", "${s.unlockTaps} 次", "unlock_taps", hint = "按同一按键或点击空白处几次解锁"))
                 add(SettingRow(
                     "idle_saver", "空闲屏保",
                     if (s.idleSaverMin <= 0) "关" else "${s.idleSaverMin} 分钟", "idle_saver",
@@ -165,19 +188,14 @@ fun settingsGroups(
                 add(SettingRow(
                     "sleep_timer", "自动熄屏",
                     if (s.sleepTimerMin <= 0) "关" else "${s.sleepTimerMin} 分钟", "sleep_timer",
-                    hint = "无操作后自动休眠（增强功能或无障碍服务兜底）；设为「关」不启用",
+                    hint = "无操作后自动休眠（增强功能或无障碍兜底）；设为「关」不启用",
                 ))
-                add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
-                add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
-                add(SettingRow("font", "界面字体", s.fontPath?.let { java.io.File(it).name } ?: "内置 MiSans", "font", hint = "默认内置 MiSans，也可自选 .ttf/.otf/.ttc"))
-                if (s.fontPath != null) {
-                    add(SettingRow("font_clear", "恢复内置字体", null, "font_clear", danger = true))
-                }
-            }
+            },
+            "主题、玻璃、字体、缩放、锁屏与屏保",
         )
     )
 
-    // 2. 用户与头像
+    // 2. 用户与音效
     add(
         SettingsGroup(
             "user", "用户与音效",
@@ -186,6 +204,7 @@ fun settingsGroups(
                     "user_profile", "当前用户",
                     s.nickname + (s.users.getOrNull(s.current)?.avatar?.let { " · " + avatarSummary(it) } ?: ""),
                     "user_profile", hint = "名称和头像会跟着配置备份一起导出 / 导入",
+                    section = "用户",
                 ))
                 add(SettingRow(
                     "user_switch", "切换用户",
@@ -197,7 +216,6 @@ fun settingsGroups(
                     "user_avatar", "自定义头像",
                     s.users.getOrNull(s.current)?.avatar?.let { avatarSummary(it) } ?: "未设置",
                     "user_avatar", hint = "可用预置头像，或从相册选择图片",
-                    section = "头像",
                 ))
                 add(SettingRow("sfx_on", "音效总开关", if (s.sfxOn) "开" else "关", "sfx_on", section = "音效", isSwitch = true))
                 add(SettingRow(
@@ -205,21 +223,9 @@ fun settingsGroups(
                     hint = "内置五套原创合成音效：清透（默认）/ 柔和 / 复古 / 极简 / 电子；切换后立即试听，自定义单槽位优先",
                 ))
                 val builtinLabel = "内置 · " + sfxPackShortLabel(s.sfxPack)
-                add(SettingRow(
-                    "sfx_move", "移动音效",
-                    if (s.sfxMove != null) "自定义" else builtinLabel, "sfx_move",
-                    hint = "光标移到另一项时的轻响",
-                ))
-                add(SettingRow(
-                    "sfx_confirm", "确认音效",
-                    if (s.sfxConfirm != null) "自定义" else builtinLabel, "sfx_confirm",
-                    hint = "按 A 确认 / 打开时的音效",
-                ))
-                add(SettingRow(
-                    "sfx_back", "返回音效",
-                    if (s.sfxBack != null) "自定义" else builtinLabel, "sfx_back",
-                    hint = "按 B / 返回时的音效",
-                ))
+                add(SettingRow("sfx_move", "移动音效", if (s.sfxMove != null) "自定义" else builtinLabel, "sfx_move", hint = "光标移到另一项时的轻响"))
+                add(SettingRow("sfx_confirm", "确认音效", if (s.sfxConfirm != null) "自定义" else builtinLabel, "sfx_confirm", hint = "按 A 确认 / 打开时的音效"))
+                add(SettingRow("sfx_back", "返回音效", if (s.sfxBack != null) "自定义" else builtinLabel, "sfx_back", hint = "按 B / 返回时的音效"))
                 add(SettingRow(
                     "soundpack", "从文件夹导入音效包", "move / confirm / back", "soundpack",
                     hint = "选一个文件夹，按文件名自动认三个槽位；会覆盖对应自定义槽位",
@@ -228,39 +234,42 @@ fun settingsGroups(
                     "sfx_reset", "恢复内置音效", "清空自定义", "sfx_reset",
                     hint = "清空自定义音效，继续使用当前音效方案",
                 ))
-            }
+            },
+            "用户资料、切换用户、音效方案与自定义音效",
         )
     )
 
-    // 3. 宿主 + 数据扫描
+    // 3. 游戏与宿主
     add(
         SettingsGroup(
-            "hosts", "宿主与数据",
+            "hosts", "游戏与宿主",
             buildList {
-                add(
-                    SettingRow(
-                        "emus", "已装宿主",
-                        (hosts.map { it.label } + extraHosts).distinct()
-                            .takeIf { it.isNotEmpty() }?.joinToString("、") ?: "未检测到",
-                        "emus", hint = "支持的宿主：Peanuts / Banana / DroidDeck / Eden / Moonlight 串流",
-                    )
-                )
-                add(
-                    SettingRow(
-                        "shared_dir", "共享游戏目录", "DroidHand", "shared_dir",
-                        hint = "Peanuts / Banana / DroidDeck / Eden 自动建子目录并按目录归属宿主；其他游戏可直接放入或自建目录",
-                    )
-                )
-                add(
-                    SettingRow(
-                        "autokill", "回到前端时结束宿主", if (s.autoKillHost) "开" else "关", "autokill",
-                        hint = "关着时「正在游玩」徽标才能留在卡片上",
-                        isSwitch = true,
-                    )
-                )
                 add(SettingRow(
-                    "kill_now", "立即结束残留进程", "清理一次", "kill_now",
-                    hint = "马上结束残留的宿主进程",
+                    "emus", "已装宿主",
+                    (hosts.map { it.label } + extraHosts).distinct()
+                        .takeIf { it.isNotEmpty() }?.joinToString("、") ?: "未检测到",
+                    "emus", hint = "按 A 重新检测：Peanuts / Banana / DroidDeck / Eden / Moonlight 串流",
+                    section = "宿主",
+                ))
+                add(SettingRow(
+                    "shared_dir", "共享游戏目录", "DroidHand", "shared_dir",
+                    hint = "自动建 Peanuts / Banana / DroidDeck / Eden 子目录并按目录归属宿主",
+                ))
+                add(SettingRow(
+                    "autokill", "回到前端时结束宿主", if (s.autoKillHost) "开" else "关", "autokill",
+                    hint = "回到主页时结束后台宿主进程；关闭时保留「正在游玩」状态",
+                    isSwitch = true,
+                ))
+                add(SettingRow("kill_now", "立即结束残留进程", "清理一次", "kill_now", hint = "马上结束残留的宿主进程"))
+                add(SettingRow("add_root", "添加扫描目录", "添加", "add_root", section = "扫描与权限"))
+                s.roots.forEach { r ->
+                    add(SettingRow("root:$r", r.substringAfterLast('/').ifEmpty { r }, "按 A 删除", "root", danger = true))
+                }
+                add(SettingRow("rescan", "重新扫描", "立即扫描", "rescan", hint = "游戏文件有增减时手动来一次"))
+                add(SettingRow(
+                    "allfiles", "所有文件访问权限",
+                    if (Environment.isExternalStorageManager()) "已授权" else "未授权",
+                    "allfiles",
                 ))
                 // 1.0.292：按游戏（标题 ID 合并旧路径）统计；应用/串流游戏记在 app: 开头的 key 上，
                 // 与游玩统计弹层同口径（App.kt 暂未传 apps 时直接按现有记录汇总）。
@@ -279,36 +288,26 @@ fun settingsGroups(
                     if (statsCount > 0) "$statsCount 款 · 累计 ${playTime(statsTotal)}" else "查看",
                     "play_stats",
                     hint = "按累计时长排行，看到每款的上次游玩时间",
+                    section = "数据",
                 ))
                 add(SettingRow(
-                    "storage", "存储与数据",
-                    "查看 / 清理", "storage",
+                    "storage", "存储与数据", "查看 / 清理", "storage",
                     hint = "看缓存、日志与游戏文件占了多少，清理可重建的缓存",
                 ))
-                add(
-                    SettingRow(
-                        "allfiles", "所有文件访问权限",
-                        if (Environment.isExternalStorageManager()) "已授权" else "未授权",
-                        "allfiles",
-                    )
-                )
-                add(SettingRow("add_root", "添加扫描目录", null, "add_root"))
-                s.roots.forEach { r ->
-                    add(SettingRow("root:$r", r.substringAfterLast('/').ifEmpty { r }, "按 A 删除", "root", danger = true))
-                }
-                add(SettingRow("rescan", "重新扫描", null, "rescan", hint = "游戏文件有增减时手动来一次"))
-            }
+            },
+            "宿主、扫描目录、权限与数据",
         )
     )
 
-    // 3.5 联网与隐私
+    // 4. 联网与更新
     add(
         SettingsGroup(
-            "net", "联网与隐私",
+            "net", "联网与更新",
             buildList {
                 add(SettingRow(
                     "net_cover", "联网获取封面", if (s.netCover) "开" else "关", "net_cover",
                     hint = "扫描/刷新后自动下载封面；关掉后不联网下载（可手动设本地封面）",
+                    section = "联网内容",
                     isSwitch = true,
                 ))
                 add(SettingRow(
@@ -317,35 +316,36 @@ fun settingsGroups(
                     isSwitch = true,
                 ))
                 add(SettingRow(
-                    "cover_base", "封面源地址",
-                    s.coverBase.ifBlank { "未配置" },
-                    "cover_base",
+                    "cover_base", "封面源地址", s.coverBase.ifBlank { "未配置" }, "cover_base",
                     hint = "按 <基址><标题ID>.jpg 下载封面（自动补 /）；留空只用本地容器图标",
+                    section = "地址与源",
                 ))
                 add(SettingRow(
-                    "store_url", "商店源地址",
-                    s.storeUrl.ifBlank { "未配置" },
-                    "store_url",
+                    "store_url", "商店源地址", s.storeUrl.ifBlank { "未配置" }, "store_url",
                     hint = "Dock「商店」的 store.json 地址；公网需 https，家里 NAS 可用 http://IP:端口/store.json；留空 = 未配置",
                 ))
-            }
+                add(SettingRow(
+                    "update_url", "更新源地址", s.updateUrl.ifBlank { "未配置" }, "update_url",
+                    hint = "Dock「启动器更新」用的 update.json 地址；留空 = 未配置",
+                ))
+            },
+            "联网内容、封面源、商店源与更新源",
         )
     )
 
-    // 4. 系统与高级：只保留设备测试、关于、桌面与配置备份。
+    // 5. 增强与设备
     add(
         SettingsGroup(
-            "about", "系统与高级",
+            "enhance", "增强与设备",
             buildList {
                 add(SettingRow(
-                    "root_enhance", "增强功能",
-                    if (s.rootEnhance) "开" else "关", "root_enhance",
+                    "root_enhance", "增强功能", if (s.rootEnhance) "开" else "关", "root_enhance",
                     hint = "开启后启用 HUD、性能/风扇、Wi-Fi 直控等；有系统通道时无需 Root，否则需 Root 授权；关闭后不调用任何特权",
                     section = "增强功能",
                     isSwitch = true,
                 ))
                 add(SettingRow(
-                    "root_permission", "增强授权状态",
+                    "root_permission", "授权方式",
                     when {
                         !s.rootEnhance -> "未开启 · 基础模式"
                         rootStatus == RootEnhance.Status.GRANTED -> {
@@ -360,30 +360,47 @@ fun settingsGroups(
                     hint = "按 A 检测本机可用授权方式；有系统通道自动启用，否则向 Root 管理器请求授权",
                 ))
                 add(SettingRow("root_check", "增强能力自检", "检测", "root_check", hint = "查看当前增强功能状态、所用通道与基础模式说明"))
-                add(SettingRow("pad_test", "通用手柄测试", "打开测试页", "pad_test", section = "设备测试"))
                 add(SettingRow(
-                    "update_url", "更新源地址",
-                    s.updateUrl.ifBlank { "未配置" },
-                    "update_url",
-                    hint = "Dock「启动器更新」用的 update.json 地址；留空 = 未配置",
+                    "perf_hud", "性能监控 HUD", "打开快速设置面板", "perf_hud",
+                    hint = "开关、透明度、栏位与布局；也可随时按右背键 M2",
+                    section = "快捷入口",
                 ))
-                add(SettingRow("about", "关于 / 启动器接口", null, "about"))
+                val quickCustom = if (s.quickComboKeys.isEmpty()) "自定义未设置"
+                else "自定义：${QuickCombo.format(s.quickComboKeys)}"
+                add(SettingRow(
+                    "quick_combo", "呼出快速设置", "M2 · $quickCustom", "quick_combo",
+                    hint = "同时按自定义组合键可呼出快速设置面板（需开启无障碍服务）；设置后 M2 恢复原键值；按 A 录制 / 修改",
+                ))
+                val steamCustom = if (s.steamComboKeys.isEmpty()) "自定义未设置"
+                else "自定义：${QuickCombo.format(s.steamComboKeys)}"
+                add(SettingRow(
+                    "steam_combo", "呼出 Steam 菜单", "M1 · $steamCustom", "steam_combo",
+                    hint = "仅 Moonlight 串流中生效；设置后 M1 恢复原键值；按 A 录制 / 修改",
+                ))
+                add(SettingRow(
+                    "remote_wake", "远程唤醒", "前往 Moonlight 主机管理", "remote_wake",
+                    hint = "远程唤醒地址与密钥在 Moonlight 主机管理里设置",
+                ))
+                add(SettingRow("pad_test", "通用手柄测试", "打开测试页", "pad_test", section = "设备"))
                 add(SettingRow("default_home", "设为默认桌面（主屏幕应用）", null, "default_home"))
                 add(SettingRow("home", "回到桌面", null, "home"))
-                add(SettingRow("export_cfg", "导出配置", "全部设置与文件", "export_cfg", hint = "换机时拷走这个 zip"))
-                add(SettingRow("import_cfg", "导入配置", "从备份文件恢复", "import_cfg", hint = "导入后重启生效"))
-            }
+            },
+            "增强功能、快捷入口、手柄与桌面",
         )
     )
 
-    // 5. 使用说明
+    // 6. 关于与帮助
     add(
         SettingsGroup(
-            "manual", "使用说明",
-            listOf(
-                SettingRow("manual_open", "使用说明书", "按 A 查看", "manual_open"),
-                SettingRow("version", "当前版本", versionLabel, "version", hint = "当前安装的版本号"),
-            )
+            "manual", "关于与帮助",
+            buildList {
+                add(SettingRow("manual_open", "使用说明书", "查看", "manual_open", section = "帮助与关于"))
+                add(SettingRow("version", "当前版本", versionLabel, "version", hint = "当前安装的版本号", info = true))
+                add(SettingRow("about", "关于与接口信息", null, "about"))
+                add(SettingRow("export_cfg", "导出配置", "全部设置与文件", "export_cfg", hint = "换机时拷走这个 zip", section = "备份与恢复"))
+                add(SettingRow("import_cfg", "导入配置", "从备份文件恢复", "import_cfg", hint = "导入后重启生效"))
+            },
+            "使用说明、版本、接口与配置备份",
         )
     )
 }
@@ -418,7 +435,6 @@ fun SettingsScreen(
     val hints = if (level == 0) {
         listOf(
             HintAction("▲▼", "选分类"),
-            HintAction("◀▶", "切栏"),
             HintAction("B", "返回", onClick = onBack),
             HintAction(
                 "A", "进入",
@@ -429,7 +445,7 @@ fun SettingsScreen(
     } else {
         listOf(
             HintAction("▲▼", "选项"),
-            HintAction("◀▶", "切栏"),
+            HintAction("◀", "返回分类", onClick = onBackToGroups),
             HintAction("B", "返回上一级", onClick = onBackToGroups),
             HintAction(
                 "A", "修改",
@@ -440,10 +456,10 @@ fun SettingsScreen(
     }
 
     val density = LocalDensity.current
-    // 右侧行高不统一（普通 113 / 带说明 155 / 带分区标题），用每行估算高度辅助屏外跳转。
+    // 右侧行高不统一（普通 / 带说明 / 带分区标题），用每行估算高度辅助屏外跳转。
     val rowHeightsPx = remember(rows, density) {
         rows.map { r ->
-            val h = (if (r.hint != null) ROW_H_HINT else ROW_H) + if (r.section != null) SECTION_H else 0.dp
+            val h = rowHeight(r) + if (r.section != null) SECTION_H else 0.dp
             with(density) { h.roundToPx() }
         }
     }
@@ -524,13 +540,25 @@ fun SettingsScreen(
                             } else {
                                 Spacer(Modifier.width(NAV_TEXT_X - NAV_BAR_X))
                             }
-                            Text(
-                                g.title,
-                                color = if (on) NAV_SEL_TEXT else c.text,
-                                fontSize = 31.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    g.title,
+                                    color = if (on) NAV_SEL_TEXT else c.text,
+                                    fontSize = 31.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (g.subtitle.isNotBlank()) {
+                                    Text(
+                                        g.subtitle,
+                                        color = if (on) NAV_SEL_TEXT.copy(alpha = 0.78f) else c.sub,
+                                        fontSize = 19.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -553,17 +581,17 @@ fun SettingsScreen(
                 items(rows.size) { i ->
                     val r = rows[i]
                     val isSel = i == rowIndex && level == 1
-                    val rowH = if (r.hint != null) ROW_H_HINT else ROW_H
+                    val rowH = rowHeight(r)
                     Column(Modifier.fillMaxWidth()) {
                         if (r.section != null) {
-                            // 分区标题：左侧 6×35 黑竖条，文字同一行
+                            // 分区标题：左侧 6×30 黑竖条 + 28sp 标题
                             Row(
-                                Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 8.dp),
+                                Modifier.fillMaxWidth().padding(start = 14.dp, top = 8.dp, bottom = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(Modifier.width(6.dp).height(35.dp).background(c.text))
+                                Box(Modifier.width(6.dp).height(30.dp).background(c.text))
                                 Spacer(Modifier.width(14.dp))
-                                Text(r.section, color = c.text, fontSize = 30.sp)
+                                Text(r.section, color = c.text, fontSize = 28.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                         Box(
@@ -572,8 +600,8 @@ fun SettingsScreen(
                                 .height(rowH)
                                 .drawBehind {
                                     // 先画行线（选中行会被卡片盖住），再画选中卡片：
-                                    // 外框 1052×126（比行高多出 13，上下各溢出 6.5，压住上下行线），
-                                    // 6px 渐变描边 + 1042×110 白内区，圆角 11。
+                                    // 卡片包住整行（含说明），上下各留 3 压住相邻行线；
+                                    // 渐变描边 5dp + 内白底，圆角 13。
                                     val y = size.height - 0.5f
                                     drawLine(
                                         rule,
@@ -583,19 +611,20 @@ fun SettingsScreen(
                                     )
                                     if (isSel) {
                                         val w = size.width
-                                        // 卡片对齐主行（113）中心：带说明的行说明在下方，卡片不跟着下移
-                                        val cardTop = (ROW_H.toPx() - CARD_H.toPx()) / 2f
+                                        val inset = CARD_INSET.toPx()
+                                        val h = size.height - inset * 2
                                         drawRoundRect(
                                             brush = cardEdge,
-                                            topLeft = Offset(0f, cardTop),
-                                            size = Size(w, CARD_H.toPx()),
+                                            topLeft = Offset(0f, inset),
+                                            size = Size(w, h),
                                             cornerRadius = CornerRadius(CARD_RADIUS.toPx())
                                         )
+                                        val b = CARD_BORDER.toPx()
                                         drawRoundRect(
                                             color = c.surface,
-                                            topLeft = Offset(CARD_BORDER.toPx() - 1.dp.toPx(), cardTop + 8.dp.toPx()),
-                                            size = Size(w - 2 * (CARD_BORDER.toPx() - 1.dp.toPx()), 110.dp.toPx()),
-                                            cornerRadius = CornerRadius(7.dp.toPx())
+                                            topLeft = Offset(b, inset + b),
+                                            size = Size(w - 2 * b, h - 2 * b),
+                                            cornerRadius = CornerRadius((CARD_RADIUS - CARD_BORDER).value.coerceAtLeast(0f).dp.toPx())
                                         )
                                     }
                                 }
@@ -603,7 +632,10 @@ fun SettingsScreen(
                         ) {
                             Column(Modifier.fillMaxWidth()) {
                                 Row(
-                                    Modifier.fillMaxWidth().height(ROW_H).padding(start = ROW_PAD_START, end = ROW_PAD_END),
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(if (r.hint != null) ROW_MAIN_H_HINT else ROW_H)
+                                        .padding(start = ROW_PAD_START, end = ROW_PAD_END),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
@@ -615,47 +647,64 @@ fun SettingsScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Spacer(Modifier.width(18.dp))
-                                if (r.isSwitch && (r.value == "开" || r.value == "关")) {
-                                    // 开关 74×41：开 = 蓝底白钮在右，关 = 灰底白钮在左
-                                    val on = r.value == "开"
-                                    Box(
-                                        Modifier
-                                            .width(TOGGLE_W)
-                                            .height(TOGGLE_H)
-                                            .clip(RoundedCornerShape(TOGGLE_H / 2))
-                                            .background(if (on) if (c.dark) DhBlueDark else TOGGLE_ON else dhToggleOff(c)),
-                                        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
-                                    ) {
+                                    if (r.isSwitch && (r.value == "开" || r.value == "关")) {
+                                        // 开关 74×41：开 = 蓝底白钮在右，关 = 灰底白钮在左
+                                        val on = r.value == "开"
                                         Box(
                                             Modifier
-                                                .padding(horizontal = 4.dp)
-                                                .size(33.dp)
-                                                .clip(RoundedCornerShape(17.dp))
-                                                .background(Color.White)
-                                        )
-                                    }
-                                    } else if (r.value != null) {
-                                        Text(
-                                            r.value,
-                                            color = blue(c),
-                                            fontSize = 32.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 520.dp),
-                                            textAlign = TextAlign.End
-                                        )
+                                                .width(TOGGLE_W)
+                                                .height(TOGGLE_H)
+                                                .clip(RoundedCornerShape(TOGGLE_H / 2))
+                                                .background(if (on) if (c.dark) DhBlueDark else TOGGLE_ON else dhToggleOff(c)),
+                                            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .padding(horizontal = 4.dp)
+                                                    .size(33.dp)
+                                                    .clip(RoundedCornerShape(17.dp))
+                                                    .background(Color.White)
+                                            )
+                                        }
+                                    } else if (r.value != null || !r.info) {
+                                        if (r.value != null) {
+                                            Text(
+                                                r.value,
+                                                color = when {
+                                                    r.danger -> danger(c)
+                                                    r.info -> c.sub
+                                                    else -> blue(c)
+                                                },
+                                                fontSize = if (r.info) 28.sp else 30.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = 520.dp),
+                                                textAlign = TextAlign.End
+                                            )
+                                        }
+                                        if (!r.info) {
+                                            // 可修改 / 可跳转行统一在右侧加一个箭头；只读信息行不画。
+                                            Text(
+                                                "›",
+                                                color = if (r.danger) danger(c) else blue(c),
+                                                fontSize = 34.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.padding(start = 8.dp)
+                                            )
+                                        }
                                     }
                                 }
                                 if (r.hint != null) {
                                     Text(
                                         r.hint,
                                         color = c.sub,
-                                        fontSize = 26.sp,
-                                        maxLines = 1,
+                                        fontSize = 24.sp,
+                                        lineHeight = 32.sp,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .padding(start = ROW_PAD_START, end = ROW_PAD_END)
-                                            .padding(top = 8.dp)
+                                            .padding(top = 2.dp, bottom = 4.dp)
                                     )
                                 }
                             }

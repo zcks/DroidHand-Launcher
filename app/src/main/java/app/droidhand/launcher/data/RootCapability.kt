@@ -17,27 +17,27 @@ object RootCapability {
     /** 需要增强后端的功能失败时给用户的统一引导。 */
     fun requirement(): String =
         if (!RootEnhance.enabled) {
-            "需要开启增强功能（设置 → 系统与高级 → 增强功能）"
+            "需要开启增强功能（设置 → 增强与设备 → 增强功能）"
         } else if (RootEnhance.backendNow() == PrivilegeKind.NONE) {
-            "需要 Root 授权或系统通道（设置 → 系统与高级 → 增强授权状态）"
+            "需要 Root 授权或系统通道（设置 → 增强与设备 → 授权方式）"
         } else {
-            "当前特权后端不可用，请到 设置 → 系统与高级 重新检测"
+            "当前特权后端不可用，请到 设置 → 增强与设备 重新检测"
         }
 
     /** 把 su 的原始错误翻译成用户能看懂的中文说明（已包含动作名称）。 */
     fun friendly(raw: String?, action: String): String {
         if (!RootEnhance.enabled) {
-            return "${action}失败：增强功能已关闭。请到 设置 → 系统与高级 开启「增强功能」后重试。"
+            return "${action}失败：增强功能已关闭。请到 设置 → 增强与设备 开启「增强功能」后重试。"
         }
         val t = raw.orEmpty().trim()
         return when {
             t.contains("Permission denied", ignoreCase = true) ||
                 t.contains("error=13", ignoreCase = true) ||
                 t.contains("not allowed", ignoreCase = true) ->
-                "${action}失败：没有 Root 权限。请先在 Root 管理器（Magisk / KernelSU / APatch）里给「DroidHand」授权（或到 设置 → 系统与高级 → Root 授权状态 请求授权）；也可改用机身电源键或系统电源菜单。"
+                "${action}失败：没有 Root 权限。请先在 Root 管理器（Magisk / KernelSU / APatch）里给「DroidHand」授权（或到 设置 → 增强与设备 → 授权方式 请求授权）；也可改用机身电源键或系统电源菜单。"
             t.contains("not found", ignoreCase = true) || t.contains("No such file", ignoreCase = true) ->
                 "${action}失败：本机没有 su 命令（未安装 Root 管理器）。可继续使用基础功能，或改用机身电源键 / 系统电源菜单完成$action。"
-            t.isBlank() -> "${action}失败：没有获得授权（或增强功能已关闭）。可到 设置 → 系统与高级 检查，或改用机身电源键 / 系统电源菜单。"
+            t.isBlank() -> "${action}失败：没有获得授权（或增强功能已关闭）。可到 设置 → 增强与设备 检查，或改用机身电源键 / 系统电源菜单。"
             else -> "${action}失败：$t"
         }
     }

@@ -200,7 +200,7 @@ internal class ShopController(
         toast(ctx, "已取消下载")
     }
 
-    /** 未配置商店源时：跳到 设置 → 联网与隐私 → 商店源地址。 */
+    /** 未配置商店源时：跳到 设置 → 联网与更新 → 商店源地址。 */
     fun openStoreSourceSetting() {
         val groups = settingsGroups(Store.state.value)
         val gi = groups.indexOfFirst { it.id == "net" }.coerceAtLeast(0)

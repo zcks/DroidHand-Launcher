@@ -538,7 +538,7 @@ internal fun AppKeyRouterEffect(
     }
 }
 
-/** 全局面板「全部设置」入口：刷新跳转回调并消费冷启动时的待处理请求。 */
+/** 全局面板「系统设置」入口：刷新跳转回调并消费冷启动时的待处理请求。 */
 @Composable
 internal fun OpenSettingsEffect(pageState: MutableState<Page>, settingsUi: SettingsUiState) {
     KeyRouter.openSettings = {

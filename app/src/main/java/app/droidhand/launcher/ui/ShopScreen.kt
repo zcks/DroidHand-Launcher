@@ -82,7 +82,7 @@ internal fun ShopScreen(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     when {
-                        !configured -> "未配置商店源 · 去 设置 → 联网与隐私 填写"
+                        !configured -> "未配置商店源 · 去 设置 → 联网与更新 填写"
                         catalog != null -> "${catalog.name} · 共 ${all.size} 个游戏"
                         else -> Store.state.value.storeUrl
                     },
@@ -109,7 +109,7 @@ internal fun ShopScreen(
         when {
             !configured -> ShopNotice(
                 title = "还没有配置商店源",
-                body = "在 设置 → 联网与隐私 → 商店源地址 填写商店清单地址（如 http://192.168.x.x:5012/store.json）。\n配置后这里会列出服务器上的游戏，可直接下载到 DroidHand 文件夹。",
+                body = "在 设置 → 联网与更新 → 商店源地址 填写商店清单地址（如 http://192.168.x.x:5012/store.json）。\n配置后这里会列出服务器上的游戏，可直接下载到 DroidHand 文件夹。",
                 action = "去设置商店源" to onOpenSettings,
                 c = c,
                 modifier = Modifier.weight(1f),
@@ -123,7 +123,7 @@ internal fun ShopScreen(
             }
             error != null && catalog == null -> ShopNotice(
                 title = "加载商店失败",
-                body = "$error\n可在 设置 → 联网与隐私 → 商店源地址 修改",
+                body = "$error\n可在 设置 → 联网与更新 → 商店源地址 修改",
                 action = "按 A 重试" to onRefresh,
                 c = c,
                 modifier = Modifier.weight(1f),

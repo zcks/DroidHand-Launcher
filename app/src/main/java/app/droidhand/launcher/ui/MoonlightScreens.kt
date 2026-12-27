@@ -687,7 +687,7 @@ fun HostsHubScreen(
             ) {
                 Text("Dock 手柄图标  ›  宿主总览  ›  Moonlight 主机管理", color = c.sub, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.weight(1f))
-                Text("手柄测试：设置 → 系统与高级 → 通用手柄测试", color = c.sub, fontSize = 18.sp, maxLines = 1)
+                Text("手柄测试：设置 → 增强与设备 → 通用手柄测试", color = c.sub, fontSize = 18.sp, maxLines = 1)
             }
             Spacer(Modifier.height(12.dp))
         }

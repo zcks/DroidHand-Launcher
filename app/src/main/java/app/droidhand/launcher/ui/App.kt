@@ -47,6 +47,7 @@ import app.droidhand.launcher.data.matchesSearch
 import app.droidhand.launcher.data.UiIdle
 import kotlinx.coroutines.launch
 import java.io.File
+import app.droidhand.launcher.data.QuickCombo
 
 @Composable
 fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false, startPage: Page = Page.HOME) {
@@ -400,6 +401,7 @@ private fun AppRoot(
     settingsCtrl.versionLabelText = { versionLabel }
     settingsCtrl.hideIme = hideIme
     settingsCtrl.scrapeIntro = { g, force -> infoCtrl.scrapeIntro(g, force) }
+    settingsCtrl.openMoonlight = { moonCtrl.openMoonlightHosts(fromHosts = false, backTo = Page.SETTINGS) }
     infoCtrl.homeTilesProvider = { homeTiles }
     shellCtrl.modalUpNow = { modalUpNow }
 
@@ -418,7 +420,7 @@ private fun AppRoot(
         shellCtrl.goHomeFromAnywhere()
     }
 
-    // 全局快速设置面板里点「全部设置」：跳到设置页（面板先关）；冷启动时面板先把请求记在
+    // 全局快速设置面板里点「系统设置」：跳到设置页（面板先关）；冷启动时面板先把请求记在
     // KeyRouter.pendingOpenSettings，前端组合起来后消费。
     OpenSettingsEffect(pageState, settingsUi)
 
@@ -458,6 +460,10 @@ private fun AppRoot(
     // 空闲屏保与自动熄屏。
     IdleSaverEffect(ctx, settings, lockUi, overlays, page, modalUpNow)
 
+    // 自定义组合键录制弹层打开时，通知无障碍服务暂停组合键 / 背键拦截。
+    LaunchedEffect(modal) {
+        QuickCombo.capturing = modal is OverlayState.ComboCapture
+    }
     BackHandler(enabled = true) {
         if (lockOpen) {
             if (!lockFade) keyHandler.lockPress(android.view.KeyEvent.KEYCODE_BACK)
@@ -493,6 +499,8 @@ private fun AppRoot(
             modal = (modal as OverlayState.Uninstall).under
         } else if (modal is OverlayState.SaveRestore) {
             modal = (modal as OverlayState.SaveRestore).under
+        } else if (modal is OverlayState.ComboCapture) {
+            modal = null
         } else if (modal != null) {
             // 其余已收敛弹层（确认框 / 通知 / 关于 / 说明书 / 统计 / 存储 / 电源一级 / 用户弹层 / 软件信息）：B/BACK 直接关闭。
             modal = null

@@ -23,6 +23,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import app.droidhand.launcher.data.BackShotGesture
 import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.HomeKeyMonitor
@@ -32,6 +33,7 @@ import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.PadAxes
 import app.droidhand.launcher.data.ScanLog
 import app.droidhand.launcher.data.ScreenshotAccessibility
+import app.droidhand.launcher.data.ScreenShot
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.StreamState
 import app.droidhand.launcher.data.UiIdle
@@ -67,7 +69,7 @@ class MainActivity : ComponentActivity() {
         ScanLog.init(applicationContext)
         aliveInstances.incrementAndGet()
         KeyLog.write("act onCreate handler=${KeyRouter.handler != null} armed=${KeyRouter.armed}")
-        // 全局快速设置面板里点「全部设置」冷启动本页：先记下，前端组合起来后跳设置页。
+        // 全局快速设置面板里点「系统设置」冷启动本页：先记下，前端组合起来后跳设置页。
         if (intent?.getBooleanExtra("open_settings", false) == true) {
             intent.removeExtra("open_settings")
             KeyRouter.pendingOpenSettings = true
@@ -247,13 +249,34 @@ class MainActivity : ComponentActivity() {
         private val aliveInstances = java.util.concurrent.atomic.AtomicInteger(0)
     }
 
-    /** 前端键处理（不依赖 Compose 焦点）：弹层打开时焦点可能丢失；BACK 完全交还系统默认。 */
+    /** 双击 BACK 截图（先吞后补版）：单按延迟补发返回，双击两下都不返回只截图。 */
+    private val backShot = BackShotGesture(
+        onSingleBack = { replaySingleBack() },
+        onDoubleBack = { ScreenShot.capture(applicationContext, "act-back") },
+    )
+
+    /** 把被吞掉的第一下 BACK 重新交给原键处理链（等价于用户按了一次 BACK）。 */
+    private fun replaySingleBack() {
+        val now = SystemClock.uptimeMillis()
+        KeyLog.write("act BACK single -> replay")
+        deliverNormalKey(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0))
+        deliverNormalKey(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0))
+    }
+
+    /** 前端键处理（不依赖 Compose 焦点）：弹层打开时焦点可能丢失；BACK 单按保持默认。 */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         UiIdle.poke()
         // 刚从上位机游戏退回来时，手柄上可能还排着按键（退回首页那一下，或者手指没松开）。
         // 这些事件落到主页上就会"点到背后的软件"、把游戏又启动一次，所以先静默 500ms。
         if (SystemClock.uptimeMillis() < keyGuardUntil) {
             return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (PadKeyCapture.active || app.droidhand.launcher.data.QuickCombo.capturing) {
+                backShot.reset()
+                return deliverNormalKey(event)
+            }
+            return backShot.handle(event)
         }
         return deliverNormalKey(event)
     }
@@ -361,7 +384,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         KeyLog.write("act onNewIntent action=${intent.action}")
-        // 全局快速设置面板点「全部设置」带过来的请求：直接跳设置页。
+        // 全局快速设置面板点「系统设置」带过来的请求：直接跳设置页。
         if (intent.getBooleanExtra("open_settings", false)) {
             intent.removeExtra("open_settings")
             val h = KeyRouter.openSettings

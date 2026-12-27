@@ -25,7 +25,7 @@ object KeyRouter {
     @Volatile
     var homeShortPress: (() -> Unit)? = null
 
-    /** 全局快速设置面板里点「全部设置」：请求启动器前端跳到设置页（前端组合在时直接调用）。 */
+    /** 全局快速设置面板里点「系统设置」：请求启动器前端跳到设置页（前端组合在时直接调用）。 */
     @Volatile
     var openSettings: (() -> Unit)? = null
 

@@ -1147,6 +1147,17 @@ internal fun AppTopOverlays(host: RenderHost) {
         )
     }
 
+    (modal as? OverlayState.ComboCapture)?.let { m ->
+        ComboCaptureOverlay(
+            target = m.target,
+            keys = m.keys,
+            pressed = m.pressed,
+            onSave = { settingsCtrl.saveComboCapture() },
+            onClear = { settingsCtrl.clearComboCapture() },
+            onCancel = { modal = null },
+        )
+    }
+
     (modal as? OverlayState.Diag)?.let { m ->
         NoticeOverlay(title = m.title, message = m.text, onClose = { modal = null })
     }

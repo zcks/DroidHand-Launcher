@@ -22,6 +22,7 @@ import app.droidhand.launcher.data.SaveBackup
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
+import app.droidhand.launcher.data.QuickCombo
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.UiIdle
 import kotlinx.coroutines.CoroutineScope
@@ -302,6 +303,14 @@ internal class AppKeyHandler(
             keyConsumed.remove(code)
             return true
         }
+        // 自定义组合键录制弹层：松开事件只用来把键从"当前按住"里移除。
+        if (modal is OverlayState.ComboCapture && ev.type == KeyEventType.KeyUp) {
+            val m = modal as OverlayState.ComboCapture
+            val next = m.pressed - code
+            if (next != m.pressed) modal = m.copy(pressed = next)
+            keyConsumed.remove(code)
+            return true
+        }
         // 长按重复 KeyDown：方向键保留（列表滚动/滑条），确认/返回等动作键忽略，
         // 避免弹层被第一次按下关闭后 repeat 落到下层页面重复启动/确认。
         if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount > 0) {
@@ -385,6 +394,37 @@ internal class AppKeyHandler(
                     }
                 }
                 k == Key.ButtonB || k == Key.Escape || ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_BACK -> modal = m.under
+                else -> Unit
+            }
+            return true
+        }
+        // 自定义呼出组合键录制弹层：A 保存 / B 取消 / X 清除；其余键（除保留键）实时录入，
+        // 同时按住 2~3 个键即成为候选组合。录制期间按键全部由弹层独占。
+        if (modal is OverlayState.ComboCapture) {
+            val m = modal as OverlayState.ComboCapture
+            val capCode = ev.nativeKeyEvent.keyCode
+            val capBack = k == Key.ButtonB || k == Key.Escape || capCode == android.view.KeyEvent.KEYCODE_BACK
+            val capClear = k == Key.ButtonX
+            val capSave = capCode != android.view.KeyEvent.KEYCODE_BUTTON_START &&
+                (k == Key.ButtonA || k == Key.DirectionCenter || k == Key.Enter ||
+                    k == Key.NumPadEnter || k == Key.Spacebar)
+            when {
+                capBack -> {
+                    sfx.play(Slot.BACK)
+                    modal = null
+                }
+                capClear -> settingsCtrl.clearComboCapture()
+                capSave -> settingsCtrl.saveComboCapture()
+                ev.nativeKeyEvent.repeatCount == 0 && !QuickCombo.isReserved(capCode) -> {
+                    val startFresh = m.pressed.isEmpty()
+                    val pressed = (m.pressed + capCode).distinct().take(QuickCombo.MAX_KEYS)
+                    val keys = when {
+                        pressed.size >= QuickCombo.MIN_KEYS -> pressed
+                        startFresh -> emptyList()
+                        else -> m.keys
+                    }
+                    modal = m.copy(keys = keys, pressed = pressed)
+                }
                 else -> Unit
             }
             return true

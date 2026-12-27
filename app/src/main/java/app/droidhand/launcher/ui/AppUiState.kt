@@ -187,6 +187,12 @@ internal sealed interface OverlayState {
     data class Diag(val title: String, val text: String) : OverlayState
     /** 关于弹层。 */
     data object About : OverlayState
+    /** 自定义呼出组合键录制弹层：target = quick（快速设置）/ steam（串流 Steam 菜单）。 */
+    data class ComboCapture(
+        val target: String,
+        val keys: List<Int> = emptyList(),
+        val pressed: List<Int> = emptyList(),
+    ) : OverlayState
     /** 首启 3 步向导：step 0 欢迎 / 1 联网与隐私 / 2 准备就绪；sel 为当步焦点。 */
     data class Setup(val step: Int = 0, val sel: Int = 0) : OverlayState
     /** 使用说明书弹层（scroll 是窗口顶行）。 */

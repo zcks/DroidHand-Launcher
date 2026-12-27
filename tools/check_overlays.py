@@ -45,6 +45,7 @@ SEALED_OVERLAYS = [
     "SaveRestore",
     "Diag",
     "About",
+    "ComboCapture",
     "Setup",
     "Manual",
     "Stats",

@@ -142,11 +142,11 @@ internal class LibraryController(
         }
         val s = Store.state.value
         if (!s.netCover) {
-            toast(ctx, "「联网获取封面」已关闭：请先在 设置 → 联网与隐私 开启")
+            toast(ctx, "「联网获取封面」已关闭：请先在 设置 → 联网与更新 开启")
             return
         }
         if (s.coverBase.isBlank()) {
-            toast(ctx, "还没配置封面源地址（设置 → 联网与隐私）")
+            toast(ctx, "还没配置封面源地址（设置 → 联网与更新）")
             return
         }
         AutoCovers.invalidate(ctx, ids)

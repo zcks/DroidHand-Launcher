@@ -460,7 +460,7 @@ internal class InfoController(
             editUpdate {
                 it.copy(
                     kind = "fail",
-                    err = "未配置更新源\n\n请在 设置 → 系统与高级 → 更新源地址 填写 update.json 的完整 https 地址（例如项目主页给出的地址）。",
+                    err = "未配置更新源\n\n请在 设置 → 联网与更新 → 更新源地址 填写 update.json 的完整 https 地址（例如项目主页给出的地址）。",
                     sel = 0,
                 )
             }

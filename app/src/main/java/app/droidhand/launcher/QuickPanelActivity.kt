@@ -73,16 +73,22 @@ class QuickPanelActivity : ComponentActivity() {
         }
 
         /** 从无障碍服务拉起面板；失败只记日志不抛。 */
-        fun show(ctx: Context): Boolean = runCatching {
+        fun show(ctx: Context, openHud: Boolean = false): Boolean = runCatching {
             val i = Intent(ctx, QuickPanelActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
             )
+            if (openHud) i.putExtra(EXTRA_OPEN_HUD, true)
             ctx.startActivity(i)
             true
         }.getOrElse {
             KeyLog.write("global panel start fail=${it.message}")
             false
         }
+
+        /** 从设置 → 增强与设备 → 性能监控 HUD 打开：直接进入「性能监控」二级页。 */
+        fun showHud(ctx: Context): Boolean = show(ctx, openHud = true)
+
+        const val EXTRA_OPEN_HUD = "open_hud"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -133,7 +139,10 @@ class QuickPanelActivity : ComponentActivity() {
                     if (f.isFile) f.absolutePath else null
                 }
                 DroidHandTheme(settings.dark, settings.fontPath, symbols) {
-                    GlobalQuickPanel(this@QuickPanelActivity)
+                    GlobalQuickPanel(
+                        this@QuickPanelActivity,
+                        openHud = intent?.getBooleanExtra(EXTRA_OPEN_HUD, false) == true,
+                    )
                 }
             }
         }

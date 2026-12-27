@@ -30,7 +30,7 @@ import app.droidhand.launcher.data.StorageReport
 import app.droidhand.launcher.data.StorageUsage
 
 /**
- * 存储与数据弹层（设置 → 宿主与数据 → 存储与数据）。
+ * 存储与数据弹层（设置 → 游戏与宿主 → 存储与数据）。
  *
  * 纯展示、不处理硬件按键：▲▼ 选行 / A 清理 / B 关闭由 App.kt 的 dispatchKey 处理；
  * 本组件只把点按/确认回调 [onPick]、关闭回调 [onClose] 交给调用方，
