@@ -52,6 +52,7 @@ data class LaunchCoverSpec(
     val hostLabel: String,
     val cancelHint: String,
     val dark: Boolean,
+    val pureBlack: Boolean = false,
     val uiScale: Float = 1f,
     val fontScale: Float = 1f,
 )
@@ -464,8 +465,16 @@ private class LaunchCoverView(
     private val spec: LaunchCoverSpec,
     private val onCancel: () -> Unit,
 ) : View(ctx) {
-    private val bgColor = if (spec.dark) 0xFF1A1A1A.toInt() else 0xFFECECEC.toInt()
-    private val surfaceColor = if (spec.dark) 0xFF2C2C2C.toInt() else 0xFFFFFFFF.toInt()
+    private val bgColor = when {
+        spec.pureBlack -> 0xFF000000.toInt()
+        spec.dark -> 0xFF1A1A1A.toInt()
+        else -> 0xFFECECEC.toInt()
+    }
+    private val surfaceColor = when {
+        spec.pureBlack -> 0xFF0D0D0D.toInt()
+        spec.dark -> 0xFF2C2C2C.toInt()
+        else -> 0xFFFFFFFF.toInt()
+    }
     private val textColor = if (spec.dark) 0xFFEDEDED.toInt() else 0xFF1B1B1B.toInt()
     private val subColor = if (spec.dark) 0xFF9C9C9C.toInt() else 0xFF6B6B6B.toInt()
     private val titleColor = if (spec.dark) 0xFF56C4DE.toInt() else 0xFF1B1B1B.toInt()

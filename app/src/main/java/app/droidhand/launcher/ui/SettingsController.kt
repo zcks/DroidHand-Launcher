@@ -10,6 +10,7 @@ import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.Liveness
+import app.droidhand.launcher.data.LockGate
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.PowerCtl
 import app.droidhand.launcher.data.QuickCombo
@@ -113,6 +114,7 @@ internal class SettingsController(
             "lock_on_wake" -> {
                 val on = !s.lockOnWake
                 Store.update { it.copy(lockOnWake = on) }
+                if (!on) LockGate.clearPending()
                 toast(ctx, if (on) "已开启：熄屏后再亮屏时锁屏" else "已关闭：亮屏时不再弹出锁屏")
             }
             "unlock_taps" -> {
@@ -120,15 +122,10 @@ internal class SettingsController(
                 Store.update { it.copy(unlockTaps = next) }
                 toast(ctx, "解锁需按同一按键或点击屏幕 $next 次")
             }
-            "idle_saver" -> {
-                val next = nextStep(s.idleSaverMin, IDLE_SAVER_STEPS)
-                Store.update { it.copy(idleSaverMin = next) }
-                toast(ctx, if (next == 0) "已关闭空闲屏保" else "无操作 ${next} 分钟后进入时钟屏保")
-            }
             "sleep_timer" -> {
-                val next = nextStep(s.sleepTimerMin, SLEEP_TIMER_STEPS)
-                Store.update { it.copy(sleepTimerMin = next) }
-                toast(ctx, if (next == 0) "已关闭自动熄屏" else "无操作 ${next} 分钟后自动熄屏")
+                val next = nextStep(s.sleepTimerSec, app.droidhand.launcher.data.SLEEP_TIMER_STEPS)
+                Store.update { it.copy(sleepTimerSec = next) }
+                toast(ctx, "无操作 ${sleepTimerLabel(next)}后自动熄屏")
             }
             "root_enhance" -> {
                 val on = !s.rootEnhance
@@ -200,7 +197,16 @@ internal class SettingsController(
             "lock_gear" -> {
                 Store.update { it.copy(lockGear = !it.lockGear) }
             }
-            "dark" -> Store.update { it.copy(dark = !it.dark) }
+            "dark" -> Store.update {
+                // 关掉深色主题时一并关闭 AMOLED 纯黑，避免出现「浅色 + 纯黑」的无效组合。
+                val next = !it.dark
+                it.copy(dark = next, pureBlack = if (next) it.pureBlack else false)
+            }
+            "pure_black" -> {
+                val on = !s.pureBlack
+                Store.update { it.copy(pureBlack = on, dark = if (on) true else it.dark) }
+                toast(ctx, if (on) "已开启 AMOLED 纯黑" else "已关闭 AMOLED 纯黑")
+            }
             "net_cover" -> {
                 val on = !s.netCover
                 Store.update { it.copy(netCover = on) }
@@ -214,6 +220,9 @@ internal class SettingsController(
             "perf_hud" -> {
                 // 打开快速设置面板并直接进入「性能监控」二级页。
                 if (!QuickPanelActivity.showHud(ctx)) toast(ctx, "打不开快速设置面板")
+            }
+            "quick_layout" -> {
+                overlays.modal.value = OverlayState.QuickLayout()
             }
             "remote_wake" -> openMoonlight()
             "quick_combo" -> {

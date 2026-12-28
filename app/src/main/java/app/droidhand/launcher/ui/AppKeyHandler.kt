@@ -23,6 +23,7 @@ import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.QuickCombo
+import app.droidhand.launcher.data.QuickRowConfig
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.UiIdle
 import kotlinx.coroutines.CoroutineScope
@@ -221,9 +222,6 @@ internal class AppKeyHandler(
     private var lockFade: Boolean
         get() = lockUi.lockFade.value
         set(v) { lockUi.lockFade.value = v }
-    private var idleSaverOpen: Boolean
-        get() = lockUi.idleSaverOpen.value
-        set(v) { lockUi.idleSaverOpen.value = v }
     private val homeTilesLive get() = live.homeTiles
     private val settingsLive get() = live.settings
     private val groupsLive get() = live.groups
@@ -232,7 +230,7 @@ internal class AppKeyHandler(
     /** 由组合层刷新：游玩统计行数（仅用于 Stats 弹层滚动上限）。 */
     var statsListSize: Int = 0
     private val modalUpNow: Boolean
-        get() = topOverlayUp(lockOpen, modal, launchOverlay, idleSaverOpen, libSelect, pinItem)
+        get() = topOverlayUp(lockOpen, modal, launchOverlay, libSelect, album.albumSelect.value, pinItem)
 
     /** 锁屏的一次按键（手柄键值或触摸 -100）：同键连续 N 次解锁（N = settings.unlockTaps）。 */
     fun lockPress(code: Int) {
@@ -353,12 +351,6 @@ internal class AppKeyHandler(
         val right = k == Key.DirectionRight
         val up = k == Key.DirectionUp
         val down = k == Key.DirectionDown
-        // 空闲屏保接管任意按键：任意按一下只负责唤醒，不穿透到背后的页面。
-        if (idleSaverOpen) {
-            idleSaverOpen = false
-            UiIdle.poke()
-            return true
-        }
         // 改名弹层：文字输入交给系统输入法（内置手柄键盘已移除），
         // 手柄按键在这里一律吞掉，避免方向键/AB 穿透到底层页面。
         if (modal is OverlayState.Rename && launchOverlay == null) return true
@@ -902,12 +894,67 @@ internal class AppKeyHandler(
             }
             return true
         }
+        // 快速设置项目配置：选行 / 显示隐藏 / 上下移动 / X 恢复默认 / B 返回。
+        if (modal is OverlayState.QuickLayout) {
+            val m = modal as OverlayState.QuickLayout
+            val order = QuickRowConfig.normalizeOrder(settings.quickRowOrder)
+            val hidden = QuickRowConfig.normalizeHidden(settings.quickRowHidden)
+            val rows = QuickItems.configRows(order)
+            val cur = m.index.coerceIn(0, rows.lastIndex.coerceAtLeast(0))
+            val rowId = rows.getOrNull(cur)?.id
+            when {
+                up -> {
+                    sfx.play(Slot.MOVE)
+                    modal = m.copy(index = (cur - 1).coerceAtLeast(0))
+                }
+                down -> {
+                    sfx.play(Slot.MOVE)
+                    modal = m.copy(index = (cur + 1).coerceAtMost(rows.lastIndex.coerceAtLeast(0)))
+                }
+                okKey && rowId != null -> {
+                    val nh = QuickRowConfig.toggleHidden(order, hidden, rowId)
+                    if (nh == null) {
+                        toast(ctx, "至少保留 1 项可见")
+                    } else {
+                        sfx.play(Slot.CONFIRM)
+                        Store.update { it.copy(quickRowHidden = nh) }
+                    }
+                }
+                left && cur > 0 -> {
+                    sfx.play(Slot.MOVE)
+                    Store.update { it.copy(quickRowOrder = QuickRowConfig.moveOrder(order, cur, cur - 1)) }
+                    modal = m.copy(index = cur - 1)
+                }
+                right && cur < rows.lastIndex -> {
+                    sfx.play(Slot.MOVE)
+                    Store.update { it.copy(quickRowOrder = QuickRowConfig.moveOrder(order, cur, cur + 1)) }
+                    modal = m.copy(index = cur + 1)
+                }
+                xKey -> {
+                    sfx.play(Slot.CONFIRM)
+                    Store.update {
+                        it.copy(
+                            quickRowOrder = QuickRowConfig.DEFAULT_ORDER,
+                            quickRowHidden = QuickRowConfig.DEFAULT_HIDDEN,
+                        )
+                    }
+                    modal = m.copy(index = 0)
+                    toast(ctx, "已恢复默认快速设置")
+                }
+                backKey || yKey -> {
+                    sfx.play(Slot.BACK)
+                    modal = null
+                }
+                else -> Unit
+            }
+            return true
+        }
 
         val pageHandled: Boolean = when (page) {
             Page.HOME -> {
                 if (zone == Zone.TILES) {
                     when {
-                        left -> {
+                        left || lbKey -> {
                             if (homeTilesLive.value.isNotEmpty()) {
                                 val nx = (tileIndex - 1).coerceAtLeast(0)
                                 if (nx != tileIndex) {
@@ -915,7 +962,7 @@ internal class AppKeyHandler(
                                 }
                             }
                         }
-                        right -> {
+                        right || rbKey -> {
                             if (homeTilesLive.value.isNotEmpty()) {
                                 val nx = (tileIndex + 1).coerceAtMost(homeTilesLive.value.lastIndex)
                                 if (nx != tileIndex) {
@@ -979,10 +1026,10 @@ internal class AppKeyHandler(
                     }
                 } else {
                     when {
-                        left -> {
+                        left || lbKey -> {
                             barIndex = (barIndex - 1 + HOME_BAR.size) % HOME_BAR.size
                         }
-                        right -> {
+                        right || rbKey -> {
                             barIndex = (barIndex + 1) % HOME_BAR.size
                         }
                         up -> {
@@ -1179,11 +1226,16 @@ internal class AppKeyHandler(
                 // 排序/筛选/存储面板打开时：左右（上下）切 8 个选项、A 应用、B 关闭。
                 if (modal is OverlayState.AlbumSelect) {
                     val m = modal as OverlayState.AlbumSelect
+                    val total = album.albumFolders.value.size + 1
                     when {
-                        left || up -> modal = m.copy(sel = (m.sel - 1 + 8) % 8)
-                        right || down -> modal = m.copy(sel = (m.sel + 1) % 8)
-                        okKey -> albumCtrl.pickSel(m.sel)
-                        backKey || xKey -> modal = if (m.pickAvatar) OverlayState.AlbumPickAvatar else null
+                        left || up -> modal = m.copy(page = 1, folderIndex = (m.folderIndex - 1 + total) % total)
+                        right || down -> modal = m.copy(page = 1, folderIndex = (m.folderIndex + 1) % total)
+                        okKey -> {
+                            if (m.folderIndex <= 0) albumCtrl.showAllFolders()
+                            else album.albumFolders.value.getOrNull(m.folderIndex - 1)?.let { albumCtrl.toggleFolder(it) }
+                        }
+                        xKey -> albumCtrl.showAllFolders()
+                        backKey -> albumCtrl.closeFolders()
                         else -> return false
                     }
                     return true
@@ -1191,7 +1243,7 @@ internal class AppKeyHandler(
                 // 选项弹层打开时：上下选、A 执行、B/BACK 关闭，其它键吞掉。
                 if (modal is OverlayState.AlbumMenu) {
                     val m = modal as OverlayState.AlbumMenu
-                    val items = albumMenuItems(albumShots.getOrNull(m.viewing?.index ?: albumIndex))
+                    val items = albumMenuItems(albumShots.getOrNull(m.viewing?.index ?: albumIndex), m.batch)
                     when {
                         up -> modal = m.copy(index = (m.index - 1 + items.size) % items.size)
                         down -> modal = m.copy(index = (m.index + 1) % items.size)
@@ -1203,76 +1255,122 @@ internal class AppKeyHandler(
                 }
                 if (modal is OverlayState.AlbumViewing) {
                     val m = modal as OverlayState.AlbumViewing
+                    val shotNow = albumShots.getOrNull(m.index)
+                    val videoActive = shotNow?.isVideo == true && album.videoUri.value == shotNow.uri
                     when {
                         left -> {
-                            if (m.index > 0) {
+                            if (videoActive) {
+                                if (album.videoPrepared.value) albumCtrl.seekVideoBy(-5_000L)
+                            } else if (m.index > 0) {
                                 modal = m.copy(index = m.index - 1)
                                 albumIndex = m.index - 1
                             }
                         }
                         right -> {
-                            if (m.index < total - 1) {
+                            if (videoActive) {
+                                if (album.videoPrepared.value) albumCtrl.seekVideoBy(5_000L)
+                            } else if (m.index < total - 1) {
                                 modal = m.copy(index = m.index + 1)
                                 albumIndex = m.index + 1
                             }
                         }
                         okKey -> {
-                            val shot = albumShots.getOrNull(m.index)
                             if (m.pickAvatar) {
-                                albumCtrl.confirmAvatarShot(shot)
-                            } else if (shot != null && shot.isVideo) {
-                                albumCtrl.play(shot)
+                                albumCtrl.confirmAvatarShot(shotNow)
+                            } else if (shotNow != null && shotNow.isVideo) {
+                                if (album.videoUri.value == shotNow.uri) albumCtrl.toggleVideoPlay()
+                                else albumCtrl.startVideo(shotNow)
+                                sfx.play(Slot.CONFIRM)
                             } else {
-                                modal = if (m.pickAvatar) OverlayState.AlbumPickAvatar else null
+                                modal = null
                             }
                         }
                         menuKey -> {
-                            if (!m.pickAvatar) modal = OverlayState.AlbumMenu(index = 0, viewing = m)
+                            if (!m.pickAvatar) {
+                                if (videoActive) albumCtrl.pauseVideo()
+                                modal = OverlayState.AlbumMenu(index = 0, viewing = m)
+                            }
                         }
                         backKey -> {
+                            albumCtrl.stopVideo()
                             modal = if (m.pickAvatar) OverlayState.AlbumPickAvatar else null
                         }
                         else -> return false
                     }
                 } else {
                     val inPickAvatar = modal is OverlayState.AlbumPickAvatar
-                    when {
-                        left -> {
-                            if (total > 0) albumIndex = (albumIndex - 1).coerceAtLeast(0)
+                    val selecting = album.albumSelect.value
+                    if (album.albumRailFocused.value) {
+                        val row = album.albumRailIndex.value.coerceIn(0, ALBUM_RAIL_ROWS - 1)
+                        when {
+                            up -> album.albumRailIndex.value = (row - 1 + ALBUM_RAIL_ROWS) % ALBUM_RAIL_ROWS
+                            down -> album.albumRailIndex.value = (row + 1) % ALBUM_RAIL_ROWS
+                            okKey -> albumCtrl.activateRailRow(row)
+                            left -> albumCtrl.cycleRailRow(row, -1)
+                            right -> albumCtrl.cycleRailRow(row, 1)
+                            backKey || yKey -> albumCtrl.collapseRail()
+                            else -> Unit
                         }
-                        right -> {
-                            if (total > 0) albumIndex = (albumIndex + 1).coerceAtMost(total - 1)
-                        }
-                        up -> {
-                            if (total > 0) albumIndex = (albumIndex - ALBUM_COLS).coerceAtLeast(0)
-                        }
-                        down -> {
-                            if (total > 0) albumIndex = (albumIndex + ALBUM_COLS).coerceAtMost(total - 1)
-                        }
-                        okKey -> {
-                            if (total > 0) {
-                                // 选头像模式也先进大图预览，确认后按 A 才设为头像。
-                                modal = OverlayState.AlbumViewing(index = albumIndex, pickAvatar = inPickAvatar)
-                                sfx.play(Slot.CONFIRM)
+                    } else {
+                        val cols = settings.albumCols.coerceIn(3, 6)
+                        when {
+                            left -> {
+                                if (total > 0) albumIndex = (albumIndex - 1).coerceAtLeast(0)
                             }
-                        }
-                        // Y：打开排序/筛选/存储面板（必须在 menuKey 之前——menuKey 里面包含 yKey）。
-                        yKey -> {
-                            modal = OverlayState.AlbumSelect(
-                                sel = if (albumSortNewest) 0 else 1,
-                                pickAvatar = inPickAvatar,
-                            )
-                        }
-                        menuKey -> {
-                            if (total > 0 && !inPickAvatar) {
-                                modal = OverlayState.AlbumMenu(index = 0, viewing = null)
+                            right -> {
+                                if (total > 0) albumIndex = (albumIndex + 1).coerceAtMost(total - 1)
                             }
+                            up -> {
+                                if (total > 0) albumIndex = (albumIndex - cols).coerceAtLeast(0)
+                            }
+                            down -> {
+                                if (total > 0) albumIndex = (albumIndex + cols).coerceAtMost(total - 1)
+                            }
+                            okKey -> {
+                                if (total > 0) {
+                                    if (selecting) {
+                                        albumShots.getOrNull(albumIndex)?.let { albumCtrl.toggleAlbumSelect(it) }
+                                    } else {
+                                        // 选头像模式也先进大图预览，确认后按 A 才设为头像。
+                                        modal = OverlayState.AlbumViewing(index = albumIndex, pickAvatar = inPickAvatar)
+                                        sfx.play(Slot.CONFIRM)
+                                    }
+                                }
+                            }
+                            // Y：展开并聚焦左侧选项栏（必须在 menuKey 之前——menuKey 里面包含 yKey）。
+                            yKey -> {
+                                if (!selecting) albumCtrl.expandRail()
+                            }
+                            // 多选里 X = 全选/取消全选；普通网格保持 X 与 + 同为选项菜单。
+                            xKey -> {
+                                if (selecting) {
+                                    albumCtrl.selectAllAlbum()
+                                } else if (total > 0 && !inPickAvatar) {
+                                    modal = OverlayState.AlbumMenu(index = 0, viewing = null)
+                                }
+                            }
+                            selectKey -> {
+                                if (!inPickAvatar) {
+                                    if (selecting) albumCtrl.exitAlbumSelect() else albumCtrl.enterAlbumSelect()
+                                }
+                            }
+                            menuKey -> {
+                                if (selecting) {
+                                    if (total > 0) modal = OverlayState.AlbumMenu(index = 0, viewing = null, batch = true)
+                                } else if (total > 0 && !inPickAvatar) {
+                                    modal = OverlayState.AlbumMenu(index = 0, viewing = null)
+                                }
+                            }
+                            backKey -> {
+                                if (selecting) {
+                                    albumCtrl.exitAlbumSelect()
+                                } else {
+                                    if (inPickAvatar) modal = null
+                                    page = Page.HOME
+                                }
+                            }
+                            else -> return false
                         }
-                        backKey -> {
-                            if (inPickAvatar) modal = null
-                            page = Page.HOME
-                        }
-                        else -> return false
                     }
                 }
                 true

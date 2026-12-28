@@ -47,7 +47,7 @@ internal class ShellController(
 ) {
     /** 由组合层刷新。 */
     var hideIme: () -> Unit = {}
-    /** 与 handleKey 同一处口径：当前是否有顶层弹层 / 锁屏 / 屏保 / 启动遮罩（由 AppRoot 刷新）。 */
+    /** 与 handleKey 同一处口径：当前是否有顶层弹层 / 锁屏 / 启动遮罩（由 AppRoot 刷新）。 */
     var modalUpNow: () -> Boolean = { false }
 
     fun setHost(e: GameEntry, host: Host?) {
@@ -76,7 +76,6 @@ internal class ShellController(
         home.padPressed.clear()
         home.lastPadKey.value = null
         library.pinItem.value = null
-        lockUi.idleSaverOpen.value = false
         library.detailGame.value = null
         library.detailBackToInfo.value = null
         library.libSelect.value = false

@@ -19,15 +19,15 @@ STATE_KT = APP_KT.with_name("AppUiState.kt")
 KEY_KT = APP_KT.with_name("AppKeyHandler.kt")
 
 # 保留在各自 holder、不进 OverlayState.modal 的状态（仍逐一核对 5 张清单）：
-#   lockOpen / idleSaverOpen  独立最顶层（锁屏可盖在任何弹层之上；空闲屏保任意键唤醒）
+#   lockOpen                  独立最顶层（锁屏可盖在任何弹层之上）
 #   launchOverlay             启动遮罩（顶层拦截按键，先于普通弹层消费）
 #   libSelect                 资料库页内多选模式（页面态，不阻止根布局拿焦点）
 #   pinItem                   Page.PIN 主页管理页的页面态（见 Page.PIN 与 BackHandler）
 OVERLAYS = [
     "lockOpen",
-    "idleSaverOpen",
     "launchOverlay",
     "libSelect",
+    "albumSelect",
     "pinItem",
 ]
 
@@ -59,6 +59,7 @@ SEALED_OVERLAYS = [
     "AlbumSelect",
     "AlbumViewing",
     "AlbumMenu",
+    "QuickLayout",
     "InfoGame",
     "InfoApp",
 ]
@@ -66,7 +67,7 @@ SEALED_SLOT = "modal"
 
 # libSelect 是资料库页内的多选模式，不是覆盖页面的弹层；它只参与 modalUpNow，
 # 不阻止根布局拿焦点，所以有意不列入 overlaysGone。
-OVERLAYS_GONE_EXEMPT = {"libSelect"}
+OVERLAYS_GONE_EXEMPT = {"libSelect", "albumSelect"}
 
 IDENT_RE = re.compile(r"\b[a-z][A-Za-z0-9_]*\b")
 

@@ -77,7 +77,10 @@ private fun Tag(text: String, color: Color, bg: Color) {
 @Composable
 private fun BackHeader(title: String, subtitle: String, onBack: () -> Unit) {
     val c = LocalDroidHand.current
-    Box(Modifier.fillMaxWidth().height(127.dp)) {
+    // 页眉基准 127dp；放大字体时标题/副标题变高，按字号倍率长高避免挤到下方内容。
+    val fs = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val headerH = 127.dp * fs.coerceAtLeast(1f)
+    Box(Modifier.fillMaxWidth().height(headerH)) {
         Box(
             Modifier
                 .padding(start = 70.dp, top = 52.dp)

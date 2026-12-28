@@ -22,6 +22,7 @@ import app.droidhand.launcher.data.SaveBackup
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
+import app.droidhand.launcher.data.QuickRowConfig
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.data.Updater
@@ -227,9 +228,6 @@ internal class RenderHost(
     var lockFade: Boolean
         get() = lockUi.lockFade.value
         set(v) { lockUi.lockFade.value = v }
-    var idleSaverOpen: Boolean
-        get() = lockUi.idleSaverOpen.value
-        set(v) { lockUi.idleSaverOpen.value = v }
     val homeTilesLive get() = live.homeTiles
     val settingsLive get() = live.settings
     val groupsLive get() = live.groups
@@ -456,10 +454,32 @@ internal fun AppPageContent(host: RenderHost) {
                     sortNewest = albumSortNewest,
                     filter = albumFilter,
                     storage = albumStorage,
-                    selOpen = albumSelNow != null,
-                    selIndex = albumSelNow?.sel ?: 0,
+                    folderOpen = albumSelNow != null,
+                    folderIndex = albumSelNow?.folderIndex ?: 0,
+                    railCollapsed = settings.albumRailCollapsed,
+                    railFocused = album.albumRailFocused.value,
+                    railIndex = album.albumRailIndex.value,
                     pickAvatar = albumPickNow,
-                    onSelect = { albumIndex = it; sfx.play(Slot.MOVE) },
+                    selectMode = album.albumSelect.value,
+                    selectedUris = album.albumSel.value,
+                    menuBatch = albumMenuNow?.batch ?: false,
+                    selectedCount = album.albumSel.value.size,
+                    columns = settings.albumCols.coerceIn(3, 6),
+                    folders = album.albumFolders.value,
+                    hiddenFolderCount = settings.albumHiddenFolders.size,
+                    permission = album.albumPermission.value,
+                    videoUri = album.videoUri.value,
+                    videoPrepared = album.videoPrepared.value,
+                    videoPlaying = album.videoPlaying.value,
+                    videoEnded = album.videoEnded.value,
+                    videoControlsVisible = album.videoControlsVisible.value,
+                    videoPositionMs = album.videoPositionMs.value,
+                    videoDurationMs = album.videoDurationMs.value,
+                    videoAspect = album.videoAspect.value,
+                    onSelect = { idx ->
+                        albumIndex = idx
+                        if (!album.albumSelect.value) sfx.play(Slot.MOVE)
+                    },
                     onOpen = {
                         // 网格点图 / 底部 A：进入大图预览；选头像模式在预览里再确认。
                         val pa = modal.albumPickAvatarMode()
@@ -470,38 +490,92 @@ internal fun AppPageContent(host: RenderHost) {
                         val idx = (modal as? OverlayState.AlbumViewing)?.index ?: albumIndex
                         albumCtrl.confirmAvatarShot(albumShots.getOrNull(idx))
                     },
-                    onPlay = { i -> albumShots.getOrNull(i)?.let { albumCtrl.play(it) } },
                     onMenu = {
+                        if (album.videoUri.value != null) albumCtrl.pauseVideo()
                         sfx.play(Slot.MOVE)
                         when (val cur = modal) {
                             is OverlayState.AlbumViewing ->
                                 if (!cur.pickAvatar) modal = OverlayState.AlbumMenu(index = 0, viewing = cur)
                             is OverlayState.AlbumPickAvatar -> Unit
-                            else -> modal = OverlayState.AlbumMenu(index = 0, viewing = null)
+                            else -> modal = OverlayState.AlbumMenu(
+                                index = 0,
+                                viewing = null,
+                                batch = album.albumSelect.value,
+                            )
                         }
                     },
                     onMenuPick = { i ->
                         val cur = modal as? OverlayState.AlbumMenu
                         if (cur != null) {
-                            val items = albumMenuItems(albumShots.getOrNull(cur.viewing?.index ?: albumIndex))
+                            val items = albumMenuItems(albumShots.getOrNull(cur.viewing?.index ?: albumIndex), cur.batch)
                             if (i in items.indices) {
                                 modal = cur.copy(index = i)
                                 albumCtrl.action(items[i].second)
                             }
                         }
                     },
-                    onSelector = { i ->
-                        val pa = modal.albumPickAvatarMode()
-                        modal = OverlayState.AlbumSelect(sel = i, pickAvatar = pa)
-                    },
-                    onPick = { i -> albumCtrl.pickSel(i) },
                     onClose = {
-                        sfx.play(Slot.BACK)
-                        if (modal is OverlayState.AlbumPickAvatar) modal = null
-                        page = Page.HOME
+                        if (album.albumSelect.value) {
+                            albumCtrl.exitAlbumSelect()
+                        } else {
+                            sfx.play(Slot.BACK)
+                            if (modal is OverlayState.AlbumPickAvatar) modal = null
+                            page = Page.HOME
+                        }
+                    },
+                    onEnterSelect = { albumCtrl.enterAlbumSelect() },
+                    onToggleSelect = { i ->
+                        albumShots.getOrNull(i)?.let { albumCtrl.toggleAlbumSelect(it) }
+                    },
+                    onExitSelect = { albumCtrl.exitAlbumSelect() },
+                    onSelectAll = { albumCtrl.selectAllAlbum() },
+                    onLongSelect = { i ->
+                        albumShots.getOrNull(i)?.let { albumCtrl.enterAlbumSelectWith(it) }
+                    },
+                    onRailExpand = { albumCtrl.expandRail() },
+                    onRailCollapse = { albumCtrl.collapseRail() },
+                    onRailExpandAt = { row -> albumCtrl.expandRail(row) },
+                    onRailActivate = { row -> albumCtrl.activateRailRow(row) },
+                    onRailCycle = { row, dir -> albumCtrl.cycleRailRow(row, dir) },
+                    onToggleFolder = { folder ->
+                        val cur = modal as? OverlayState.AlbumSelect
+                        val idx = album.albumFolders.value.indexOfFirst { it.key == folder.key } + 1
+                        if (cur != null && idx in 1..album.albumFolders.value.size) {
+                            modal = cur.copy(folderIndex = idx)
+                        }
+                        albumCtrl.toggleFolder(folder)
+                    },
+                    onShowAllFolders = {
+                        val cur = modal as? OverlayState.AlbumSelect
+                        if (cur != null) modal = cur.copy(folderIndex = 0)
+                        albumCtrl.showAllFolders()
+                    },
+                    onFolderBack = { albumCtrl.closeFolders() },
+                    onVideoStart = {
+                        val idx = (modal as? OverlayState.AlbumViewing)?.index ?: albumIndex
+                        albumShots.getOrNull(idx)?.let { albumCtrl.startVideo(it) }
+                    },
+                    onVideoToggle = { albumCtrl.toggleVideoPlay() },
+                    onVideoSeekBy = { d -> albumCtrl.seekVideoBy(d) },
+                    onVideoSeekTo = { ms -> albumCtrl.seekVideoTo(ms) },
+                    onVideoSurface = { s -> albumCtrl.setVideoSurface(s) },
+                    onVideoShowControls = { albumCtrl.showVideoControls() },
+                    onVideoToggleControls = { albumCtrl.toggleVideoControls() },
+                    onPermissionChanged = { albumCtrl.refreshFromStore(preserve = true) },
+                    onOpenAppSettings = {
+                        try {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.fromParts("package", ctx.packageName, null),
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {
+                        }
                     },
                     onViewBack = {
                         sfx.play(Slot.BACK)
+                        albumCtrl.stopVideo()
                         val cur = modal as? OverlayState.AlbumViewing
                         if (cur != null) modal = if (cur.pickAvatar) OverlayState.AlbumPickAvatar else null
                     },
@@ -984,30 +1058,6 @@ internal fun AppBoxOverlays(host: RenderHost) {
             )
         }
 
-        if (idleSaverOpen) {
-            IdleSaverOverlay(onWake = {
-                idleSaverOpen = false
-                UiIdle.poke()
-            })
-        }
-
-        if (lockOpen) {
-            LockScreen(
-                count = lockCount,
-                fading = lockFade,
-                taps = settings.unlockTaps.coerceIn(2, 5),
-                // 总开关（设置里「隐藏」）永远优先；锁屏只在亮屏触发，太阳图标必画。
-                showGear = settings.lockGear && lockByWake,
-                onTap = { lockPress(-100) },
-                onSleep = {
-                    scope.launch {
-                        val r = PowerCtl.sleep(ctx)
-                        if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
-                    }
-                },
-            )
-        }
-
         (modal as? OverlayState.ClearData)?.let { m ->
             ClearDataDialog(
                 app = m.app,
@@ -1088,6 +1138,38 @@ internal fun AppTopOverlays(host: RenderHost) {
         NoticeOverlay(title = m.title, message = m.text, onClose = { modal = null })
     }
 
+    (modal as? OverlayState.QuickLayout)?.let { m ->
+        val order = QuickRowConfig.normalizeOrder(settings.quickRowOrder)
+        val hidden = QuickRowConfig.normalizeHidden(settings.quickRowHidden)
+        val rows = QuickItems.configRows(order)
+        val idx = m.index.coerceIn(0, rows.lastIndex.coerceAtLeast(0))
+        QuickLayoutOverlay(
+            index = idx,
+            order = order,
+            hidden = hidden.toSet(),
+            onFocus = { i -> modal = m.copy(index = i) },
+            onToggle = { id ->
+                val nh = QuickRowConfig.toggleHidden(order, hidden, id)
+                if (nh == null) toast(ctx, "至少保留 1 项可见") else Store.update { it.copy(quickRowHidden = nh) }
+            },
+            onMove = { from, to ->
+                Store.update { it.copy(quickRowOrder = QuickRowConfig.moveOrder(order, from, to)) }
+                modal = m.copy(index = to)
+            },
+            onReset = {
+                Store.update {
+                    it.copy(
+                        quickRowOrder = QuickRowConfig.DEFAULT_ORDER,
+                        quickRowHidden = QuickRowConfig.DEFAULT_HIDDEN,
+                    )
+                }
+                modal = m.copy(index = 0)
+                toast(ctx, "已恢复默认快速设置")
+            },
+            onClose = { modal = null },
+        )
+    }
+
     (modal as? OverlayState.SwitchAsk)?.let { m ->
         val target = m.target
         val what = when (target) {
@@ -1133,6 +1215,24 @@ internal fun AppTopOverlays(host: RenderHost) {
                 }
             },
             onCancel = { modal = m.under },
+        )
+    }
+
+    // 锁屏永远画在最顶层：亮屏锁屏时必须盖住底层所有弹层（含快速设置项目等 top overlay）。
+    if (lockOpen) {
+        LockScreen(
+            count = lockCount,
+            fading = lockFade,
+            taps = settings.unlockTaps.coerceIn(2, 5),
+            // 总开关（设置里「隐藏」）永远优先；锁屏只在亮屏触发，太阳图标必画。
+            showGear = settings.lockGear && lockByWake,
+            onTap = { lockPress(-100) },
+            onSleep = {
+                scope.launch {
+                    val r = PowerCtl.sleep(ctx)
+                    if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
+                }
+            },
         )
     }
     }

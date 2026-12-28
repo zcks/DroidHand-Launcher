@@ -70,6 +70,7 @@ internal class LaunchController(
                     hostLabel = host.label,
                     cancelHint = state.cancelHint,
                     dark = s.dark,
+                    pureBlack = s.pureBlack,
                     uiScale = s.uiScale,
                     fontScale = s.fontScale,
                 ),
@@ -292,6 +293,7 @@ internal class LaunchController(
             hostLabel = hostLabel,
             cancelHint = state.cancelHint,
             dark = s.dark,
+            pureBlack = s.pureBlack,
             uiScale = s.uiScale,
             fontScale = s.fontScale,
         )
@@ -356,6 +358,7 @@ internal class LaunchController(
             hostLabel = "Moonlight 串流",
             cancelHint = state.cancelHint,
             dark = s.dark,
+            pureBlack = s.pureBlack,
             uiScale = s.uiScale,
             fontScale = s.fontScale,
         )

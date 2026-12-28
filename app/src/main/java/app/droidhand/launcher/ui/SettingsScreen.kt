@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,7 @@ import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.PrivilegeKind
 import app.droidhand.launcher.data.QuickCombo
+import app.droidhand.launcher.data.QuickRowConfig
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.sfxPackLabel
@@ -123,8 +125,9 @@ private fun hintLines(hint: String?): Int =
         else -> 1
     }
 
-private fun rowHeight(r: SettingRow): androidx.compose.ui.unit.Dp =
-    if (r.hint == null) ROW_H else ROW_MAIN_H_HINT + (32 * hintLines(r.hint)).dp + 6.dp
+private fun rowHeight(r: SettingRow, fontScale: Float = 1f): androidx.compose.ui.unit.Dp =
+    if (r.hint == null) ROW_H
+    else ROW_MAIN_H_HINT + (32f * fontScale * hintLines(r.hint)).dp + 6.dp
 
 data class SettingRow(
     val id: String, val label: String, val value: String? = null, val action: String,
@@ -161,7 +164,11 @@ fun settingsGroups(
             "look", "显示与主题",
             buildList {
                 add(SettingRow("dark", "深色主题", if (s.dark) "开" else "关", "dark", isSwitch = true, section = "界面"))
-                add(SettingRow("glass_on", "界面玻璃效果", if (s.glassOn) "开" else "关", "glass_on", isSwitch = true))
+                add(SettingRow(
+                    "pure_black", "AMOLED 纯黑", if (s.pureBlack) "开" else "关", "pure_black", isSwitch = true,
+                    hint = "深色主题下背景改为纯黑（OLED 像素不发光）；开启会自动切到深色主题",
+                ))
+                add(SettingRow("glass_on", "Dock 玻璃效果", if (s.glassOn) "开" else "关", "glass_on", isSwitch = true, hint = "主页底部 Dock 药丸的液态玻璃材质；关闭后为实色"))
                 add(SettingRow("home_fx", "主页动效", if (s.homeFx) "新动效" else "经典", "home_fx", hint = "切换卡片选中动画"))
                 add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
                 add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
@@ -172,7 +179,7 @@ fun settingsGroups(
                 add(SettingRow(
                     "lock_gear", "锁屏齿轮", if (s.lockGear) "显示" else "隐藏", "lock_gear",
                     hint = "锁屏中央的太阳图标是否显示",
-                    section = "锁屏与屏保",
+                    section = "锁屏与熄屏",
                 ))
                 add(SettingRow(
                     "lock_on_wake", "熄屏后亮屏时锁屏", if (s.lockOnWake) "开" else "关", "lock_on_wake",
@@ -181,17 +188,12 @@ fun settingsGroups(
                 ))
                 add(SettingRow("unlock_taps", "解锁次数", "${s.unlockTaps} 次", "unlock_taps", hint = "按同一按键或点击空白处几次解锁"))
                 add(SettingRow(
-                    "idle_saver", "空闲屏保",
-                    if (s.idleSaverMin <= 0) "关" else "${s.idleSaverMin} 分钟", "idle_saver",
-                    hint = "无操作后显示时钟屏保；设为「关」不启用",
-                ))
-                add(SettingRow(
-                    "sleep_timer", "自动熄屏",
-                    if (s.sleepTimerMin <= 0) "关" else "${s.sleepTimerMin} 分钟", "sleep_timer",
-                    hint = "无操作后自动休眠（增强功能或无障碍兜底）；设为「关」不启用",
+                    "sleep_timer", "无操作自动熄屏",
+                    sleepTimerLabel(s.sleepTimerSec), "sleep_timer",
+                    hint = "启动器、快速设置面板或锁屏界面无操作达到该时间后直接熄屏，用电源键或双击屏幕唤醒",
                 ))
             },
-            "主题、玻璃、字体、缩放、锁屏与屏保",
+            "主题、玻璃、字体、缩放、锁屏与熄屏",
         )
     )
 
@@ -358,6 +360,16 @@ fun settingsGroups(
                     hint = "开关、透明度、栏位与布局；也可随时按右背键 M2",
                     section = "快捷入口",
                 ))
+                val quickVisibleBase = QuickRowConfig.normalizeOrder(s.quickRowOrder)
+                    .count { it !in s.quickRowHidden && it !in QuickRowConfig.STREAM_ONLY_IDS }
+                val quickVisibleStream = QuickRowConfig.normalizeOrder(s.quickRowOrder)
+                    .count { it !in s.quickRowHidden }
+                add(SettingRow(
+                    "quick_layout", "快速设置项目",
+                    "显示 $quickVisibleBase 项" + (if (quickVisibleStream > quickVisibleBase) " · 串流 $quickVisibleStream 项" else "") + " · 可拖动排序",
+                    "quick_layout",
+                    hint = "选择快速设置里显示哪些行（飞行模式 / 性能模式 / 风扇模式 / HUD 开关 / 截屏 / 串流操作），并调整顺序",
+                ))
                 val quickCustom = if (s.quickComboKeys.isEmpty()) "自定义未设置"
                 else "自定义：${QuickCombo.format(s.quickComboKeys)}"
                 add(SettingRow(
@@ -450,9 +462,10 @@ fun SettingsScreen(
 
     val density = LocalDensity.current
     // 右侧行高不统一（普通 / 带说明 / 带分区标题），用每行估算高度辅助屏外跳转。
+    // 带说明行的两行小字是 32sp 行高，字体缩放拉大时行高要同步长高，否则说明会被裁掉。
     val rowHeightsPx = remember(rows, density) {
         rows.map { r ->
-            val h = rowHeight(r) + if (r.section != null) SECTION_H else 0.dp
+            val h = rowHeight(r, density.fontScale) + if (r.section != null) SECTION_H else 0.dp
             with(density) { h.roundToPx() }
         }
     }
@@ -474,7 +487,8 @@ fun SettingsScreen(
         // 页眉：高 127，图标 x123..170 / y51..98，标题左缘 x187、墨迹高 37 ≈ 40sp 粗体。
         Box(Modifier.fillMaxWidth().height(HEADER_H)) {
             Row(
-                Modifier.padding(start = 123.dp, top = 51.dp).height(47.dp),
+                // 40sp 粗体在 100% 刚好占 47dp；放大字体时让行高自然长高，不裁标题。
+                Modifier.padding(start = 123.dp, top = 51.dp).heightIn(min = 47.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Glyph(Glyph.GEAR, c.text, 47.dp)
@@ -574,7 +588,7 @@ fun SettingsScreen(
                 items(rows.size) { i ->
                     val r = rows[i]
                     val isSel = i == rowIndex && level == 1
-                    val rowH = rowHeight(r)
+                    val rowH = rowHeight(r, density.fontScale)
                     Column(Modifier.fillMaxWidth()) {
                         if (r.section != null) {
                             // 分区标题：左侧 6×30 黑竖条 + 28sp 标题

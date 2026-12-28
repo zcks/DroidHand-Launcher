@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.droidhand.launcher.data.HudConfig
+import app.droidhand.launcher.data.QuickRowConfig
 import app.droidhand.launcher.data.BleDetail
 import app.droidhand.launcher.data.WifiDetail
 
@@ -110,26 +112,46 @@ private val ROW_GAP = 10.dp
 private val ROW_RADIUS = 20.dp
 private val FOOTER_H = 60.dp
 
-enum class QuickRowKind { SLIDER, SUBPAGE, ACTION }
+enum class QuickRowKind { SLIDER, SUBPAGE, ACTION, TOGGLE, CYCLE }
 
 /** 一行快速设置的定义：id 用于状态/按键匹配，title 用于显示，kind 决定控件样式。 */
-data class QuickRow(val id: Int, val title: String, val kind: QuickRowKind)
+data class QuickRow(
+    val id: Int,
+    val title: String,
+    val kind: QuickRowKind,
+    val defaultVisible: Boolean = true,
+    val onlyStreaming: Boolean = false,
+    val needsRoot: Boolean = false,
+) {
+    val kindLabel: String
+        get() = when (kind) {
+            QuickRowKind.SLIDER -> "滑条"
+            QuickRowKind.SUBPAGE -> "二级页"
+            QuickRowKind.ACTION -> "动作"
+            QuickRowKind.TOGGLE -> "开关"
+            QuickRowKind.CYCLE -> "循环"
+        }
+}
 
-/** 行序（自上而下）。常规 8 行、串流中 9 行，全部可聚焦。 */
+/** 行定义与可配置顺序。常规可见 8 行 + 可选行（默认隐藏）+ 串流专属行（串联时出现）。 */
 object QuickItems {
-    const val BRIGHT = 0
-    const val VOLUME = 1
-    const val BLUETOOTH = 2
-    const val WIFI = 3
-    const val PERF = 4
-    const val HUD = 5
-    /** 立即休眠（PowerCtl.sleep：KEYCODE_POWER / 无障碍锁屏兜底）。 */
-    const val SLEEP = 6
-    const val ALL = 7
-    /** 仅串流中出现在一级面板末尾：取消 Sunshine 会话并回到 DroidHand。 */
-    const val STREAM_EXIT = 8
+    const val BRIGHT = QuickRowConfig.BRIGHT
+    const val VOLUME = QuickRowConfig.VOLUME
+    const val BLUETOOTH = QuickRowConfig.BLUETOOTH
+    const val WIFI = QuickRowConfig.WIFI
+    const val PERF = QuickRowConfig.PERF
+    const val HUD = QuickRowConfig.HUD
+    const val SLEEP = QuickRowConfig.SLEEP
+    const val ALL = QuickRowConfig.ALL
+    const val STREAM_EXIT = QuickRowConfig.STREAM_EXIT
+    const val AIRPLANE = QuickRowConfig.AIRPLANE
+    const val PERF_MODE = QuickRowConfig.PERF_MODE
+    const val FAN_MODE = QuickRowConfig.FAN_MODE
+    const val HUD_TOGGLE = QuickRowConfig.HUD_TOGGLE
+    const val SCREENSHOT = QuickRowConfig.SCREENSHOT
+    const val STEAM_MENU = QuickRowConfig.STEAM_MENU
 
-    val rows: List<QuickRow> = listOf(
+    val allRows: List<QuickRow> = listOf(
         QuickRow(BRIGHT, "亮度", QuickRowKind.SLIDER),
         QuickRow(VOLUME, "音量", QuickRowKind.SLIDER),
         QuickRow(BLUETOOTH, "蓝牙", QuickRowKind.SUBPAGE),
@@ -138,13 +160,43 @@ object QuickItems {
         QuickRow(HUD, "性能监控", QuickRowKind.SUBPAGE),
         QuickRow(SLEEP, "休眠", QuickRowKind.ACTION),
         QuickRow(ALL, "系统设置", QuickRowKind.ACTION),
+        QuickRow(STREAM_EXIT, "退出串流", QuickRowKind.ACTION, defaultVisible = true, onlyStreaming = true),
+        QuickRow(AIRPLANE, "飞行模式", QuickRowKind.TOGGLE, defaultVisible = false, needsRoot = true),
+        QuickRow(PERF_MODE, "性能模式", QuickRowKind.CYCLE, defaultVisible = false, needsRoot = true),
+        QuickRow(FAN_MODE, "风扇模式", QuickRowKind.CYCLE, defaultVisible = false, needsRoot = true),
+        QuickRow(HUD_TOGGLE, "性能监控 HUD", QuickRowKind.TOGGLE, defaultVisible = false, needsRoot = true),
+        QuickRow(SCREENSHOT, "截屏", QuickRowKind.ACTION, defaultVisible = false),
+        QuickRow(STEAM_MENU, "Steam 菜单键", QuickRowKind.ACTION, defaultVisible = true, onlyStreaming = true),
     )
-    val streamRows: List<QuickRow> = rows + QuickRow(STREAM_EXIT, "退出串流", QuickRowKind.ACTION)
 
-    /** 串流时多一行「退出串流」，其余行序不变。 */
-    fun rowsFor(streaming: Boolean): List<QuickRow> = if (streaming) streamRows else rows
-    val COUNT: Int get() = rows.size
-    val labels: List<String> = rows.map { it.title }
+    private val byId: Map<Int, QuickRow> = allRows.associateBy { it.id }
+
+    val labels: List<String> = allRows.sortedBy { it.id }.map { it.title }
+
+    /** 按配置顺序生成可见行；非串流时过滤串流专属行；隐藏列表保证至少一个非串流行可见。 */
+    fun rowsFor(
+        streaming: Boolean,
+        order: List<Int> = QuickRowConfig.DEFAULT_ORDER,
+        hidden: List<Int> = QuickRowConfig.DEFAULT_HIDDEN,
+    ): List<QuickRow> {
+        val hiddenSet = QuickRowConfig.normalizeHidden(hidden).toSet()
+        val normalized = QuickRowConfig.normalizeOrder(order)
+        val result = normalized.mapNotNull { id ->
+            val row = byId[id] ?: return@mapNotNull null
+            if (id in hiddenSet) return@mapNotNull null
+            if (row.onlyStreaming && !streaming) return@mapNotNull null
+            row
+        }
+        if (result.isNotEmpty()) return result
+        return listOfNotNull(byId[BRIGHT])
+    }
+
+    fun configRows(order: List<Int>): List<QuickRow> {
+        val normalized = QuickRowConfig.normalizeOrder(order)
+        return normalized.mapNotNull { byId[it] }
+    }
+
+    fun rowOf(id: Int): QuickRow? = byId[id]
 }
 
 /** 「性能监控」二级页的可聚焦行：0 性能监控开关，1 透明度，2..9 八个栏位，10 栏位布局。 */
@@ -259,7 +311,7 @@ private data class QsPalette(
 )
 
 private fun qsPalette(c: DroidHandColors): QsPalette = if (c.dark) {
-    QsPalette(
+    val base = QsPalette(
         dark = true,
         panelTop = Color(0xF228282C),
         panelBottom = Color(0xF51A1A1D),
@@ -302,6 +354,17 @@ private fun qsPalette(c: DroidHandColors): QsPalette = if (c.dark) {
         dim = Color(0x6108080A),
         shadow = Color.Black,
     )
+    // AMOLED 纯黑：面板底真正纯黑，行/焦点只用极暗层次区分。
+    if (c.pureBlack) base.copy(
+        panelTop = Color(0xFF000000),
+        panelBottom = Color(0xFF000000),
+        panelBorder = Color(0x24FFFFFF),
+        focusBg = Color(0xFF121212),
+        rowBg = Color(0x0AFFFFFF),
+        rowBorder = Color(0x14FFFFFF),
+        noteBg = Color(0xFF0A0A0A),
+        previewBackdrop = Color(0xFF161616),
+    ) else base
 } else {
     QsPalette(
         dark = false,
@@ -388,8 +451,11 @@ fun QuickSettings(
     onBleSubClose: () -> Unit = {},
     onBleToggle: (Boolean) -> Unit = {},
     onOpenBleSettings: () -> Unit = {},
-    /** Moonlight 串流中：一级面板追加「退出串流」行。 */
+    /** Moonlight 串流中：一级面板追加串流专属行。 */
     streaming: Boolean = false,
+    /** 快速设置行顺序 / 隐藏列表（来自设置页「快速设置项目」）。 */
+    rowOrder: List<Int> = QuickRowConfig.DEFAULT_ORDER,
+    rowHidden: List<Int> = QuickRowConfig.DEFAULT_HIDDEN,
 ) {
     val c = LocalDroidHand.current
     val pal = remember(c) { qsPalette(c) }
@@ -545,6 +611,8 @@ fun QuickSettings(
                             onPick = onPick,
                             onSlide = onSlide,
                             streaming = streaming,
+                            rowOrder = rowOrder,
+                            rowHidden = rowHidden,
                         )
                     }
                 }
@@ -558,6 +626,8 @@ fun QuickSettings(
                     },
                     mainId = index,
                     streaming = streaming,
+                    rowOrder = rowOrder,
+                    rowHidden = rowHidden,
                 )
             }
         }
@@ -613,13 +683,22 @@ private fun HeaderBar(title: String, st: QuickState, pal: QsPalette, c: DroidHan
 
 /** 底部按键提示条：线 + 右对齐的「徽标 + 文案」。mode 0 一级 / 1 性能监控 / 2 性能选项 / 3 Wi-Fi·蓝牙。 */
 @Composable
-private fun Footer(pal: QsPalette, mode: Int, mainId: Int = 0, streaming: Boolean = false) {
+private fun Footer(
+    pal: QsPalette,
+    mode: Int,
+    mainId: Int = 0,
+    streaming: Boolean = false,
+    rowOrder: List<Int> = QuickRowConfig.DEFAULT_ORDER,
+    rowHidden: List<Int> = QuickRowConfig.DEFAULT_HIDDEN,
+) {
     val hints = when (mode) {
         1 -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(0, "切换"), QsHint(1, "返回"))
         2 -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(0, "切换档位"), QsHint(1, "返回"))
         3 -> listOf(QsHint(2, "选行"), QsHint(0, "切换/打开"), QsHint(1, "返回"))
-        else -> when (QuickItems.rowsFor(streaming).getOrNull(mainId)?.kind) {
+        else -> when (QuickItems.rowsFor(streaming, rowOrder, rowHidden).firstOrNull { it.id == mainId }?.kind) {
             QuickRowKind.SLIDER -> listOf(QsHint(2, "选行"), QsHint(3, "调节"), QsHint(1, "返回"))
+            QuickRowKind.TOGGLE -> listOf(QsHint(2, "选行"), QsHint(0, "切换"), QsHint(1, "返回"))
+            QuickRowKind.CYCLE -> listOf(QsHint(2, "选行"), QsHint(3, "切换档位"), QsHint(0, "切换"), QsHint(1, "返回"))
             else -> listOf(QsHint(2, "选行"), QsHint(0, "打开"), QsHint(1, "返回"))
         }
     }
@@ -757,8 +836,10 @@ private fun MainBody(
     onPick: (Int) -> Unit,
     onSlide: (Int, Int) -> Unit,
     streaming: Boolean = false,
+    rowOrder: List<Int> = QuickRowConfig.DEFAULT_ORDER,
+    rowHidden: List<Int> = QuickRowConfig.DEFAULT_HIDDEN,
 ) {
-    val rows = QuickItems.rowsFor(streaming)
+    val rows = QuickItems.rowsFor(streaming, rowOrder, rowHidden)
     val rowH = if (streaming) 74.dp else ROW_H
     val scroll = rememberScrollState()
     val density = LocalDensity.current
@@ -802,6 +883,8 @@ private fun MainBody(
                     QuickItems.WIFI -> wifiStatusText(st.wifi, st.wifiDetail)
                     QuickItems.BLUETOOTH -> bleStatusText(st.bluetooth, st.bleDetail)
                     QuickItems.STREAM_EXIT -> "取消 PC 会话"
+                    QuickItems.PERF_MODE -> QuickPerf.perfLabels.getOrElse(st.perfMode.coerceIn(0, 2)) { "--" }
+                    QuickItems.FAN_MODE -> QuickPerf.fanLabels.getOrElse(st.fanMode.coerceIn(0, 4)) { "--" }
                     else -> null
                 }
                 val iconDim = when (row.id) {
@@ -815,7 +898,7 @@ private fun MainBody(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        RowIcon(row.id, pal, dim = iconDim)
+                        QuickRowIcon(row.id, pal.icon.copy(alpha = if (iconDim) 0.45f else 1f))
                         Text(
                             row.title,
                             color = pal.text,
@@ -838,6 +921,25 @@ private fun MainBody(
                                     fontWeight = FontWeight.Medium,
                                     textAlign = TextAlign.End,
                                     modifier = Modifier.width(62.dp)
+                                )
+                            }
+                            QuickRowKind.TOGGLE -> {
+                                Spacer(Modifier.weight(1f))
+                                val on = when (row.id) {
+                                    QuickItems.AIRPLANE -> st.flight
+                                    QuickItems.HUD_TOGGLE -> st.perfHud
+                                    else -> false
+                                }
+                                QuickSwitch(on, pal)
+                            }
+                            QuickRowKind.CYCLE -> {
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "‹ ${subHint ?: "--"} ›",
+                                    color = pal.accent,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1
                                 )
                             }
                             QuickRowKind.SUBPAGE, QuickRowKind.ACTION -> {
@@ -866,8 +968,7 @@ private fun MainBody(
 }
 
 @Composable
-private fun RowIcon(id: Int, pal: QsPalette, dim: Boolean = false) {
-    val tint = if (dim) pal.icon.copy(alpha = 0.45f) else pal.icon
+internal fun QuickRowIcon(id: Int, tint: Color) {
     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
         when (id) {
             QuickItems.BRIGHT -> SunGlyph(tint, 36.dp)
@@ -878,7 +979,46 @@ private fun RowIcon(id: Int, pal: QsPalette, dim: Boolean = false) {
             QuickItems.HUD -> MonitorGlyph(tint, 36.dp)
             QuickItems.SLEEP -> SleepGlyph(tint, 36.dp)
             QuickItems.STREAM_EXIT -> Glyph(Glyph.POWER, tint, 36.dp, strokeWidth = 3.dp)
+            QuickItems.AIRPLANE -> AirplaneGlyph(tint, 36.dp)
+            QuickItems.PERF_MODE -> GaugeGlyph(tint, 36.dp)
+            QuickItems.FAN_MODE -> FanGlyph(tint, 36.dp)
+            QuickItems.HUD_TOGGLE -> MonitorGlyph(tint, 36.dp)
+            QuickItems.SCREENSHOT -> Glyph(Glyph.ALBUM, tint, 34.dp, strokeWidth = 3.dp)
+            QuickItems.STEAM_MENU -> Glyph(Glyph.CONTROLLER, tint, 34.dp, strokeWidth = 3.dp)
             else -> GridGlyph(tint, 34.dp)
+        }
+    }
+}
+
+@Composable
+private fun FanGlyph(tint: Color, dim: Dp) {
+    Canvas(Modifier.size(dim)) {
+        val s = size.minDimension
+        val c = Offset(s / 2f, s / 2f)
+        val lw = s * 0.07f
+        drawCircle(tint, s * 0.10f, c)
+        for (i in 0..3) {
+            val a = Math.toRadians(i * 90.0 + 20.0)
+            val p = Path().apply {
+                val x1 = c.x + kotlin.math.cos(a).toFloat() * s * 0.16f
+                val y1 = c.y + kotlin.math.sin(a).toFloat() * s * 0.16f
+                val x2 = c.x + kotlin.math.cos(a).toFloat() * s * 0.44f
+                val y2 = c.y + kotlin.math.sin(a).toFloat() * s * 0.44f
+                moveTo(x1, y1)
+                lineTo(x2, y2)
+            }
+            drawPath(p, tint, style = Stroke(lw, cap = StrokeCap.Round))
+            val tip = Path().apply {
+                val x = c.x + kotlin.math.cos(a).toFloat() * s * 0.44f
+                val y = c.y + kotlin.math.sin(a).toFloat() * s * 0.44f
+                val na = a + Math.PI / 2.6
+                val nb = a - Math.PI / 2.6
+                moveTo(x + kotlin.math.cos(a).toFloat() * s * 0.12f, y + kotlin.math.sin(a).toFloat() * s * 0.12f)
+                lineTo(x + kotlin.math.cos(na).toFloat() * s * 0.10f, y + kotlin.math.sin(na).toFloat() * s * 0.10f)
+                lineTo(x + kotlin.math.cos(nb).toFloat() * s * 0.10f, y + kotlin.math.sin(nb).toFloat() * s * 0.10f)
+                close()
+            }
+            drawPath(tip, tint)
         }
     }
 }
@@ -1089,8 +1229,9 @@ private fun HudBody(
 
 @Composable
 private fun SectionHeader(title: String, note: String?, pal: QsPalette) {
+    // 标题 27sp 的行高大于 28dp：用最小高度让 Row 按文字自然撑开，避免上下裁字。
     Row(
-        Modifier.fillMaxWidth().height(28.dp),
+        Modifier.fillMaxWidth().heightIn(min = 28.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1126,6 +1267,9 @@ private fun AlphaCard(
     onAlpha: (Int) -> Unit,
 ) {
     val shape = RoundedCornerShape(ROW_RADIUS)
+    // 字体缩放拉大时内容会变高，按字号倍率补足卡片高度，避免底部 0%/80% 标签被裁。
+    val fs = LocalDensity.current.fontScale
+    val cardH = 136.dp + ((fs - 1f).coerceAtLeast(0f) * 64f).dp
     val base = if (focused) Modifier.shadow(
         10.dp,
         shape,
@@ -1136,7 +1280,7 @@ private fun AlphaCard(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(136.dp)
+            .height(cardH)
             .then(base)
             .clip(shape)
             .drawBehind {

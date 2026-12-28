@@ -1,9 +1,12 @@
 package app.droidhand.launcher
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -14,11 +17,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.droidhand.launcher.data.KeyLog
+import app.droidhand.launcher.data.LockGate
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.ui.DroidHandDensity
 import app.droidhand.launcher.ui.DroidHandTheme
 import app.droidhand.launcher.ui.GlobalQuickPanel
@@ -102,7 +108,38 @@ class QuickPanelActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         current = this
         visible = true
+        LockGate.init(applicationContext)
+        LockGate.setQuickPanelVisible(true)
         KeyLog.write("global panel onCreate")
+        val lockReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> LockGate.onScreenOff()
+                    Intent.ACTION_SCREEN_ON -> {
+                        UiIdle.clearAutoSleep()
+                        // 快速设置面板盖在启动器上时亮屏：收起面板，让主界面的三调解锁屏露出来。
+                        if (LockGate.isPending() && Store.state.value.lockOnWake) {
+                            KeyLog.write("global panel screen on pending -> close for lock")
+                            closePanel()
+                        }
+                    }
+                }
+            }
+        }
+        screenReceiver = lockReceiver
+        try {
+            ContextCompat.registerReceiver(
+                this,
+                lockReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                },
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        } catch (e: Exception) {
+            KeyLog.write("global panel screen receiver fail=${e.message}")
+        }
         val wm = windowManager
         setContent {
             val settings by Store.state.collectAsState()
@@ -138,7 +175,7 @@ class QuickPanelActivity : ComponentActivity() {
                     val f = File(filesDir, "fonts/symbols.ttf")
                     if (f.isFile) f.absolutePath else null
                 }
-                DroidHandTheme(settings.dark, settings.fontPath, symbols) {
+                DroidHandTheme(settings.dark, settings.fontPath, symbols, pureBlack = settings.pureBlack) {
                     GlobalQuickPanel(
                         this@QuickPanelActivity,
                         openHud = intent?.getBooleanExtra(EXTRA_OPEN_HUD, false) == true,
@@ -148,7 +185,19 @@ class QuickPanelActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        UiIdle.setQuickPanelVisible(true)
+        UiIdle.poke()
+    }
+
+    override fun onPause() {
+        UiIdle.setQuickPanelVisible(false)
+        super.onPause()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        UiIdle.poke()
         // 背键呼出面板时按键还按着，系统随后生成的重复 DOWN 不能当成新的按键：
         // 否则面板刚 onCreate 就被重复的 BACK 关掉（表现为「呼出闪退」）。
         // 滑条按住调节由面板自己的 ticker 驱动，也不依赖系统重复事件。
@@ -159,6 +208,8 @@ class QuickPanelActivity : ComponentActivity() {
         if (h != null && h(event)) return true
         return super.dispatchKeyEvent(event)
     }
+
+    private var screenReceiver: BroadcastReceiver? = null
 
     /** 关闭面板并回到原界面（无动画）。 */
     private var closing = false
@@ -174,7 +225,15 @@ class QuickPanelActivity : ComponentActivity() {
         window.decorView.postDelayed({ if (!isFinishing && !isDestroyed) finish() }, 32L)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
+            UiIdle.poke()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onStop() {
+        UiIdle.setQuickPanelVisible(false)
         super.onStop()
         // 被别的窗口盖住 / 回主页 / 切走：面板不再显示，直接结束，下次长按重新打开。
         if (current === this && visible) {
@@ -185,6 +244,10 @@ class QuickPanelActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        screenReceiver?.let { runCatching { unregisterReceiver(it) } }
+        screenReceiver = null
+        UiIdle.setQuickPanelVisible(false)
+        LockGate.setQuickPanelVisible(false)
         if (current === this) {
             current = null
             visible = false

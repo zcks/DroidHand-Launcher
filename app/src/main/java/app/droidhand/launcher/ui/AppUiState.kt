@@ -77,6 +77,15 @@ internal class LibraryUiState(initialAllFiles: Boolean) {
 }
 
 /** 相册页：列表、排序筛选与光标（弹层/预览/选择头像模式已并入 OverlayState）。 */
+data class AlbumFolder(
+    val key: String,
+    val name: String,
+    val path: String,
+    val external: Boolean,
+    val count: Int,
+    val hidden: Boolean,
+)
+
 internal class AlbumUiState {
     val albumShots = mutableStateOf<List<Gallery.Shot>>(emptyList())
     /** 原始列表：排序/筛选只重排 albumShots，删除时两边一起摘。 */
@@ -88,8 +97,29 @@ internal class AlbumUiState {
     val albumStorage = mutableStateOf(0)
     val albumIndex = mutableStateOf(0)
     val albumLoading = mutableStateOf(false)
-    /** 系统删除确认的目标 URI：确认期间媒体列表变化也按 URI 移除，不按可能已错位的索引。 */
-    val albumPendingDeleteUri = mutableStateOf<Uri?>(null)
+    /** 相册多选模式：−（SELECT / MENU）或页眉「多选」进入。 */
+    val albumSelect = mutableStateOf(false)
+    /** 多选选中的媒体 URI 字符串集合。 */
+    val albumSel = mutableStateOf(emptySet<String>())
+    /** 系统删除确认的目标 URI 集合：确认期间媒体列表变化也按 URI 移除，不按可能已错位的索引。 */
+    val albumPendingDeleteUris = mutableStateOf(emptySet<Uri>())
+    /** 相册媒体读取权限状态：0 未授权 / 1 仅部分照片 / 2 完整。 */
+    val albumPermission = mutableStateOf(Gallery.PERM_FULL)
+    /** 当前筛选/存储/选头像模式下的文件夹列表（含隐藏标记），供文件夹管理面板使用。 */
+    val albumFolders = mutableStateOf<List<AlbumFolder>>(emptyList())
+    /** 左侧选项栏是否获得焦点（false = 网格）。 */
+    val albumRailFocused = mutableStateOf(false)
+    /** 左侧选项栏当前行（0..6）。 */
+    val albumRailIndex = mutableStateOf(0)
+    /** 内置视频播放器状态：当前会话 URI / 已准备 / 播放中 / 已结束 / 面板显示 / 进度 / 时长 / 宽高比。 */
+    val videoUri = mutableStateOf<Uri?>(null)
+    val videoPrepared = mutableStateOf(false)
+    val videoPlaying = mutableStateOf(false)
+    val videoEnded = mutableStateOf(false)
+    val videoControlsVisible = mutableStateOf(true)
+    val videoPositionMs = mutableStateOf(0L)
+    val videoDurationMs = mutableStateOf(0L)
+    val videoAspect = mutableStateOf(16f / 9f)
 }
 
 /** 设置页焦点。 */
@@ -236,12 +266,19 @@ internal sealed interface OverlayState {
     ) : OverlayState
     /** 相册页「选择头像」模式（网格层：只列图片，确认后回主页）。 */
     data object AlbumPickAvatar : OverlayState
-    /** 相册排序/筛选/存储面板（8 行）。 */
-    data class AlbumSelect(val sel: Int = 0, val pickAvatar: Boolean = false) : OverlayState
+    /** 相册选择面板：page=0 排序/筛选/存储/列数/文件夹入口（10 行），page=1 文件夹管理。 */
+    data class AlbumSelect(
+        val sel: Int = 0,
+        val pickAvatar: Boolean = false,
+        val page: Int = 0,
+        val folderIndex: Int = 0,
+    ) : OverlayState
+    /** 快速设置项目配置弹层（显示/隐藏 + 排序）。 */
+    data class QuickLayout(val index: Int = 0) : OverlayState
     /** 相册大图预览。 */
     data class AlbumViewing(val index: Int, val pickAvatar: Boolean = false) : OverlayState
-    /** 相册选项菜单（分享 / 删除 / 取消）；viewing 非空时表示底下保持大图预览。 */
-    data class AlbumMenu(val index: Int = 0, val viewing: AlbumViewing? = null) : OverlayState
+    /** 相册选项菜单（分享 / 删除 / 取消）；viewing 非空时表示底下保持大图预览，batch 表示多选批量菜单。 */
+    data class AlbumMenu(val index: Int = 0, val viewing: AlbumViewing? = null, val batch: Boolean = false) : OverlayState
     /** 软件信息弹层（游戏）：level 0 聚焦左侧分类，level 1 右侧条目。 */
     data class InfoGame(
         val game: GameEntry,
@@ -353,7 +390,7 @@ internal class LaunchUiState {
 }
 
 /**
- * 解锁屏与空闲屏保。
+ * 解锁屏与自动熄屏状态。
  *
  * 解锁屏只在「熄屏后再亮屏」时弹出（参照掌机/NS 主机的睡眠锁），冷启动、从游戏回到主页都不锁。
  */
@@ -373,23 +410,27 @@ internal class LockUiState {
     val lockCount = mutableStateOf(0)
     val lockKey = mutableStateOf(-1)
     val lockFade = mutableStateOf(false)
-    /** 空闲时钟屏保是否显示中；任意键/触摸唤醒。 */
-    val idleSaverOpen = mutableStateOf(false)
 }
 
 /**
- * 顶层弹层是否占着按键（锁屏 / 叶子弹层 / 启动遮罩 / 空闲屏保 / 资料库多选 / 主页管理）。
+ * 进程共享的锁屏状态：HOME 任务与普通任务可能同时存活两个 MainActivity 实例，
+ * 锁屏状态必须共享，否则一个实例解锁 / 亮屏时另一个实例的界面会不同步。
+ */
+internal val sharedLockUi = LockUiState()
+
+/**
+ * 顶层弹层是否占着按键（锁屏 / 叶子弹层 / 启动遮罩 / 资料库多选 / 相册多选 / 主页管理）。
  * AppRoot、AppKeyHandler 与 ShellController 共用同一口径，新增弹层时只需改这里。
  */
 internal fun topOverlayUp(
     lockOpen: Boolean,
     modal: OverlayState?,
     launchOverlay: LaunchOverlayState?,
-    idleSaverOpen: Boolean,
     libSelect: Boolean,
+    albumSelect: Boolean,
     pinItem: LibItem?,
 ): Boolean = lockOpen || modal != null || launchOverlay != null ||
-    idleSaverOpen || libSelect || pinItem != null
+    libSelect || albumSelect || pinItem != null
 
 /**
  * 弹层/页内模态全部退场、可把焦点还给根布局（含详情页与主页管理页）。
@@ -400,7 +441,6 @@ internal fun overlaysGoneNow(
     lockOpen: Boolean,
     modal: OverlayState?,
     launchOverlay: LaunchOverlayState?,
-    idleSaverOpen: Boolean,
     pinItem: LibItem?,
 ): Boolean = page != Page.DETAIL && !lockOpen && modal == null &&
-    launchOverlay == null && !idleSaverOpen && pinItem == null
+    launchOverlay == null && pinItem == null

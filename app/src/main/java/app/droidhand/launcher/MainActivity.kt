@@ -25,6 +25,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import app.droidhand.launcher.data.BackShotGesture
 import app.droidhand.launcher.data.Liveness
+import app.droidhand.launcher.data.LockGate
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.KeyLog
@@ -47,11 +48,17 @@ class MainActivity : ComponentActivity() {
 
     /** 从一局游戏回到首页后的静默期：这段时间的按键直接吞掉，不往界面送。 */
     private var keyGuardUntil = 0L
+    /**
+     * 扳机模拟量输入模式（RP6 把 L2/R2 只报成轴事件、不发 KEYCODE_BUTTON_L2/R2）时，
+     * 由轴越过阈值合成数字按键：0 = L2，1 = R2。
+     * 迟滞锁存避免半按抖动；记录数字键状态/时间戳，兼容同时发数字键+轴的设备，避免双触发。
+     */
+    private val triggerLatched = BooleanArray(2)
+    private val triggerSyntheticDown = BooleanArray(2)
+    private val triggerDigitalDown = BooleanArray(2)
+    private val triggerLastDigitalAt = LongArray(2) { 0L }
     /** 「正在游玩」的存活轮询（只在前端跑，见 onResume/onPause）。 */
     private var livePoll: Job? = null
-    /** 这次创建是不是按 HOME 回到前端（进程里已有过 Activity，但被放进了新的 home task）：跳过初始锁屏直接进主页。 */
-    private var skipInitialLock = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         // 改名等输入框要用系统输入法：窗口必须能让输入法浮在上面并压缩布局（adjustResize）
         window.setSoftInputMode(
@@ -62,11 +69,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val viaHomeLaunch = intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
         val resumePadTest = viaHomeLaunch && PadKeyCapture.mounted
-        skipInitialLock = viaHomeLaunch && processHadAnyActivity
-        processHadAnyActivity = true
         if (resumePadTest) PadKeyCapture.requestHomeFlash()
         KeyLog.init(applicationContext)
         ScanLog.init(applicationContext)
+        LockGate.init(applicationContext)
         aliveInstances.incrementAndGet()
         KeyLog.write("act onCreate handler=${KeyRouter.handler != null} armed=${KeyRouter.armed}")
         // 全局快速设置面板里点「系统设置」冷启动本页：先记下，前端组合起来后跳设置页。
@@ -124,8 +130,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             DroidHandApp(
                 this,
-                skipInitialLock,
-                if (resumePadTest) app.droidhand.launcher.ui.Page.PAD else app.droidhand.launcher.ui.Page.HOME,
+                forcePadPage = resumePadTest,
             )
         }
 
@@ -134,29 +139,21 @@ class MainActivity : ComponentActivity() {
         // 若在 onStart/onStop 里注册注销，亮屏广播到达时接收器已经注销，锁屏永远弹不出来。
         // 必须用 RECEIVER_EXPORTED：ACTION_SCREEN_ON 是系统发出的保护广播，
         // Android 12 上 ContextCompat 的 NOT_EXPORTED 会附加一个发送方不具备的权限，直接被过滤。
-        // 用 screenOffWhileForeground 区分：从游戏里熄屏亮屏（游戏在前台）回来时不弹锁屏。
-        // 熄屏瞬间记下“熄屏前我们在前台”，亮屏广播据此决定弹不弹锁屏。
-        // 不能在 onPause/onStop 里靠 isInteractive() 判断：RP6 上 onPause/onStop 都发生在系统
-        // 真正进入 Sleeping 之前，isInteractive() 还是 true，screenOffWhileForeground 永远不置位。
-        // 改在 ACTION_SCREEN_OFF 到达时判断：熄屏导致的 onPause 就在 SCREEN_OFF 广播前几百毫秒
-        // （本机约 0.2s）；从游戏/别的应用切走时的 onPause 早已过去，不会误置位。
+        // 是否该锁由 LockGate 的显式 pending 状态决定（熄屏瞬间启动器 UI 是否在前台），
+        // 不再依赖广播时序/暂停时间窗口猜测；pending 会持久化，Activity 重建也能补锁。
         screenOffReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent?.action != Intent.ACTION_SCREEN_OFF) return
-                val sincePause = SystemClock.uptimeMillis() - lastPauseAt
-                KeyLog.write("act screen off sincePause=$sincePause resumed=$resumed")
-                if (resumed || sincePause in 0..2000L) {
-                    screenOffWhileForeground = true
-                }
+                LockGate.onScreenOff()
+                KeyLog.write("act screen off resumed=$resumed pending=${LockGate.isPending()}")
             }
         }
         screenOnReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent?.action != Intent.ACTION_SCREEN_ON) return
-                if (resumed || screenOffWhileForeground) {
-                    screenWakeTick.value += 1
-                }
-                screenOffWhileForeground = false
+                KeyLog.write("act screen on pending=${LockGate.isPending()} resumed=$resumed")
+                UiIdle.clearAutoSleep()
+                if (LockGate.isPending()) screenWakeTick.value += 1
             }
         }
         try {
@@ -179,10 +176,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        // 熄屏让 Activity 走到 onStop：记下“熄屏前我们在前台”，亮屏广播据此决定弹不弹锁屏。
-        // 从游戏/其他应用切走发生在亮屏状态，不置位，回来时不会误弹。
-        // 主路径是 ACTION_SCREEN_OFF 接收器；这里保留作兜底。
-        if (!isScreenInteractive()) screenOffWhileForeground = true
+        // 熄屏/切走都只清前台标记；是否待解锁已在 SCREEN_OFF 广播里由 LockGate 记下。
+        LockGate.setMainResumed(false)
         if (healPending) {
             watch.removeCallbacks(healCheck)
             healPending = false
@@ -196,10 +191,6 @@ class MainActivity : ComponentActivity() {
     private var screenReceiverRegistered = false
     /** 当前 Activity 是否处于前台（onResume~onPause）。 */
     private var resumed = false
-    /** 熄屏发生时我们在前台；亮屏后弹锁屏并清掉。 */
-    private var screenOffWhileForeground = false
-    /** 最近一次 onPause 的时刻（uptimeMillis）；SCREEN_OFF 广播据此判断熄屏前是否在前台。 */
-    private var lastPauseAt = 0L
 
     private fun isScreenInteractive(): Boolean =
         getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
@@ -251,10 +242,6 @@ class MainActivity : ComponentActivity() {
         @Volatile
         private var healWindowAt = 0L
 
-        /** 进程里是否已经创建过 MainActivity；用于区分冷启动和 HOME 键拉起的新 home task。 */
-        @Volatile
-        private var processHadAnyActivity = false
-
         /** 1.0.283：存活的 MainActivity 实例数。多个实例并存时，销毁旧实例不能停掉全局的 HOME 监听。 */
         private val aliveInstances = java.util.concurrent.atomic.AtomicInteger(0)
     }
@@ -275,6 +262,8 @@ class MainActivity : ComponentActivity() {
 
     /** 前端键处理（不依赖 Compose 焦点）：弹层打开时焦点可能丢失；BACK 单按保持默认。 */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 模拟量模式已合成了 L2/R2 按下时，设备若又补发同一数字键的按下，吞掉避免一次按压触发两次。
+        if (dropDuplicateTriggerKey(event)) return true
         UiIdle.poke()
         // 刚从上位机游戏退回来时，手柄上可能还排着按键（退回首页那一下，或者手指没松开）。
         // 这些事件落到主页上就会"点到背后的软件"、把游戏又启动一次，所以先静默 500ms。
@@ -332,6 +321,7 @@ class MainActivity : ComponentActivity() {
             when (event.action) {
                 MotionEvent.ACTION_MOVE -> {
                     updatePadAxes(event)
+                    syncTriggerKeys()
                     if (PadAxes.leftX != 0f || PadAxes.leftY != 0f ||
                         PadAxes.rightX != 0f || PadAxes.rightY != 0f ||
                         PadAxes.leftTrigger != 0f || PadAxes.rightTrigger != 0f
@@ -345,7 +335,7 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(event)
     }
 
-    /** 触摸/点按也算用户操作，用来重置空闲屏保/自动熄屏计时。 */
+    /** 触摸/点按也算用户操作，用来重置无操作自动熄屏计时。 */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
             UiIdle.poke()
@@ -399,7 +389,84 @@ class MainActivity : ComponentActivity() {
     private fun deadzone(value: Float): Float =
         if (kotlin.math.abs(value) < 0.06f) 0f else value
 
+    private fun triggerSide(code: Int): Int = when (code) {
+        KeyEvent.KEYCODE_BUTTON_L2 -> 0
+        KeyEvent.KEYCODE_BUTTON_R2 -> 1
+        else -> -1
+    }
+
+    /**
+     * 记录数字扳机键状态。返回 true 表示这是模拟量已合成按下之后补发的重复按下，应吞掉。
+     * 模拟量模式下设备根本不会发这两个键，此处只做去重，不改变数字模式行为。
+     */
+    private fun dropDuplicateTriggerKey(event: KeyEvent): Boolean {
+        val side = triggerSide(event.keyCode)
+        if (side < 0) return false
+        val now = SystemClock.uptimeMillis()
+        triggerLastDigitalAt[side] = now
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (triggerSyntheticDown[side]) {
+                    triggerDigitalDown[side] = true
+                    KeyLog.write("act trigger dup digital down dropped side=$side")
+                    return true
+                }
+                triggerDigitalDown[side] = true
+            }
+            KeyEvent.ACTION_UP -> {
+                triggerDigitalDown[side] = false
+                // 松开交给原始 KeyUp 走完整链路（清掉 handler 的 keyConsumed）；合成状态随之结束。
+                if (triggerSyntheticDown[side]) triggerSyntheticDown[side] = false
+            }
+        }
+        return false
+    }
+
+    /** 轴值越过阈值时合成 L2/R2 的数字键；按下 ≥0.5、松开 ≤0.3 的迟滞避免半按抖动。 */
+    private fun syncTriggerKeys() {
+        val now = SystemClock.uptimeMillis()
+        val guard = now < keyGuardUntil
+        val values = floatArrayOf(PadAxes.leftTrigger, PadAxes.rightTrigger)
+        for (side in 0..1) {
+            val v = values[side]
+            if (!triggerLatched[side]) {
+                if (v >= 0.5f) {
+                    triggerLatched[side] = true
+                    // 静默期里只锁存不合成，避免回到界面时把还按着的扳机误当成一次新操作。
+                    if (guard) continue
+                    val recentDigital = now - triggerLastDigitalAt[side] <= 120L
+                    if (!triggerDigitalDown[side] && !recentDigital) {
+                        triggerSyntheticDown[side] = true
+                        KeyLog.write("act trigger analog down side=$side v=$v")
+                        deliverSyntheticTrigger(side, true)
+                    }
+                }
+            } else if (v <= 0.3f) {
+                triggerLatched[side] = false
+                if (triggerSyntheticDown[side]) {
+                    triggerSyntheticDown[side] = false
+                    KeyLog.write("act trigger analog up side=$side v=$v")
+                    deliverSyntheticTrigger(side, false)
+                }
+            }
+        }
+    }
+
+    private fun deliverSyntheticTrigger(side: Int, down: Boolean) {
+        val code = if (side == 0) KeyEvent.KEYCODE_BUTTON_L2 else KeyEvent.KEYCODE_BUTTON_R2
+        val now = SystemClock.uptimeMillis()
+        val action = if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP
+        deliverNormalKey(KeyEvent(now, now, action, code, 0))
+    }
+
     private fun resetPadAxes() {
+        for (side in 0..1) {
+            triggerLatched[side] = false
+            if (triggerSyntheticDown[side]) {
+                triggerSyntheticDown[side] = false
+                deliverSyntheticTrigger(side, false)
+            }
+        }
         PadAxes.reset()
     }
 
@@ -438,14 +505,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        LockGate.setMainResumed(true)
         StreamState.update(packageName, MainActivity::class.java.name)
         // 回到前端说明上一次启动已经结束/被用户取消，系统级遮罩不该还留着。
         LaunchCover.dismiss()
         UiIdle.foreground = true
         UiIdle.poke()
-        // 兜底：个别 ROM 不投递亮屏广播时，回到前台发现刚才就是熄屏停的，也补弹锁屏。
-        if (screenOffWhileForeground) {
-            screenOffWhileForeground = false
+        // 亮屏后启动器回到前台（或进程/Activity 重建、快速设置面板关闭）：有待解锁标记就补弹锁屏。
+        if (LockGate.isPending() && isScreenInteractive()) {
             screenWakeTick.value += 1
         }
         KeyLog.write("act onResume handler=${KeyRouter.handler != null} armed=${KeyRouter.armed}")
@@ -477,9 +544,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         resumed = false
-        lastPauseAt = SystemClock.uptimeMillis()
+        LockGate.setMainResumed(false)
         UiIdle.foreground = false
-        if (!isScreenInteractive()) screenOffWhileForeground = true
         watch.removeCallbacks(watchdog)
         livePoll?.cancel()
         livePoll = null

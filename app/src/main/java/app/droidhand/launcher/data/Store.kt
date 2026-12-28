@@ -18,6 +18,9 @@ import java.util.Locale
  */
 data class Running(val key: String, val pkgs: List<String>, val at: Long, val label: String = "")
 
+/** 无操作自动熄屏档位（秒，0 = 关闭）：15 秒 / 30 秒 / 1 分钟 / 2 分钟 / 5 分钟 / 10 分钟。 */
+val SLEEP_TIMER_STEPS = intArrayOf(15, 30, 60, 120, 300, 600)
+
 data class Settings(
     /** 个人资料：昵称与头像（单资料，不再有多用户切换）。 */
     val userName: String = "玩家",
@@ -60,11 +63,13 @@ data class Settings(
     /** Milliseconds actually spent in each game, added up across sessions. */
     val playtime: Map<String, Long> = emptyMap(),
     val dark: Boolean = false,
+    /** AMOLED 纯黑：深色主题下把页面背景设为 #000000，卡片/药丸保留极暗层次。 */
+    val pureBlack: Boolean = false,
     /** 整体界面缩放（0.85..1.15），影响所有 dp 尺寸。 */
     val uiScale: Float = 1f,
     /** 字体缩放（0.85..1.15），只影响文字大小。 */
     val fontScale: Float = 1f,
-    /** 界面玻璃效果（dock 药丸、设置里的选中行）：开 = 液态玻璃，关 = 原来的实色。 */
+    /** Dock 玻璃效果（主页底部 Dock 药丸）：开 = 液态玻璃，关 = 原来的实色。 */
     val glassOn: Boolean = true,
     /** 首次启动向导是否已经看过（只在第一次启动时弹一遍）。 */
     val firstRunSeen: Boolean = false,
@@ -78,10 +83,18 @@ data class Settings(
     val steamComboKeys: List<Int> = emptyList(),
     /** 锁屏解锁需要按同一按键 / 点击空白处的次数（2–5）。 */
     val unlockTaps: Int = 3,
-    /** 空闲多少分钟后进入时钟屏保（0 = 关闭）。 */
-    val idleSaverMin: Int = 5,
-    /** 空闲多少分钟后自动熄屏（0 = 关闭）。 */
-    val sleepTimerMin: Int = 0,
+    /** 无操作多少秒后直接熄屏（默认 5 分钟；档位见 SLEEP_TIMER_STEPS：15 秒 ~ 10 分钟）。 */
+    val sleepTimerSec: Int = 300,
+    /** 相册每行显示列数（3-6，默认 5）。 */
+    val albumCols: Int = 5,
+    /** 相册左侧选项栏是否收起（默认收起，网格保持居中）。 */
+    val albumRailCollapsed: Boolean = true,
+    /** 快速设置行顺序（QuickRowConfig id 列表；默认见 QuickRowConfig.DEFAULT_ORDER）。 */
+    val quickRowOrder: List<Int> = QuickRowConfig.DEFAULT_ORDER,
+    /** 快速设置隐藏行 id 列表。 */
+    val quickRowHidden: List<Int> = QuickRowConfig.DEFAULT_HIDDEN,
+    /** 相册里被隐藏的文件夹 key 列表（VOLUME_NAME|RELATIVE_PATH）。 */
+    val albumHiddenFolders: List<String> = emptyList(),
     /** 内置文件选择器上次停留的目录（记忆最近目录）。 */
     val recentDir: String? = null,
     /** 主界面动效：true = 滑动/放大/环淡入/按下回弹，false = 改动前的瞬跳无放大。 */
@@ -323,6 +336,7 @@ object Store {
             lastPlayed = readMap("lastPlayed").mapValues { it.value.toLongOrNull() ?: 0L },
             playtime = readMap("playtime").mapValues { it.value.toLongOrNull() ?: 0L },
             dark = sp.getBoolean("dark", false),
+            pureBlack = sp.getBoolean("pureBlack", false),
             uiScale = sp.getFloat("uiScale", 1f),
             fontScale = sp.getFloat("fontScale", 1f),
             glassOn = sp.getBoolean("glassOn", true),
@@ -332,8 +346,34 @@ object Store {
             lockGear = sp.getBoolean("lockGear", true),
             lockOnWake = sp.getBoolean("lockOnWake", true),
             unlockTaps = sp.getInt("unlockTaps", 3).coerceIn(2, 5),
-            idleSaverMin = sp.getInt("idleSaverMin", 5),
-            sleepTimerMin = sp.getInt("sleepTimerMin", 0),
+            sleepTimerSec = run {
+                val v = if (sp.contains("sleepTimerSec")) {
+                    sp.getInt("sleepTimerSec", 300)
+                } else {
+                    // 迁移旧设置：原来的空闲屏保时间转为自动熄屏时间；老版本「自动熄屏」优先。
+                    val oldSleep = sp.getInt("sleepTimerMin", 0)
+                    val oldSaver = sp.getInt("idleSaverMin", 5)
+                    when {
+                        oldSleep > 0 -> oldSleep * 60
+                        oldSaver > 0 -> oldSaver * 60
+                        else -> 300
+                    }
+                }
+                if (v <= 0) 300 else SLEEP_TIMER_STEPS.minBy { kotlin.math.abs(it - v) }
+            },
+            albumCols = sp.getInt("albumCols", 5).coerceIn(3, 6),
+            albumRailCollapsed = sp.getBoolean("albumRailCollapsed", true),
+            albumHiddenFolders = readList("albumHiddenFolders"),
+            quickRowOrder = if (sp.contains("quickRowOrder")) {
+                QuickRowConfig.normalizeOrder(readList("quickRowOrder").mapNotNull { it.toIntOrNull() })
+            } else {
+                QuickRowConfig.DEFAULT_ORDER
+            },
+            quickRowHidden = if (sp.contains("quickRowHidden")) {
+                QuickRowConfig.normalizeHidden(readList("quickRowHidden").mapNotNull { it.toIntOrNull() })
+            } else {
+                QuickRowConfig.DEFAULT_HIDDEN
+            },
             recentDir = sp.getString("recentDir", null),
             homeFx = sp.getBoolean("homeFx", true),
             fontPath = sp.getString("fontPath", null),
@@ -399,6 +439,7 @@ object Store {
                 .putBoolean("autoKillHost", next.autoKillHost)
                 .putBoolean("rootEnhance", next.rootEnhance)
                 .putBoolean("dark", next.dark)
+                .putBoolean("pureBlack", next.pureBlack)
                 .putFloat("uiScale", next.uiScale)
                 .putFloat("fontScale", next.fontScale)
                 .putBoolean("glassOn", next.glassOn)
@@ -406,8 +447,9 @@ object Store {
                 .putBoolean("lockGear", next.lockGear)
                 .putBoolean("lockOnWake", next.lockOnWake)
                 .putInt("unlockTaps", next.unlockTaps)
-                .putInt("idleSaverMin", next.idleSaverMin)
-                .putInt("sleepTimerMin", next.sleepTimerMin)
+                .putInt("sleepTimerSec", next.sleepTimerSec)
+                .putInt("albumCols", next.albumCols)
+                .putBoolean("albumRailCollapsed", next.albumRailCollapsed)
                 .putString("recentDir", next.recentDir)
                 .putBoolean("homeFx", next.homeFx)
                 .putString("fontPath", next.fontPath)
@@ -449,6 +491,9 @@ object Store {
             putList(ed, "homeHidden", next.homeHidden)
             putList(ed, "libHidden", next.libHidden)
             putList(ed, "homeOrder", next.homeOrder)
+            putList(ed, "albumHiddenFolders", next.albumHiddenFolders)
+            putList(ed, "quickRowOrder", next.quickRowOrder.map { it.toString() })
+            putList(ed, "quickRowHidden", next.quickRowHidden.map { it.toString() })
             putMapLong(ed, "lastPlayed", next.lastPlayed)
             putMapLong(ed, "playtime", next.playtime)
             ed.apply()

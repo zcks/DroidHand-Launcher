@@ -34,6 +34,7 @@ import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.Library
+import app.droidhand.launcher.data.LockGate
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.PowerCtl
@@ -405,6 +406,7 @@ internal fun AlbumSystemEffects(
     page: Page,
     scope: CoroutineScope,
     album: AlbumUiState,
+    overlays: OverlayUiState,
     albumCtrl: AlbumController,
 ) {
     /** 系统删除确认的结果回到这里：成功就把这张从列表里拿掉。 */
@@ -417,15 +419,16 @@ internal fun AlbumSystemEffects(
         albumDelete.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build())
     }
 
-    // 相册页存续期间监听 MediaStore 变化：拍新图、删图、下载后自动刷新，无需退出重进。
+    // 相册页存续期间监听 MediaStore 变化：拍新图、删图、下载后自动刷新（去抖 + 保留当前位置）。
     DisposableEffect(page) {
         if (page != Page.ALBUM) return@DisposableEffect onDispose {}
+        var refreshJob: kotlinx.coroutines.Job? = null
         val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                scope.launch {
-                    val fresh = withContext(Dispatchers.IO) { Gallery.load(ctx) }
-                    album.albumRaw.value = fresh
-                    albumCtrl.applyView()
+                refreshJob?.cancel()
+                refreshJob = scope.launch {
+                    delay(350L)
+                    albumCtrl.refreshFromStore(preserve = true)
                 }
             }
         }
@@ -436,11 +439,39 @@ internal fun AlbumSystemEffects(
         } catch (e: Exception) {
         }
         onDispose {
+            refreshJob?.cancel()
             try {
                 ctx.contentResolver.unregisterContentObserver(observer)
             } catch (e: Exception) {
             }
         }
+    }
+    // 从系统设置授权/修改部分照片后回到相册：权限状态变化时刷新列表；离开前台暂停视频。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, page) {
+        if (page != Page.ALBUM) return@DisposableEffect onDispose {}
+        val obs = LifecycleEventObserver { _, ev ->
+            when (ev) {
+                Lifecycle.Event.ON_RESUME -> scope.launch {
+                    if (Gallery.permissionState(ctx) != album.albumPermission.value) {
+                        albumCtrl.refreshFromStore(preserve = true)
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> albumCtrl.pauseVideo()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    // 离开全屏查看（或切走相册页）时停止并释放内置视频播放器。
+    val videoViewing = page == Page.ALBUM && when (val m = overlays.modal.value) {
+        is OverlayState.AlbumViewing -> true
+        is OverlayState.AlbumMenu -> m.viewing != null
+        else -> false
+    }
+    LaunchedEffect(page, videoViewing) {
+        if (!videoViewing) albumCtrl.stopVideo()
     }
 }
 
@@ -472,17 +503,21 @@ internal fun LaunchLifecycleEffects(launch: LaunchUiState, launchCtrl: LaunchCon
 /** 亮屏锁屏 + 解锁淡出计时。 */
 @Composable
 internal fun LockEffects(settings: Settings, overlays: OverlayUiState, lockUi: LockUiState) {
-    // 屏幕点亮时弹出解锁屏（冷启动不锁，只在熄屏再亮屏时触发）。
+    // 亮屏 / 启动器回到前台时消费 LockGate 的待解锁标记（语义 A：熄屏时启动器 UI 在前台才锁）。
     LaunchedEffect(screenWakeTick.value) {
         if (screenWakeTick.value > 0) {
-            // 消费掉这一次事件，避免 Activity/组合重建时把旧亮屏再补弹一次。
-            screenWakeTick.value = 0
-            if (settings.lockOnWake && overlays.modal.value !is OverlayState.Setup) {
+            if (!settings.lockOnWake || overlays.modal.value is OverlayState.Setup) {
+                LockGate.clearPending()
+                return@LaunchedEffect
+            }
+            if (LockGate.isPending()) {
                 lockUi.lockOpen.value = true
                 lockUi.lockByWake.value = true
                 lockUi.lockCount.value = 0
                 lockUi.lockKey.value = -1
                 lockUi.lockFade.value = false
+                // 亮屏这一刻算一次输入：锁屏自动熄屏从亮屏开始计时，不沿用熄屏前的空闲时长。
+                UiIdle.poke()
             }
         }
     }
@@ -495,6 +530,7 @@ internal fun LockEffects(settings: Settings, overlays: OverlayUiState, lockUi: L
             lockUi.lockKey.value = -1
             lockUi.lockFade.value = false
             lockUi.lockByWake.value = false
+            LockGate.clearPending()
             // 手指还按着 A 时会继续产生 repeat：解锁完的余波落到主页上，就会"点到背后的软件"
             // （把当前选中的游戏又启动一次）。只有按键解锁才需要静默；触摸解锁不吃下一个键。
             lockUi.unlockSilence.value = lockUi.unlockSilenceOnFade.value
@@ -594,43 +630,29 @@ internal fun UpdateScrollEffect(modal: OverlayState?, updScrollState: ScrollStat
 }
 
 /**
- * 空闲屏保与自动熄屏：每 2 秒看一次自上次输入过了多久（分钟级定时，2 秒精度足够）。
- * 任务只在启动器前台时运行（MainActivity 的 onResume/onPause 维护 UiIdle.foreground）。
+ * 无操作自动熄屏：每秒看一次自上次输入过了多久。
+ * 任务只在启动器或全局快速设置面板可见时运行（UiIdle.active）；
+ * 锁屏界面也走同一个计时（亮屏时 LockEffects 会刷新 UiIdle.last）。
  */
 @Composable
-internal fun IdleSaverEffect(
+internal fun IdleSleepEffect(
     ctx: Context,
     settings: Settings,
-    lockUi: LockUiState,
-    overlays: OverlayUiState,
-    page: Page,
-    modalUpNow: Boolean,
 ) {
-    val lockOpen = lockUi.lockOpen.value
-    val isSetup = overlays.modal.value is OverlayState.Setup
-    LaunchedEffect(settings.idleSaverMin, settings.sleepTimerMin, page, modalUpNow, lockOpen, isSetup) {
-        var sleeping = false
+    LaunchedEffect(settings.sleepTimerSec) {
         while (true) {
-            delay(2_000L)
-            if (!UiIdle.foreground) {
-                sleeping = false
-                continue
-            }
+            delay(1_000L)
+            if (!UiIdle.active) continue
             val idle = android.os.SystemClock.uptimeMillis() - UiIdle.last
-            if (settings.sleepTimerMin > 0 && !sleeping &&
-                idle >= settings.sleepTimerMin * 60_000L
-            ) {
-                sleeping = true
+            if (idle >= settings.sleepTimerSec * 1000L && UiIdle.claimAutoSleep()) {
+                // 进程内可能同时有多个 MainActivity 跑本效果；共用标记保证只发一次休眠，
+                // 屏幕保持熄灭，直到用户亮屏（onResume / SCREEN_ON 会重新 poke 清标记）。
                 val r = PowerCtl.sleep(ctx)
-                if (r.isFailure) toast(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
-                continue
-            }
-            if (!lockUi.idleSaverOpen.value && settings.idleSaverMin > 0 &&
-                idle >= settings.idleSaverMin * 60_000L &&
-                page == Page.HOME && !modalUpNow && !lockUi.lockOpen.value &&
-                overlays.modal.value !is OverlayState.Setup
-            ) {
-                lockUi.idleSaverOpen.value = true
+                if (r.isFailure) {
+                    UiIdle.clearAutoSleep()
+                    UiIdle.last = android.os.SystemClock.uptimeMillis()
+                    toast(ctx, r.exceptionOrNull()?.message ?: "休眠失败")
+                }
             }
         }
     }

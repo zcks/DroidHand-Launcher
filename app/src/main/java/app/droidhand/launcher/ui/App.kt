@@ -51,11 +51,11 @@ import java.io.File
 import app.droidhand.launcher.data.QuickCombo
 
 @Composable
-fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false, startPage: Page = Page.HOME) {
+fun DroidHandApp(activity: Activity, forcePadPage: Boolean = false, startPage: Page = Page.HOME) {
     val settings by Store.state.collectAsState()
     val ctx = LocalContext.current
     // 页面状态放在外层：主页保持原比例、其余页面收档的密度要跟着它变
-    val pageState = remember { mutableStateOf(startPage) }
+    val pageState = remember { mutableStateOf(if (forcePadPage) Page.PAD else startPage) }
     val sfx = remember { Sfx(ctx) }
     DisposableEffect(sfx) { onDispose { sfx.release() } }
     SfxReloadEffect(settings, sfx)
@@ -96,7 +96,7 @@ fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false, startPage
             val f = File(ctx.filesDir, "fonts/symbols.ttf")
             if (f.isFile) f.absolutePath else null
         }
-        DroidHandTheme(settings.dark, settings.fontPath, symbols) {
+        DroidHandTheme(settings.dark, settings.fontPath, symbols, pureBlack = settings.pureBlack) {
             // 页面可用的设计宽（dp）：屏宽 px ÷ 实际 density。16:9 下是 1920，
             // 超宽屏（2400×1080）下是 2400——页面据此把左右边距按比例放大，内容铺满。
             val pageW = (widthPx / (scale * settings.uiScale)).dp
@@ -106,7 +106,7 @@ fun DroidHandApp(activity: Activity, skipInitialLock: Boolean = false, startPage
                     LocalPageWidth provides pageW,
                     app.droidhand.launcher.ui.LocalGlassOn provides settings.glassOn,
                 ) {
-                    AppRoot(activity, settings, pageState, sfx, skipInitialLock)
+                    AppRoot(activity, settings, pageState, sfx)
                 }
             }
         }
@@ -119,7 +119,6 @@ private fun AppRoot(
     settings: Settings,
     pageState: androidx.compose.runtime.MutableState<Page>,
     sfx: Sfx,
-    skipInitialLock: Boolean = false,
 ) {
     val ctx = LocalContext.current
     Pinyin.ensure(ctx)
@@ -142,7 +141,7 @@ private fun AppRoot(
     val overlays = remember { OverlayUiState(settings.firstRunSeen) }
     val picker = remember { PickerUiState() }
     val launch = remember { LaunchUiState() }
-    val lockUi = remember { LockUiState() }
+    val lockUi = sharedLockUi
     val storeUi = remember { StoreUiState() }
     val albumCtrl = remember { AlbumController(ctx, scope, sfx, pageState, album, overlays) }
     val moonCtrl = remember { MoonlightController(ctx, scope, sfx, pageState, hostUi, overlays) }
@@ -219,6 +218,9 @@ private fun AppRoot(
     var albumStorage by album.albumStorage
     var albumIndex by album.albumIndex
     var albumLoading by album.albumLoading
+    /** 相册多选模式与选中项：−/SELECT 进入（页内模态，同 libSelect）。 */
+    var albumSelect by album.albumSelect
+    var albumSel by album.albumSel
 
     var apps by library.apps
 
@@ -274,8 +276,6 @@ private fun AppRoot(
     var lockCount by lockUi.lockCount
     var lockKey by lockUi.lockKey
     var lockFade by lockUi.lockFade
-    /** 空闲时钟屏保是否显示中；任意键/触摸唤醒。 */
-    var idleSaverOpen by lockUi.idleSaverOpen
     val hideIme = rememberHideIme(ctx)
     userCtrl.hideIme = hideIme
     shellCtrl.hideIme = hideIme
@@ -383,10 +383,10 @@ private fun AppRoot(
     )
 
     // 相册系统删除回执 + MediaStore 变化监听。
-    AlbumSystemEffects(ctx, page, scope, album, albumCtrl)
+    AlbumSystemEffects(ctx, page, scope, album, overlays, albumCtrl)
 
     // 顶层弹层是否打开。与 handleKey 共用 topOverlayUp，避免各处各写一遍漏掉新弹层。
-    val modalUpNow = topOverlayUp(lockOpen, modal, launchOverlay, idleSaverOpen, libSelect, pinItem)
+    val modalUpNow = topOverlayUp(lockOpen, modal, launchOverlay, libSelect, albumSelect, pinItem)
 
     // SettingsController 的组合期回调（每次重组刷新，不捕获过期快照）。
     settingsCtrl.openPick = { m -> pickerCtrl.open(m) }
@@ -452,14 +452,14 @@ private fun AppRoot(
     // Dialogs that grab Compose focus (the rename field above all) leave the root unfocused when
     // they close, and then every hardware key dies with the UI still animating. Whenever the last
     // overlay is gone, hand focus back to the root box.
-    val overlaysGone = overlaysGoneNow(page, lockOpen, modal, launchOverlay, idleSaverOpen, pinItem)
+    val overlaysGone = overlaysGoneNow(page, lockOpen, modal, launchOverlay, pinItem)
     RootFocusEffect(fr, overlaysGone)
 
     // 每次换一屏更新弹层都从正文顶部开始看（重试/发现新版本后不沿用上次滚动位置）。
     UpdateScrollEffect(modal, updScrollState)
 
-    // 空闲屏保与自动熄屏。
-    IdleSaverEffect(ctx, settings, lockUi, overlays, page, modalUpNow)
+    // 无操作自动熄屏 + 锁屏自动熄屏。
+    IdleSleepEffect(ctx, settings)
 
     // 自定义组合键录制弹层打开时，通知无障碍服务暂停组合键 / 背键拦截。
     LaunchedEffect(modal) {
@@ -470,9 +470,6 @@ private fun AppRoot(
             if (!lockFade) keyHandler.lockPress(android.view.KeyEvent.KEYCODE_BACK)
         } else if (modal is OverlayState.Setup) {
             settingsCtrl.finishSetup(false)
-        } else if (idleSaverOpen) {
-            idleSaverOpen = false
-            UiIdle.poke()
         } else if (modal is OverlayState.Power && (modal as OverlayState.Power).level == 1) {
             modal = OverlayState.Power(level = 0, index = 1)
         } else if (modal is OverlayState.UserProfile && (modal as OverlayState.UserProfile).avatar != null) {
@@ -488,8 +485,9 @@ private fun AppRoot(
         } else if (modal is OverlayState.AlbumMenu) {
             modal = (modal as OverlayState.AlbumMenu).viewing
         } else if (modal is OverlayState.AlbumSelect) {
-            modal = if ((modal as OverlayState.AlbumSelect).pickAvatar) OverlayState.AlbumPickAvatar else null
+            albumCtrl.closeFolders()
         } else if (modal is OverlayState.AlbumViewing) {
+            albumCtrl.stopVideo()
             modal = if ((modal as OverlayState.AlbumViewing).pickAvatar) OverlayState.AlbumPickAvatar else null
         } else if (modal is OverlayState.AlbumPickAvatar) {
             modal = null
@@ -519,6 +517,8 @@ private fun AppRoot(
             }
         } else if (page == Page.LIBRARY && libSelect) {
             libCtrl.exitLibSelect()
+        } else if (page == Page.ALBUM && albumSelect) {
+            albumCtrl.exitAlbumSelect()
         } else if (page == Page.SETTINGS && setLevel == 1) {
             setLevel = 0
         } else if (page == Page.PIN) {

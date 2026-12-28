@@ -46,6 +46,8 @@ data class DroidHandColors(
     val name: Color,
     /** Which set of bar artwork to use. */
     val dark: Boolean,
+    /** AMOLED 纯黑：深色主题下背景 #000000，卡片/药丸保留极暗层次。 */
+    val pureBlack: Boolean = false,
 )
 
 private val Light = DroidHandColors(
@@ -78,6 +80,23 @@ private val Dark = DroidHandColors(
     dark = true,
 )
 
+/** AMOLED 纯黑：大面积背景真正 #000000，surface/pill 用极暗灰保留卡片层次。 */
+private val PureBlack = DroidHandColors(
+    bg = Color(0xFF000000),
+    surface = Color(0xFF0D0D0D),
+    text = Color(0xFFEDEDED),
+    sub = Color(0xFF9C9C9C),
+    ring = Color(0xFFFFFFFF),
+    accent = Color(0xFFE9E9E9),
+    divider = Color(0xFF1E1E1E),
+    pill = Color(0xFF101010),
+    icon = Color(0xFFD6D6D6),
+    title = Color(0xFF56C4DE),
+    name = Color(0xFF59B4FF),
+    dark = true,
+    pureBlack = true,
+)
+
 val LocalDroidHand = staticCompositionLocalOf { Light }
 
 /**
@@ -86,7 +105,7 @@ val LocalDroidHand = staticCompositionLocalOf { Light }
  */
 val LocalSymFont = staticCompositionLocalOf<FontFamily?> { null }
 
-/** 界面玻璃效果总开关（设置 → 显示与主题）。关掉后 dock / 设置选中行回到实色。 */
+/** Dock 玻璃效果总开关（设置 → 显示与主题）。关掉后 Dock 药丸回到实色。 */
 val LocalGlassOn = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 /**
@@ -154,6 +173,14 @@ private val schemeDark = darkColorScheme(
     onSurface = Color(0xFFF7F7F7),
 )
 
+private val schemePureBlack = darkColorScheme(
+    primary = Color(0xFF59B4FF),
+    background = Color(0xFF000000),
+    surface = Color(0xFF0D0D0D),
+    onBackground = Color(0xFFF7F7F7),
+    onSurface = Color(0xFFF7F7F7),
+)
+
 /**
  * 内置 MiSans 静态字体（res/font/misans_{medium,demibold,bold}.ttf，原件未修改）。
  */
@@ -170,9 +197,11 @@ fun DroidHandTheme(
     dark: Boolean,
     fontPath: String? = null,
     symbolPath: String? = null,
+    pureBlack: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (dark) Dark else Light
+    val colors = if (pureBlack) PureBlack else if (dark) Dark else Light
+    val scheme = if (pureBlack) schemePureBlack else if (dark) schemeDark else schemeLight
     // 默认使用内置 MiSans 静态字体；用户字体文件在 IO 线程加载，避免主线程组合时读字体卡顿。
     val bundled = remember { bundledMiSans() }
     val customFamily by produceState<FontFamily?>(initialValue = null, fontPath) {
@@ -201,7 +230,7 @@ fun DroidHandTheme(
         LocalSymFont provides symbols
     ) {
         MaterialTheme(
-            colorScheme = if (dark) schemeDark else schemeLight,
+            colorScheme = scheme,
             typography = MaterialTheme.typography.copy(
                 titleLarge = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium, fontSize = 30.sp),
                 bodyLarge = MaterialTheme.typography.bodyLarge.copy(fontSize = 22.sp),

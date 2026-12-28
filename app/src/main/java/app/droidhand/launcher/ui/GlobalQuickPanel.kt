@@ -11,6 +11,27 @@ import android.provider.Settings as SysSettings
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +50,9 @@ import app.droidhand.launcher.isPanelKey
 import app.droidhand.launcher.data.HudConfig
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.PowerCtl
+import app.droidhand.launcher.data.QuickRowConfig
+import app.droidhand.launcher.data.ScreenShot
+import app.droidhand.launcher.data.SteamGuide
 import app.droidhand.launcher.data.StreamState
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.RootCapability
@@ -75,7 +99,10 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
     }
     val fg by StreamState.foreground.collectAsState()
     val streaming = StreamState.isMoonlightGame(fg.first, fg.second)
-    val quickCount = QuickItems.rowsFor(streaming).size
+    val rowOrder = QuickRowConfig.normalizeOrder(settings.quickRowOrder)
+    val rowHidden = QuickRowConfig.normalizeHidden(settings.quickRowHidden)
+    val quickRows = QuickItems.rowsFor(streaming, rowOrder, rowHidden)
+    val quickCount = quickRows.size
     val scope = rememberCoroutineScope()
     // 与启动器内面板共用同一套按键音效。
     val sfx = remember { Sfx(ctx) }
@@ -85,16 +112,16 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
     }
 
     var index by remember { mutableStateOf(if (openHud) QuickItems.HUD else 0) }
-    // streaming 切换会改变一级行数（8 ↔ 9），把索引收敛在有效范围内，避免指向不存在的「退出串流」。
+    // streaming 切换会改变一级行列表，把焦点收敛到当前可见行。
     // 首次组合不重置，保留从设置页「性能监控 HUD」入口指定的初始行。
     var prevStreaming by remember { mutableStateOf(streaming) }
     LaunchedEffect(streaming) {
         if (streaming != prevStreaming) {
             prevStreaming = streaming
-            index = 0
+            index = quickRows.firstOrNull()?.id ?: QuickItems.BRIGHT
         }
     }
-    val safeIndex = index.coerceIn(0, quickCount - 1)
+    val safeIndex = if (quickRows.any { it.id == index }) index else (quickRows.firstOrNull()?.id ?: QuickItems.BRIGHT)
     var bright by remember { mutableStateOf(70) }
     var volume by remember { mutableStateOf(50) }
     var flight by remember { mutableStateOf(false) }
@@ -119,6 +146,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
     var slideDir by remember { mutableStateOf(0) }
     // 十字键上下长按连续滚动的方向（0 / -1 / 1）。
     var navDir by remember { mutableStateOf(0) }
+    var confirmAirplane by remember { mutableStateOf(false) }
     // 乐观显示中的开关行 + 亮度持久化防抖任务。
     val pending = remember { mutableSetOf<Int>() }
     var brightSaveJob by remember { mutableStateOf<Job?>(null) }
@@ -313,18 +341,20 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         true
     }.getOrDefault(false)
 
-    fun toggleQuick(item: Int, want: Boolean) {
-        if (item != QuickItems.BLUETOOTH && item != QuickItems.WIFI) return
+    fun performToggle(item: Int, want: Boolean) {
+        if (item != QuickItems.BLUETOOTH && item != QuickItems.WIFI && item != QuickItems.AIRPLANE) return
         if (!pending.add(item)) return   // 上一次切换还没落定，忽略连按
         // 乐观显示：开关立刻翻过去；真实值回来后由 sync() 校正。
         when (item) {
             QuickItems.BLUETOOTH -> bluetooth = want
             QuickItems.WIFI -> wifi = want
+            QuickItems.AIRPLANE -> flight = want
         }
         scope.launch {
             val ok = when (item) {
                 QuickItems.BLUETOOTH -> QuickSys.setBluetooth(ctx, want)
                 QuickItems.WIFI -> QuickSys.setWifi(ctx, want)
+                QuickItems.AIRPLANE -> QuickSys.setFlight(ctx, want)
                 else -> true
             }
             pending.remove(item)
@@ -332,6 +362,10 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             if (item == QuickItems.WIFI) refreshWifiDetail()
             if (item == QuickItems.BLUETOOTH) refreshBleDetail()
             if (ok) return@launch
+            if (item == QuickItems.AIRPLANE) {
+                toast("飞行模式：没能切换（${RootCapability.requirement()}）")
+                return@launch
+            }
             val opened = startSystemQuick(item)
             val hint = when {
                 !opened -> "打不开系统设置"
@@ -340,6 +374,23 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
                 else -> "没能直接切换，已打开系统设置，请在那里操作"
             }
             toast("${QuickItems.labels[item]}：$hint")
+        }
+    }
+
+    fun toggleQuick(item: Int, want: Boolean) {
+        if (item != QuickItems.BLUETOOTH && item != QuickItems.WIFI && item != QuickItems.AIRPLANE) return
+        if (item == QuickItems.AIRPLANE && want && streaming) {
+            // 串流中开启飞行模式会断开 Wi-Fi/PC 串流，先弹确认。
+            confirmAirplane = true
+            return
+        }
+        performToggle(item, want)
+    }
+
+    fun cycleQuickValue(item: Int, dir: Int) {
+        when (item) {
+            QuickItems.PERF_MODE -> setPerfMode(((perfMode + dir) % 3 + 3) % 3)
+            QuickItems.FAN_MODE -> setFanMode(((fanMode + dir) % 5 + 5) % 5)
         }
     }
 
@@ -382,7 +433,10 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             hudSub -> hudIndex = wrap(hudIndex + d, QuickHud.ROW_COUNT)
             else -> {
                 slideDir = 0
-                index = wrap(index + d, quickCount)
+                if (quickRows.isNotEmpty()) {
+                    val pos = quickRows.indexOfFirst { it.id == index }.let { if (it < 0) 0 else it }
+                    index = quickRows[wrap(pos + d, quickRows.size)].id
+                }
             }
         }
     }
@@ -457,11 +511,11 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
     }
 
     fun activateQuick(i: Int) {
-        val target = i.coerceIn(0, quickCount - 1)
+        if (quickRows.none { it.id == i }) return
         sfx.play(Slot.CONFIRM)
         slideDir = 0
-        index = target
-        when (target) {
+        index = i
+        when (i) {
             QuickItems.BRIGHT, QuickItems.VOLUME -> Unit
             QuickItems.BLUETOOTH -> {
                 perfSub = false
@@ -492,6 +546,25 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             QuickItems.SLEEP -> sleepNow()
             QuickItems.ALL -> openLauncherSettings()
             QuickItems.STREAM_EXIT -> exitStream()
+            QuickItems.AIRPLANE -> toggleQuick(QuickItems.AIRPLANE, !flight)
+            QuickItems.PERF_MODE -> cycleQuickValue(QuickItems.PERF_MODE, 1)
+            QuickItems.FAN_MODE -> cycleQuickValue(QuickItems.FAN_MODE, 1)
+            QuickItems.HUD_TOGGLE -> setPerfHud(!settings.perfHud)
+            QuickItems.SCREENSHOT -> {
+                activity.closePanel()
+                persistScope.launch {
+                    delay(180)
+                    ScreenShot.capture(ctx, "quick-panel")
+                }
+            }
+            QuickItems.STEAM_MENU -> {
+                if (!StreamState.isStreaming) {
+                    toast("仅在 Moonlight 串流中可用")
+                } else {
+                    activity.closePanel()
+                    SteamGuide.sendSteamMenuKey()
+                }
+            }
         }
     }
 
@@ -504,6 +577,25 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         val right = code == KeyEvent.KEYCODE_DPAD_RIGHT
         val up = code == KeyEvent.KEYCODE_DPAD_UP
         val down = code == KeyEvent.KEYCODE_DPAD_DOWN
+        if (confirmAirplane) {
+            if (ev.action == KeyEvent.ACTION_DOWN) {
+                when {
+                    code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER ||
+                        code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        confirmAirplane = false
+                        sfx.play(Slot.CONFIRM)
+                        performToggle(QuickItems.AIRPLANE, true)
+                    }
+                    code == KeyEvent.KEYCODE_BUTTON_B || code == KeyEvent.KEYCODE_ESCAPE ||
+                        code == KeyEvent.KEYCODE_BACK -> {
+                        confirmAirplane = false
+                        sfx.play(Slot.BACK)
+                    }
+                    else -> Unit
+                }
+            }
+            return@handler true
+        }
         // 一级页亮度/音量行：按住左右键无级调节（按下先走 2%，按住由 ticker 连续加速）。
         if (!hudSub && !perfSub && !wifiSub && !bleSub && (safeIndex == QuickItems.BRIGHT || safeIndex == QuickItems.VOLUME) && (left || right)) {
             val dir = if (right) 1 else -1
@@ -522,6 +614,14 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
                 }
                 else -> return@handler false
             }
+        }
+        val curRow = QuickItems.rowOf(safeIndex)
+        if (!hudSub && !perfSub && !wifiSub && !bleSub && curRow?.kind == QuickRowKind.CYCLE && (left || right)) {
+            if (ev.action == KeyEvent.ACTION_DOWN) {
+                sfx.play(Slot.MOVE)
+                cycleQuickValue(safeIndex, if (right) 1 else -1)
+            }
+            return@handler true
         }
         if (ev.action == KeyEvent.ACTION_UP) {
             if (up || down) navDir = 0
@@ -690,6 +790,7 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     QuickSettings(
         index = safeIndex,
         st = QuickState(
@@ -743,8 +844,75 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         onBleSubClose = { bleSub = false },
         onBleToggle = { want -> toggleQuick(QuickItems.BLUETOOTH, want) },
         streaming = streaming,
+        rowOrder = rowOrder,
+        rowHidden = rowHidden,
         onOpenBleSettings = {
             if (bleDetail.permissionOk) startSystemQuick(QuickItems.BLUETOOTH) else startAppPermissionSettings()
         },
     )
+        if (confirmAirplane) {
+            QuickConfirmDialog(
+                title = "开启飞行模式？",
+                message = "当前正在串流，开启飞行模式会断开 Wi-Fi 和 PC 串流。",
+                confirmLabel = "仍要开启",
+                onCancel = { confirmAirplane = false },
+                onConfirm = {
+                    confirmAirplane = false
+                    performToggle(QuickItems.AIRPLANE, true)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { /* 拦截背景点击 */ },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .width(720.dp)
+                .clip(shape)
+                .background(Color(0xF20D0D0D))
+                .border(1.5.dp, Color(0x33FFFFFF), shape)
+                .padding(horizontal = 34.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(title, color = Color(0xFFEDEDED), fontSize = 32.sp, fontWeight = FontWeight.Medium)
+            Text(message, color = Color(0xFFB8B8BC), fontSize = 24.sp)
+            Spacer(Modifier.width(1.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0x1AFFFFFF))
+                        .clickable { onCancel() }
+                        .padding(horizontal = 26.dp, vertical = 12.dp),
+                ) { Text("取消 (B)", color = Color(0xFFEDEDED), fontSize = 24.sp) }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF59B4FF))
+                        .clickable { onConfirm() }
+                        .padding(horizontal = 26.dp, vertical = 12.dp),
+                ) { Text(confirmLabel + " (A)", color = Color(0xFF001018), fontSize = 24.sp, fontWeight = FontWeight.Medium) }
+            }
+        }
+    }
 }
