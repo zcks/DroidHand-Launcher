@@ -57,6 +57,7 @@ import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.sfxPackLabel
 import app.droidhand.launcher.data.sfxPackShortLabel
 import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.statsFor
 
 
@@ -356,6 +357,25 @@ fun settingsGroups(
                 ))
                 add(SettingRow("root_check", "增强能力自检", "检测", "root_check", hint = "查看当前增强功能状态、所用通道与基础模式说明"))
                 add(SettingRow(
+                    "frame_gen", "前端插帧（NPU）",
+                    when (s.frameGenMode) { 1 -> "补帧到 60"; 2 -> "2x"; else -> "关闭" },
+                    "frame_gen",
+                    hint = "关闭 / 补帧到 60 / 2x（按 A 切换）；补帧到 60 按源帧率自动补齐（如 45→60），2x 为固定倍率（按面板刷新率封顶）；在 Peanuts 进程内 hook Vulkan，Hexagon NPU 生成中间帧；需增强功能 + 自备 Lossless.dll；仅 Peanuts Native 0.2.3+；返回桌面/熄屏自动停",
+                    section = "前端插帧（NPU）",
+                ))
+                add(SettingRow(
+                    "frame_gen_preset", "插帧适配画面",
+                    FrameGenManager.presetLabel(s.frameGenPreset),
+                    "frame_gen_preset",
+                    hint = "${FrameGenManager.presetDesc(s.frameGenPreset)}；只影响插帧运动估算精度，不切换游戏运行模式或画面分辨率；下次启动游戏生效",
+                ))
+                add(SettingRow(
+                    "frame_gen_engine", "插帧引擎",
+                    FrameGenManager.engineLabel(s.frameGenEngine),
+                    "frame_gen_engine",
+                    hint = "${FrameGenManager.engineDesc(s.frameGenEngine)}；按 A 切换（LSFG 3.1 / 4.0）；需增强功能 + 自备 Lossless.dll；下次启动游戏生效",
+                ))
+                add(SettingRow(
                     "perf_hud", "性能监控 HUD", "打开快速设置面板", "perf_hud",
                     hint = "开关、透明度、栏位与布局；也可随时按右背键 M2",
                     section = "快捷入口",
@@ -381,6 +401,11 @@ fun settingsGroups(
                 add(SettingRow(
                     "steam_combo", "呼出 Steam 菜单", "M1 · $steamCustom", "steam_combo",
                     hint = "仅 Moonlight 串流中生效；设置后 M1 恢复原键值；按 A 录制 / 修改",
+                ))
+                add(SettingRow(
+                    "back_shot", "双击 BACK 截图", if (s.backShot) "开" else "关", "back_shot",
+                    isSwitch = true,
+                    hint = "开启后全局双击 BACK 截图（单按返回会延迟约 0.3 秒）；关闭后 BACK 直接透传给游戏/宿主（适合 DroidDeck 等自带双击 BACK 的场景）；需开启无障碍服务",
                 ))
                 add(SettingRow(
                     "remote_wake", "远程唤醒", "前往 Moonlight 主机管理", "remote_wake",

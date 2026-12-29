@@ -37,6 +37,10 @@ object KeyRouter {
     @Volatile
     var onForeground: (() -> Unit)? = null
 
+    /** 从宿主/游戏回到启动器前台时通知前端：主页焦点回到最左边第一张卡片。 */
+    @Volatile
+    var onReturnedFromGame: (() -> Unit)? = null
+
     /**
      * 界面的键处理是否已经装过一次。装过一次之后 handler 又变回 null，说明组合被销毁
      * 或旧组合的 onDispose 晚到了——MainActivity 据此确认后重建界面兜底。

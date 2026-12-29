@@ -1,13 +1,16 @@
 package app.droidhand.launcher.ui
 
 import android.content.Context
+import app.droidhand.launcher.PerfHudService
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.AppList
 import app.droidhand.launcher.data.Args
 import app.droidhand.launcher.data.Caps
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameLauncher
 import app.droidhand.launcher.data.Host
+import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.LibItem
 import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.MoonlightList
@@ -20,9 +23,11 @@ import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.SteamList
 import app.droidhand.launcher.data.Store
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -45,6 +50,7 @@ internal class LaunchController(
         launch.launchJob.value = null
         launch.launchOverlay.value = null
         LaunchCover.dismiss()
+        FrameGenManager.stop("cancel-launch", ctx)
     }
 
     /** 1.0.289：启动失败弹窗（明确原因 + 后续入口）。 */
@@ -53,12 +59,19 @@ internal class LaunchController(
         overlays.modal.value = OverlayState.LaunchFail(title, reason)
     }
 
-    /** 真正启动一次：先亮启动遮罩，停留一小段让用户看清，再把游戏交给宿主。 */
+    /** 启动本地宿主游戏：先把启动遮罩亮起来，插帧准备放到遮罩下（IO 线程）再做。 */
     fun startGame(e: GameEntry, host: Host) {
+        val needPrep = FrameGenManager.supports(host.packages) &&
+            FrameGenManager.resolveMode(Store.state.value, e.key) != 0
+        startGameNow(e, host, needPrep)
+    }
+
+    /** 真正启动一次：先亮启动遮罩，停留一小段让用户看清，再把游戏交给宿主。 */
+    private fun startGameNow(e: GameEntry, host: Host, needPrep: Boolean) {
         sfx.play(Slot.LAUNCH)
         val s = Store.state.value
         val state = LaunchOverlayState(
-            e.name, s.covers[e.key] ?: e.iconPath, host.label, "按 B 关闭遮罩",
+            e.name, s.covers[e.key] ?: e.iconPath, host.label, "按 B 取消启动",
         )
         // 所有游戏宿主（Peanuts / Banana / Eden）都通过系统级悬浮遮罩把宿主启动期盖住，
         // 直到游戏首帧或宿主回到需要用户操作的页面；没有悬浮窗权限时回退窗口内遮罩。
@@ -80,21 +93,28 @@ internal class LaunchController(
             launch.launchJob.value?.cancel()
             launch.launchJob.value = null
             launch.launchOverlay.value = null
-            val userArgs = Args.resolve(s.gameArgs[e.key], s.hostArgs[host.id])
-            SessionConflict.noteOwnLaunch(host.packages)
-            if (GameLauncher.launch(ctx, e, host, userArgs)) {
-                Store.markPlayed(e)
-                Store.noteLaunch(e.key)
-                Store.markRunning(e.key, host.packages, e.name)
-                Liveness.launched()
-                LaunchCover.watch(ctx, host.packages, e.titleId, host.firstFrameProbe)
+            if (needPrep) {
+                launch.launchJob.value = scope.launch {
+                    // 插帧准备（root 拷文件 / NPU 自检 / force-stop 宿主 / setprop）耗时较长，
+                    // 放在遮罩亮起之后；取消启动时补一次 stop，清掉可能残留的 wrap 属性。
+                    val prepared = try {
+                        withContext(Dispatchers.IO) {
+                            FrameGenManager.prepareForLaunch(ctx, host.packages, e.titleId, e.key)
+                        }
+                    } catch (ce: CancellationException) {
+                        FrameGenManager.stop("cancel-launch", ctx)
+                        throw ce
+                    }
+                    if (!isActive) {
+                        FrameGenManager.stop("cancel-launch", ctx)
+                        return@launch
+                    }
+                    if (!prepared) toast(ctx, "前端插帧未就绪（需增强功能与 DroidHand/Lossless.dll），本次直接启动")
+                    launch.launchJob.value = null
+                    withContext(Dispatchers.Main.immediate) { launchHost(e, host, watchCover = true) }
+                }
             } else {
-                LaunchCover.dismiss()
-                val why = GameLauncher.lastError
-                showLaunchFail(
-                    "启动失败",
-                    "「${e.name}」交给 ${host.label} 启动失败：${why?.take(160) ?: "宿主没有接住启动请求"}"
-                )
+                launchHost(e, host, watchCover = true)
             }
             return
         }
@@ -104,25 +124,48 @@ internal class LaunchController(
             // 先让遮罩真正画到屏幕上并停留约 0.3s（宿主起得快时否则一帧都看不到）；
             // 之后把 intent 发出去，遮罩留着替启动器窗口挡到宿主接管（ON_STOP）。
             delay(300)
-            launch.launchJob.value = null
-            // 按下 A 的那一声：qlaunch 的长音，不是短促的按钮确认音。
-            // 启动参数：每游戏的覆盖优先，其次宿主级默认；合成引擎负责去重与安全规则。
-            val cur = Store.state.value
-            val userArgs = Args.resolve(cur.gameArgs[e.key], cur.hostArgs[host.id])
-            SessionConflict.noteOwnLaunch(host.packages)
-            if (GameLauncher.launch(ctx, e, host, userArgs)) {
-                Store.markPlayed(e)
-                Store.noteLaunch(e.key)
-                // P4-1：另存一份不消费的运行记录，主页据此画「正在游玩」；结算逻辑不受影响。
-                Store.markRunning(e.key, host.packages, e.name)
-                Liveness.launched()
-            } else {
-                val why = GameLauncher.lastError
-                showLaunchFail(
-                    "启动失败",
-                    "「${e.name}」交给 ${host.label} 启动失败：${why?.take(160) ?: "宿主没有接住启动请求"}"
-                )
+            if (needPrep) {
+                val prepared = try {
+                    withContext(Dispatchers.IO) {
+                        FrameGenManager.prepareForLaunch(ctx, host.packages, e.titleId, e.key)
+                    }
+                } catch (ce: CancellationException) {
+                    FrameGenManager.stop("cancel-launch", ctx)
+                    throw ce
+                }
+                if (!isActive) {
+                    FrameGenManager.stop("cancel-launch", ctx)
+                    return@launch
+                }
+                if (!prepared) toast(ctx, "前端插帧未就绪（需增强功能与 DroidHand/Lossless.dll），本次直接启动")
             }
+            launch.launchJob.value = null
+            launchHost(e, host, watchCover = false)
+        }
+    }
+
+    /** 遮罩已经亮起时把游戏交给宿主；失败弹 LaunchFail。 */
+    private fun launchHost(e: GameEntry, host: Host, watchCover: Boolean) {
+        val cur = Store.state.value
+        val userArgs = Args.resolve(cur.gameArgs[e.key], cur.hostArgs[host.id])
+        SessionConflict.noteOwnLaunch(host.packages)
+        // 启动宿主前就压低启动器/HUD 进程的 oom 优先级，避免游戏加载时的 LMK 连带杀掉 HUD。
+        PerfHudService.protectForGame(ctx)
+        if (GameLauncher.launch(ctx, e, host, userArgs)) {
+            Store.markPlayed(e)
+            Store.noteLaunch(e.key)
+            Store.markRunning(e.key, host.packages, e.name)
+            Liveness.launched()
+            FrameGenManager.onGameLaunched(ctx, host.packages, e.titleId, gameKey = e.key)
+            if (watchCover) LaunchCover.watch(ctx, host.packages, e.titleId, host.firstFrameProbe)
+        } else {
+            LaunchCover.dismiss()
+            FrameGenManager.stop("launch-fail", ctx)
+            val why = GameLauncher.lastError
+            showLaunchFail(
+                "启动失败",
+                "「${e.name}」交给 ${host.label} 启动失败：${why?.take(160) ?: "宿主没有接住启动请求"}"
+            )
         }
     }
 
@@ -154,7 +197,7 @@ internal class LaunchController(
         }
         when {
             host == null -> {
-                showLaunchFail("没有可用的宿主", "已安装的宿主都不支持打开 ${e.format.label} 文件。请在「设置 → 游戏与宿主」检查已装宿主，或在游戏菜单里指定其他宿主。")
+                showLaunchFail("没有可用的宿主", "已安装的宿主都不支持打开 ${e.format.label} 文件。请在「设置 → 游戏与宿主」检查已装宿主，或把游戏放到对应宿主目录。")
                 ScanLog.write(
                     ctx, "launch",
                     "launch SKIP ${e.name.replace('\n', ' ')} | reason=没有已安装宿主能打开 ${e.format.label}"
@@ -179,10 +222,26 @@ internal class LaunchController(
         // 只有真找到它的任务才算数；进程已被杀 / 任务已被清时 Resume 返回 false，照旧启动。
         if (running?.key == e.key) {
             sfx.play(Slot.LAUNCH)
+            PerfHudService.protectForGame(ctx)
             scope.launch {
                 val back = withContext(Dispatchers.IO) { Resume.bringToFront(ctx, host) }
                 if (back) {
+                    val fgOn = FrameGenManager.supports(host.packages) &&
+                        FrameGenManager.resolveMode(Store.state.value, e.key) != 0
+                    if (fgOn) {
+                        // 回到前台后确认原 Peanuts 进程里的 hook 真的还在渲染（stats 有刷新）；
+                        // 若进程被杀/任务被重新拉起而没有注入，就结束它并走完整启动重新准备。
+                        val hookAlive = withContext(Dispatchers.IO) { FrameGenManager.hookRenderingAfterResume() }
+                        KeyLog.write("resume hookRendering=$hookAlive")
+                        if (!hookAlive) {
+                            withContext(Dispatchers.IO) { SessionGuard.stopAndWait(ctx, host.packages) }
+                            startGame(e, host)
+                            return@launch
+                        }
+                    }
                     SessionGuard.mark(ctx, host.packages, "emu")
+                    Liveness.launched()
+                    FrameGenManager.onGameLaunched(ctx, host.packages, e.titleId, resumed = true, gameKey = e.key)
                 } else {
                     startGame(e, host)
                 }
@@ -260,8 +319,36 @@ internal class LaunchController(
 
     /** 真正启动 AppInfo（已经过单局闸门，不再提示）。 */
     private fun performLaunchApp(a: AppInfo) {
+        if (!a.isMoonlight && Store.state.value.frameGenMode != 0 && a.pkg == FrameGenManager.PEANUTS_PKG) {
+            launch.launchJob.value?.cancel()
+            launch.launchJob.value = null
+            launch.launchJob.value = scope.launch {
+                val prepared = try {
+                    withContext(Dispatchers.IO) {
+                        FrameGenManager.prepareForLaunch(ctx, listOf(a.pkg), null)
+                    }
+                } catch (ce: CancellationException) {
+                    FrameGenManager.stop("cancel-launch", ctx)
+                    throw ce
+                }
+                if (!isActive) {
+                    FrameGenManager.stop("cancel-launch", ctx)
+                    return@launch
+                }
+                if (!prepared) toast(ctx, "前端插帧未就绪（需增强功能与 DroidHand/Lossless.dll），本次直接启动")
+                launch.launchJob.value = null
+                withContext(Dispatchers.Main.immediate) { performLaunchAppNow(a) }
+            }
+            return
+        }
+        performLaunchAppNow(a)
+    }
+
+    private fun performLaunchAppNow(a: AppInfo) {
         if (!a.isMoonlight) {
+            if (affectsSession(a)) PerfHudService.protectForGame(ctx)
             if (!AppList.launch(ctx, a.pkg)) {
+                FrameGenManager.stop("launch-fail", ctx)
                 toast(ctx, "打不开这个软件")
             } else {
                 // 普通应用 / DroidDeck Steam 游戏也记最近游玩与时长，统计口径与主页一致。
@@ -277,6 +364,7 @@ internal class LaunchController(
                     if (a.isSteam) SessionGuard.mark(ctx, hostPkgs, "app")
                     Store.markRunning(a.key, hostPkgs, a.label)
                     Liveness.launched()
+                    FrameGenManager.onGameLaunched(ctx, hostPkgs)
                 }
             }
             return
@@ -286,7 +374,7 @@ internal class LaunchController(
         val cover = s.covers[a.key] ?: a.artPath
         val hostLabel = listOfNotNull("Moonlight", a.moonlightHostName?.takeIf { it.isNotBlank() })
             .joinToString(" · ")
-        val state = LaunchOverlayState(a.label, cover, hostLabel, "按 B 关闭遮罩")
+        val state = LaunchOverlayState(a.label, cover, hostLabel, "按 B 取消启动")
         val spec = LaunchCoverSpec(
             name = a.label,
             cover = cover,
@@ -348,10 +436,11 @@ internal class LaunchController(
     /** 真正启动 Moonlight 主机串流（已经过单局闸门，不再提示）。 */
     private fun performLaunchStreamHost(host: MoonlightList.Host) {
         sfx.play(Slot.LAUNCH)
+        PerfHudService.protectForGame(ctx)
         val s = Store.state.value
         // 加载页使用当前树屋封面（在线白天 / 离线夜晚），和主页磁贴保持一致。
         val cover = streamCoverFile(ctx, host.online)
-        val state = LaunchOverlayState(host.label, cover, "Moonlight 串流", "按 B 关闭遮罩")
+        val state = LaunchOverlayState(host.label, cover, "Moonlight 串流", "按 B 取消启动")
         val spec = LaunchCoverSpec(
             name = host.label,
             cover = cover,

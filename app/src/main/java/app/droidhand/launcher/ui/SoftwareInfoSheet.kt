@@ -50,11 +50,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
 import app.droidhand.launcher.data.AppInfo
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.FrontendExport
 import app.droidhand.launcher.data.GameEntry
-import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.LibItem
+import app.droidhand.launcher.data.LibKind
 import app.droidhand.launcher.data.Settings
+import app.droidhand.launcher.data.kindOf
 import app.droidhand.launcher.data.statsFor
 import java.io.File
 import java.text.SimpleDateFormat
@@ -70,6 +72,14 @@ fun infoMenus(onHome: Boolean = true): List<String> = INFO_MENUS
 
 /** One focusable row of the right-hand column. The id is what App.kt acts on when A is pressed. */
 data class InfoRow(val id: String, val label: String, val value: String? = null, val off: Boolean = false)
+
+/** 「管理」栏的移动分栏行：显示当前所在栏，按 A 移到另一栏。 */
+private fun kindMoveRow(item: LibItem, settings: Settings): InfoRow {
+    val cur = settings.kindOf(item)
+    val target = if (cur == LibKind.GAME) "安卓软件" else "我的游戏"
+    val now = if (cur == LibKind.GAME) "我的游戏" else "安卓软件"
+    return InfoRow("move_kind", "移到「$target」", "当前：$now")
+}
 
 private fun sizeText(bytes: Long): String = when {
     bytes >= 1024L * 1024 * 1024 -> String.format(Locale.US, "%.2f GB", bytes / 1024f / 1024f / 1024f)
@@ -118,16 +128,33 @@ fun infoRows(
             InfoRow("backup", "备份到本机", "DroidHandSaves"),
             InfoRow("restore", "从备份还原", if (saveHasBackup) "最近一次" else "无备份", off = !saveHasBackup),
         )
-        3 -> listOf(
-            InfoRow("cover", "设置封面", if (settings.covers.containsKey(g.key)) "已自定义" else "未设置"),
-            InfoRow(
-                "host",
-                "指定宿主",
-                settings.hostOverride[g.key]?.let { Host.ofOrNull(it)?.let { h -> "${h.short}（手动）" } ?: it }
-                    ?: "自动（${g.host.short}）",
-            ),
-            InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"),
-        )
+        3 -> buildList {
+            add(InfoRow("cover", "设置封面", if (settings.covers.containsKey(g.key)) "已自定义" else "未设置"))
+            if (settings.hostOverride.containsKey(g.key)) {
+                add(InfoRow("host_auto", "恢复自动宿主", "当前手动：${settings.hostOf(g).short}"))
+            }
+            if (FrameGenManager.supports(settings.hostOf(g).packages)) {
+                add(InfoRow(
+                    "frame_mode",
+                    "前端插帧",
+                    FrameGenManager.modeOverrideLabel(settings, g.key),
+                ))
+                val override = settings.frameGenPresetByGame[g.key]?.trim()?.toIntOrNull()
+                val value = if (override != null) {
+                    FrameGenManager.presetLabel(override)
+                } else {
+                    "跟随全局 · ${FrameGenManager.presetLabel(settings.frameGenPreset)}"
+                }
+                add(InfoRow("frame_preset", "插帧适配画面", value))
+                add(InfoRow(
+                    "frame_engine",
+                    "插帧引擎",
+                    FrameGenManager.engineOverrideLabel(settings, g.key),
+                ))
+            }
+            add(kindMoveRow(LibItem.Game(g), settings))
+            add(InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"))
+        }
         else -> emptyList()
     }
 
@@ -536,6 +563,7 @@ fun RenameDialog(
                         textStyle = androidx.compose.ui.text.TextStyle(
                             color = Color.White,
                             fontSize = 52.sp,
+                            fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
                         ),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF1E6FD9)),
                         modifier = Modifier
@@ -617,6 +645,7 @@ fun appInfoRows(
     a: AppInfo,
     onHome: Boolean,
     ctx: Context,
+    settings: Settings,
     size: String? = null,
     hasCover: Boolean = false,
 ): List<InfoRow> {
@@ -644,6 +673,7 @@ fun appInfoRows(
             3 -> buildList {
                 add(InfoRow("cover", "更换封面"))
                 if (hasCover) add(InfoRow("cover_clear", "恢复自动封面"))
+                add(kindMoveRow(LibItem.App(a), settings))
                 add(InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"))
             }
             else -> emptyList()
@@ -669,6 +699,7 @@ fun appInfoRows(
             3 -> buildList {
                 add(InfoRow("cover", "更换封面"))
                 if (hasCover) add(InfoRow("cover_clear", "恢复自动封面"))
+                add(kindMoveRow(LibItem.App(a), settings))
                 add(InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"))
             }
             else -> emptyList()
@@ -699,6 +730,7 @@ fun appInfoRows(
         2 -> buildList {
             add(InfoRow("cover", "更换封面"))
             if (hasCover) add(InfoRow("cover_clear", "恢复应用图标"))
+            add(kindMoveRow(LibItem.App(a), settings))
             add(InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"))
         }
         else -> emptyList()
@@ -712,6 +744,7 @@ fun appInfoRows(
 @Composable
 fun AppSoftwareSheet(
     app: AppInfo,
+    settings: Settings,
     cover: String? = null,
     onHome: Boolean,
     sizeLabel: String?,
@@ -725,7 +758,7 @@ fun AppSoftwareSheet(
 ) {
     val angle = sweepAngle()
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val rows = appInfoRows(menuIndex, app, onHome, ctx, sizeLabel, hasCover = !cover.isNullOrBlank())
+    val rows = appInfoRows(menuIndex, app, onHome, ctx, settings, sizeLabel, hasCover = !cover.isNullOrBlank())
     val rightState = rememberLazyListState()
 
     LaunchedEffect(menuIndex, rowIndex, level) {

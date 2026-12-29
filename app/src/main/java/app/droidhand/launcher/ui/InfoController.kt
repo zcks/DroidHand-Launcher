@@ -7,10 +7,13 @@ import androidx.compose.runtime.MutableState
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.AppList
 import app.droidhand.launcher.data.Caps
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameIntro
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.LibItem
+import app.droidhand.launcher.data.LibKind
+import app.droidhand.launcher.data.kindOf
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.RootCapability
 import app.droidhand.launcher.data.RootEnhance
@@ -178,33 +181,54 @@ internal class InfoController(
         if (!a.isSteam && !a.isMoonlight) queryAppSize(a.pkg)
     }
 
-    /** 游戏选项（原 Y 菜单）里的「指定宿主」：在可用宿主间循环，切回自动。 */
-    private fun cycleHost(g: GameEntry) {
-        val settings = Store.state.value
-        val capable = Host.installed(ctx).filter { Caps.canLaunch(g, it) }
-        if (capable.isEmpty()) {
-            toast(ctx, "没有宿主能打开 ${g.format.label} 文件")
-            return
-        }
-        val cycle = capable.map { it.id }
-        val manual = settings.hostOverride[g.key]
-        val autoHost = Host.defaultFor(g.path, g.titleId, g.format, Host.installed(ctx))
-        val cur = manual ?: autoHost.id
-        val at = cycle.indexOf(cur)
-        val next = when {
-            at < 0 -> cycle.firstOrNull()
-            at + 1 < cycle.size -> cycle[at + 1]
-            manual == null && cycle.size > 1 -> cycle.firstOrNull()
+    /** 「管理」栏的前端插帧模式：跟随全局 → 关闭 → 补帧到 60 → 2x → 跟随全局。 */
+    private fun cycleFrameGenMode(g: GameEntry) {
+        val cur = FrameGenManager.modeOverride(Store.state.value, g.key)
+        val next: Int? = when (cur) {
+            null -> FrameGenManager.MODE_OFF
+            FrameGenManager.MODE_OFF -> FrameGenManager.MODE_TARGET
+            FrameGenManager.MODE_TARGET -> FrameGenManager.MODE_FIXED
             else -> null
         }
         Store.update { s ->
-            val m = s.hostOverride.toMutableMap()
-            if (next == null) m.remove(g.key) else m[g.key] = next
-            s.copy(hostOverride = m)
+            val m = s.frameGenModeByGame.toMutableMap()
+            if (next == null) m.remove(g.key) else m[g.key] = next.toString()
+            s.copy(frameGenModeByGame = m)
         }
-        val now = Store.state.value.hostOf(g)
         sfx.play(Slot.MOVE)
-        toast(ctx, if (next == null) "已恢复自动宿主：${now.short}" else "已指定宿主：${now.short}")
+        if (next == null) {
+            val now = Store.state.value
+            toast(ctx, "前端插帧：已恢复跟随全局（${FrameGenManager.modeLabel(now.frameGenMode)}）")
+        } else {
+            toast(ctx, "前端插帧：${FrameGenManager.modeLabel(next)}（该游戏下次启动生效）")
+        }
+    }
+
+    /** 「管理」栏的插帧适配画面：跟随全局 → 预设 → 720p → 900p → 1080p → 跟随全局。 */
+    private fun cycleFrameGenPreset(g: GameEntry) {
+        val cur = Store.state.value.frameGenPresetByGame[g.key]?.trim()?.toIntOrNull()
+        val next: Int? = when (cur) {
+            null -> 0
+            0 -> 1
+            1 -> 2
+            2 -> 3
+            else -> null
+        }
+        Store.update { s ->
+            val m = s.frameGenPresetByGame.toMutableMap()
+            if (next == null) m.remove(g.key) else m[g.key] = next.toString()
+            s.copy(frameGenPresetByGame = m)
+        }
+        sfx.play(Slot.MOVE)
+        if (next == null) {
+            val now = Store.state.value
+            toast(ctx, "已恢复跟随全局：${FrameGenManager.presetLabel(now.frameGenPreset)}")
+        } else {
+            toast(
+                ctx,
+                "插帧适配画面：${FrameGenManager.presetLabel(next)} — ${FrameGenManager.presetDesc(next)}（下次启动游戏生效）"
+            )
+        }
     }
 
     /** 进入主页管理页，B 返回打开菜单的页面（主页 / 资料库）。 */
@@ -220,7 +244,7 @@ internal class InfoController(
         val a = cur.app
         sfx.play(Slot.CONFIRM)
         when (appInfoRows(
-            cur.menu, a, libCtrl.isOnHome(LibItem.App(a)), ctx, overlays.appSize.value,
+            cur.menu, a, libCtrl.isOnHome(LibItem.App(a)), ctx, Store.state.value, overlays.appSize.value,
             hasCover = Store.state.value.covers.containsKey(a.key)
         ).getOrNull(index)?.id) {
             "open" -> {
@@ -228,6 +252,11 @@ internal class InfoController(
             }
             "update" -> {
                 toast(ctx, "请在 DroidDeck / Steam 客户端里更新游戏")
+            }
+            "move_kind" -> {
+                val item = LibItem.App(a)
+                val curKind = Store.state.value.kindOf(item)
+                libCtrl.setKind(item, if (curKind == LibKind.GAME) LibKind.APP else LibKind.GAME)
             }
             "pin" -> openPin(LibItem.App(a))
             "cover" -> {
@@ -302,6 +331,28 @@ internal class InfoController(
     }
 
     /** A/确认 on a row of the right-hand column. */
+    /** 「管理」栏的插帧引擎：跟随全局 → LSFG 3.1 → LSFG 4.0 → 跟随全局。 */
+    private fun cycleFrameGenEngine(g: GameEntry) {
+        val cur = FrameGenManager.engineOverride(Store.state.value, g.key)
+        val next: Int? = when (cur) {
+            null -> FrameGenManager.ENGINE_LSFG3
+            FrameGenManager.ENGINE_LSFG3 -> FrameGenManager.ENGINE_LSFG4
+            else -> null
+        }
+        Store.update { s ->
+            val m = s.frameGenEngineByGame.toMutableMap()
+            if (next == null) m.remove(g.key) else m[g.key] = next.toString()
+            s.copy(frameGenEngineByGame = m)
+        }
+        sfx.play(Slot.MOVE)
+        if (next == null) {
+            val now = Store.state.value
+            toast(ctx, "插帧引擎：已恢复跟随全局（${FrameGenManager.engineLabel(now.frameGenEngine)}）")
+        } else {
+            toast(ctx, "插帧引擎：${FrameGenManager.engineLabel(next)}（该游戏下次启动生效）")
+        }
+    }
+
     fun activateInfoRow(index: Int) {
         val cur = overlays.modal.value as? OverlayState.InfoGame ?: return
         val g = cur.game
@@ -324,7 +375,18 @@ internal class InfoController(
                 picker.pendingCover.value = g.key
                 pickerCtrl.open("cover")
             }
-            "host" -> cycleHost(g)
+            "host_auto" -> {
+                Store.update { it.copy(hostOverride = it.hostOverride - g.key) }
+                toast(ctx, "已恢复自动宿主：${Store.state.value.hostOf(g).short}")
+            }
+            "frame_mode" -> cycleFrameGenMode(g)
+            "frame_preset" -> cycleFrameGenPreset(g)
+            "frame_engine" -> cycleFrameGenEngine(g)
+            "move_kind" -> {
+                val item = LibItem.Game(g)
+                val curKind = Store.state.value.kindOf(item)
+                libCtrl.setKind(item, if (curKind == LibKind.GAME) LibKind.APP else LibKind.GAME)
+            }
             "pin" -> openPin(LibItem.Game(g))
             "detail" -> {
                 library.detailBackToInfo.value = cur

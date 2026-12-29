@@ -211,7 +211,7 @@ private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
     val items = listOf(
         "先安装并打开一次宿主（如 Peanuts Native、Banana Native、DroidDeck、Eden；串流用 Moonlight）——启动器只负责把游戏交给它启动。",
         "把游戏放进共享目录 DroidHand（如 DroidHand/Peanuts，也可自建子目录），启动器会自动识别。",
-        "回到主页，用十字键选游戏、按 A 开始；在资料库按 Y 可换封面、指定宿主。",
+        "回到主页，用十字键选游戏、按 A 开始；在资料库按 + 打开软件信息可换封面、移动到其他分类。",
         "完整说明随时可看：设置 → 关于与帮助 → 使用说明书。",
     )
     Column(Modifier.fillMaxWidth()) {

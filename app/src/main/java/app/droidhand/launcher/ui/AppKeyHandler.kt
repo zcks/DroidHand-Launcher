@@ -812,7 +812,7 @@ internal class AppKeyHandler(
                 )
             } else {
                 appInfoRows(
-                    menu, sheetApp!!, libCtrl.isOnHome(LibItem.App(sheetApp)), ctx, appSize,
+                    menu, sheetApp!!, libCtrl.isOnHome(LibItem.App(sheetApp)), ctx, settingsLive.value, appSize,
                     hasCover = settingsLive.value.covers.containsKey(sheetApp.key)
                 )
             }
@@ -959,6 +959,7 @@ internal class AppKeyHandler(
                                 val nx = (tileIndex - 1).coerceAtLeast(0)
                                 if (nx != tileIndex) {
                                     tileIndex = nx
+                                    selectedHomeKey = homeTilesLive.value.getOrNull(nx)?.key
                                 }
                             }
                         }
@@ -967,6 +968,7 @@ internal class AppKeyHandler(
                                 val nx = (tileIndex + 1).coerceAtMost(homeTilesLive.value.lastIndex)
                                 if (nx != tileIndex) {
                                     tileIndex = nx
+                                    selectedHomeKey = homeTilesLive.value.getOrNull(nx)?.key
                                 }
                             }
                         }
@@ -979,6 +981,7 @@ internal class AppKeyHandler(
                             zone = Zone.AVATAR
                         }
                         okKey -> homeTilesLive.value.getOrNull(tileIndex)?.let { tile ->
+                            selectedHomeKey = tile.key
                             when (tile) {
                                 is HomeTile.Game -> launchCtrl.launch(tile.e)
                                 is HomeTile.App -> launchCtrl.launchApp(tile.a)

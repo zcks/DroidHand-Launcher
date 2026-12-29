@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// BacterIA Tier 1 GPU blend (matches the reference Tier 2 HUD-hold rule).
+// Workgroup covers 32x32 pixels (8x8 qpx); the 10x10 qpx mask halo is staged in shared memory.
+#version 450
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D prevTex;
+layout(set = 0, binding = 1) uniform sampler2D curTex;
+layout(set = 0, binding = 2, rgba8) uniform image2D genImg;
+layout(set = 0, binding = 3, std430) readonly buffer Mask4 { uint words[]; };
+
+const uint EXP_LUT[96] = uint[96](
+    255u, 239u, 224u, 210u, 196u, 184u, 172u, 161u, 151u, 142u, 133u, 124u,
+    116u, 109u, 102u, 96u, 90u, 84u, 79u, 74u, 69u, 65u, 61u, 57u,
+    53u, 50u, 47u, 44u, 41u, 38u, 36u, 34u, 31u, 30u, 28u, 26u,
+    24u, 23u, 21u, 20u, 19u, 17u, 16u, 15u, 14u, 13u, 13u, 12u,
+    11u, 10u, 10u, 9u, 9u, 8u, 7u, 7u, 7u, 6u, 6u, 5u,
+    5u, 5u, 4u, 4u, 4u, 4u, 3u, 3u, 3u, 3u, 3u, 2u,
+    2u, 2u, 2u, 2u, 2u, 2u, 2u, 1u, 1u, 1u, 1u, 1u,
+    1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u
+);
+
+shared uint w4s[100];
+
+int hrow(int rowbase, int qxr, int sx) {
+    int c = int(w4s[rowbase + qxr + 1]);
+    int l = int(w4s[rowbase + qxr]);
+    int r = int(w4s[rowbase + qxr + 2]);
+    if (sx == 0) return 5 * c + 3 * l;
+    if (sx == 1) return 7 * c + l;
+    if (sx == 2) return 7 * c + r;
+    return 5 * c + 3 * r;
+}
+
+void main() {
+    ivec2 dims = imageSize(genImg);
+    int W = dims.x, H = dims.y;
+    int qw = W >> 2, qh = H >> 2;
+    if (qw <= 0 || qh <= 0) return;
+    ivec2 tile = ivec2(gl_WorkGroupID.xy);
+    int qx0 = tile.x * 8, qy0 = tile.y * 8;
+    uint lid = gl_LocalInvocationIndex;
+    if (lid < 100u) {
+        int lx = int(lid % 10u) - 1;
+        int ly = int(lid / 10u) - 1;
+        int qx = clamp(qx0 + lx, 0, qw - 1);
+        int qy = clamp(qy0 + ly, 0, qh - 1);
+        int idx = qy * qw + qx;
+        uint w = words[idx >> 2];
+        w4s[lid] = (w >> ((idx & 3) * 8)) & 255u;
+    }
+    barrier();
+
+    ivec2 lc = ivec2(gl_LocalInvocationID.xy);
+    int basePx = tile.x * 32 + lc.x * 2;
+    int basePy = tile.y * 32 + lc.y * 2;
+    for (int dy = 0; dy < 2; ++dy) {
+        for (int dx = 0; dx < 2; ++dx) {
+            int px = basePx + dx, py = basePy + dy;
+            if (px >= W || py >= H) continue;
+            int lpx = lc.x * 2 + dx, lpy = lc.y * 2 + dy;
+            int qxr = lpx >> 2, sx = lpx & 3;
+            int qyr = lpy >> 2, sy = lpy & 3;
+            int rowc = qyr + 1;
+            int rowu = qyr;
+            int rowd = qyr + 2;
+            int hc = hrow(rowc * 10, qxr, sx);
+            int hu = hrow(rowu * 10, qxr, sx);
+            int hd = hrow(rowd * 10, qxr, sx);
+            int wup;
+            if (sy == 0) wup = (5 * hc + 3 * hu + 32) >> 6;
+            else if (sy == 1) wup = (7 * hc + hu + 32) >> 6;
+            else if (sy == 2) wup = (7 * hc + hd + 32) >> 6;
+            else wup = (5 * hc + 3 * hd + 32) >> 6;
+            if (wup <= 0) continue;
+
+            ivec2 p = ivec2(px, py);
+            ivec4 ai = ivec4(texelFetch(prevTex, p, 0) * 255.0 + 0.5);
+            ivec4 bi = ivec4(texelFetch(curTex, p, 0) * 255.0 + 0.5);
+            int dr = abs(ai.r - bi.r), dg = abs(ai.g - bi.g), db = abs(ai.b - bi.b);
+            int dm = max(dr, max(dg, db));
+            uint gate = dm < 96 ? EXP_LUT[dm] : 0u;
+            int wsel = dm == 0 ? min(255, wup + (wup >> 4)) : wup;
+            int w_eff = int((uint(wsel * gate) * 257u + 32768u) >> 16);
+            if (w_eff <= 0) continue;
+
+            vec4 g = imageLoad(genImg, p);
+            ivec4 gi = ivec4(g * 255.0 + 0.5);
+            int iw = 255 - w_eff;
+            int avgR = (ai.r + bi.r + 1) >> 1;
+            int avgG = (ai.g + bi.g + 1) >> 1;
+            int avgB = (ai.b + bi.b + 1) >> 1;
+            uint oR = (uint(iw * gi.r + w_eff * avgR) * 257u + 32768u) >> 16;
+            uint oG = (uint(iw * gi.g + w_eff * avgG) * 257u + 32768u) >> 16;
+            uint oB = (uint(iw * gi.b + w_eff * avgB) * 257u + 32768u) >> 16;
+            vec4 outv = vec4(float(oR), float(oG), float(oB), float(gi.a)) / 255.0;
+            imageStore(genImg, p, outv);
+        }
+    }
+}

@@ -186,10 +186,12 @@ private val schemePureBlack = darkColorScheme(
  */
 private fun bundledMiSans(): FontFamily {
     // MiSans 的 Regular 在 1080p 小字号下偏细、发虚；界面正文改用 Medium，强调用 Demibold。
+    // SemiBold(600) 直接映射到 Demibold 文件，避免 Compose 找不到精确字重时做近似/合成而发虚。
     val regular = Font(R.font.misans_medium, FontWeight.Normal)
     val medium = Font(R.font.misans_demibold, FontWeight.Medium)
+    val semibold = Font(R.font.misans_demibold, FontWeight.SemiBold)
     val boldFont = Font(R.font.misans_bold, FontWeight.Bold)
-    return FontFamily(regular, medium, boldFont)
+    return FontFamily(regular, medium, semibold, boldFont)
 }
 
 @Composable

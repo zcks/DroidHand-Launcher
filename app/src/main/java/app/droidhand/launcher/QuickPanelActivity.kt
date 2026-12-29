@@ -111,6 +111,7 @@ class QuickPanelActivity : ComponentActivity() {
         LockGate.init(applicationContext)
         LockGate.setQuickPanelVisible(true)
         KeyLog.write("global panel onCreate")
+        app.droidhand.launcher.ui.FontScaleLinear.install()
         val lockReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {

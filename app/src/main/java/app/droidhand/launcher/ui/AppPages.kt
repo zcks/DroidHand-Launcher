@@ -284,10 +284,12 @@ internal fun AppPageContent(host: RenderHost) {
                 onSelect = {
                     if (it != tileIndex) {
                         tileIndex = it
+                        selectedHomeKey = homeTiles.getOrNull(it)?.key
                         sfx.play(Slot.MOVE)
                     }
                 },
                 onLaunch = { tile ->
+                    selectedHomeKey = tile.key
                     when (tile) {
                         is HomeTile.Game -> launchCtrl.launch(tile.e)
                         is HomeTile.App -> launchCtrl.launchApp(tile.a)
@@ -802,6 +804,7 @@ internal fun AppBoxOverlays(host: RenderHost) {
             val a = s.app
             AppSoftwareSheet(
                 app = a,
+                settings = settings,
                 cover = settings.covers[a.key],
                 onHome = libCtrl.isOnHome(LibItem.App(a)),
                 sizeLabel = appSize,

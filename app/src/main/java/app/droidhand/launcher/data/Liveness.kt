@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Process
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
@@ -35,12 +36,18 @@ object Liveness {
      */
     val observed = MutableStateFlow<Boolean?>(null)
 
-    /** onResume 连来时只跑一遍。 */
+    /** onResume 连来时只跑一遍；已有查询在跑时记下 pending，结束后自动补跑一次。 */
     private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val pending = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** 刚把游戏交出去：先在内存里按「活着」显示，回到前端时 [refresh] 会再复核。 */
     fun launched() {
         observed.value = true
+    }
+
+    private fun sameRecord(run: Running): Boolean {
+        val cur = Store.runningOrNull() ?: return false
+        return cur.key == run.key && cur.at == run.at
     }
 
     /**
@@ -48,19 +55,46 @@ object Liveness {
      * 判死就清掉记录；判不了（null）只保留记录、不显示徽标。
      */
     suspend fun refresh(ctx: Context) {
-        // onResume 可能连着来几次（切页面、锁屏）；不要叠加重复查询。
-        if (!busy.compareAndSet(false, true)) return
-        try {
-            val run = Store.runningOrNull()
-            if (run == null) {
-                observed.value = null
+        // onResume 可能连着来几次（切页面、锁屏）；不叠加重复查询，但排队补跑最后一次。
+        while (true) {
+            if (!busy.compareAndSet(false, true)) {
+                pending.set(true)
                 return
             }
-            val ok = alive(ctx, run.pkgs)
-            if (ok == false) Store.clearRunning()
+            try {
+                pending.set(false)
+                refreshOnce(ctx)
+            } finally {
+                busy.set(false)
+            }
+            if (!pending.getAndSet(false)) return
+        }
+    }
+
+    private suspend fun refreshOnce(ctx: Context) {
+        val run = Store.runningOrNull()
+        if (run == null) {
+            // 查询期间刚启动新游戏（markRunning 已写新记录）时不要覆盖 launched() 的结果。
+            if (Store.runningOrNull() == null) observed.value = null
+            return
+        }
+        var ok: Boolean? = null
+        // su/PServer 偶发超时或忙时不要立刻把徽标撤掉：短退避重试几次。
+        for (attempt in 0 until 3) {
+            ok = alive(ctx, run.pkgs)
+            if (ok != null) break
+            if (attempt < 2) {
+                delay(350L * (attempt + 1))
+                if (!sameRecord(run)) return
+            }
+        }
+        // 异步查询期间运行记录可能已被新启动替换/清理：旧结果作废，不能清掉新记录。
+        if (!sameRecord(run)) return
+        if (ok == false) {
+            Store.clearRunning()
+            observed.value = false
+        } else {
             observed.value = ok
-        } finally {
-            busy.set(false)
         }
     }
 
@@ -87,8 +121,14 @@ object Liveness {
         if (QuickSys.hasRootCached() == false) return null
         val safe = pkgs.filter { it.matches(Regex("[A-Za-z0-9_.]+")) }
         if (safe.isEmpty()) return false
+        // Peanuts 等宿主的游戏进程是 `<pkg>:game`，pidof <pkg> 匹配不到它；
+        // Peanuts 主进程可能只是被系统拉起的壳，判活只看 :game，避免游戏已死却假显示徽标。
+        // 其他宿主两个名字都查，任一有 pid 就算活着。
         // 末尾 echo 保证退出码为 0（pidof 未命中会返回 1，被 suOut 当成失败返回 null）。
-        val cmd = safe.joinToString("; ") { "pidof $it" } + "; echo __END__"
+        val cmd = safe.joinToString("; ") {
+            if (it == FrameGenManager.PEANUTS_PKG) "pidof $it:game"
+            else "pidof $it; pidof $it:game"
+        } + "; echo __END__"
         val out = SessionGuard.suOut(cmd, 3_000L) ?: return null
         if (!out.contains("__END__")) return null
         return out.lineSequence().any { line ->

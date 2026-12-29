@@ -15,6 +15,19 @@
 | com.squareup.okhttp3:okhttp（Coil 传递依赖） | 4.12.0 | Apache-2.0 |
 | Kotlin 标准库（随 Kotlin Gradle 插件带入） | 2.0.21 | Apache-2.0 |
 
+
+## 前端插帧原生组件
+
+| 组件 | 位置 | 许可证 | 说明 |
+|---|---|---|---|
+| LSFG 3.1/4 Vulkan 计算管线（DroidDeck / Eden Emulator Project / lsfg-vk 移植） | `app/src/main/cpp/lsfg/` | GPL-3.0-or-later | 帧生成与宿主内置接管共用；© 2026 Eden Emulator Project / lsfg-vk 贡献者，源文件 SPDX 头保留 |
+| lsfg-hexagon（Hexagon NPU 运动估计引擎） | `app/src/main/cpp/npu/`、`assets/framegen/libthorflow_skel.so` | GPL-3.0-or-later | daniel-h-0/lsfg-hexagon（© 2026），host 源码与同 commit 编译的 DSP 库（clang-19 / lld-19）；许可证见 `licenses/lsfg-hexagon-GPL-3.0.txt` |
+| liblinkernsbypass（Android linker namespace 绕过） | `app/src/main/cpp/linkerns/` | BSD-2-Clause | © 2021 Billy Laws，许可证见 `licenses/linkernsbypass-BSD-2-Clause.txt` |
+| DXVK DXBC→SPIR-V 转换器（dxbc） | `app/src/main/cpp/thirdparty/dxbc/` | zlib/libpng | © 2017–2023 Philip Rebohle 等，许可证见 `licenses/dxbc-zlib.txt` |
+| BacterIA HUD hold（run4 微 CNN 架构与量化权重） | `assets/framegen/libthorflow_skel.so`（DSP）；GPU pack/blend 按参考规则实现于 `app/src/main/cpp/lsfg/lsfg_bacteria_vk.cpp`、`lsfg/shaders/bacteria_*.comp` | MIT | © 2026 hy300leosquizz-ctrl（ZeroFG）；随 lsfg-hexagon 第三方声明，许可证见 `licenses/BacterIA-MIT.txt` |
+| ZeroFG 帧生成引擎（实验性可选 GPU 后端） | `app/src/main/cpp/thirdparty/zerofg/`（`src/`、`include/zerofg/`、`shaders/prebuilt/rc3/`、`LICENSE`、`LICENSE-GPL-2.0`、`ATTRIBUTION.md`） | Apache-2.0 OR GPL-2.0-or-later（本项目按 Apache-2.0 使用） | ZeroFGLabs/ZeroFG v1.3.0（commit `ae5de97`），Copyright 2026 hy300leosquizz and the ZeroFG contributors；未修改算法/着色器；许可证见 `licenses/ZeroFG-Apache-2.0.txt` |
+| Lossless Scaling `Lossless.dll` 及其着色器/参数 | 不包含在仓库/APK 中 | THS / Lossless Scaling EULA | 仅由用户自备正版文件在设备端运行时提取，不随项目分发 |
+
 ## 构建期依赖
 
 | 工具 / 插件 | 版本 | 许可证 |

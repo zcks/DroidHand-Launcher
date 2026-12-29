@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.MutableState
 import app.droidhand.launcher.PerfHudService
 import app.droidhand.launcher.QuickPanelActivity
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameShop
 import app.droidhand.launcher.data.HomeKeyMonitor
@@ -117,6 +118,11 @@ internal class SettingsController(
                 if (!on) LockGate.clearPending()
                 toast(ctx, if (on) "已开启：熄屏后再亮屏时锁屏" else "已关闭：亮屏时不再弹出锁屏")
             }
+            "back_shot" -> {
+                val on = !s.backShot
+                Store.update { it.copy(backShot = on) }
+                toast(ctx, if (on) "已开启：双击 BACK 截图" else "已关闭：BACK 直接透传给游戏/宿主")
+            }
             "unlock_taps" -> {
                 val next = nextStep(s.unlockTaps, UNLOCK_TAPS_STEPS)
                 Store.update { it.copy(unlockTaps = next) }
@@ -129,13 +135,23 @@ internal class SettingsController(
             }
             "root_enhance" -> {
                 val on = !s.rootEnhance
-                Store.update { it.copy(rootEnhance = on) }
                 if (!on) {
-                    PerfHudService.stop(ctx)
-                    HomeKeyMonitor.stop()
-                    MoonlightList.clearHosts("需要开启增强功能（设置 → 增强与设备）后读取 Moonlight 主机")
-                    toast(ctx, "已关闭增强功能：仅使用基础功能，不再调用特权命令")
+                    // 必须先清 wrap 再禁用特权后端：Store.update 会立刻 RootEnhance.setEnabled(false)，
+                    // 之后 suOut 直接返回 null，setprop wrap.* '' 就再也执行不了。
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            FrameGenManager.stopBlocking("enhance-off", ctx)
+                        }
+                        withContext(Dispatchers.Main.immediate) {
+                            Store.update { it.copy(rootEnhance = false) }
+                            PerfHudService.stop(ctx)
+                            HomeKeyMonitor.stop()
+                            MoonlightList.clearHosts("需要开启增强功能（设置 → 增强与设备）后读取 Moonlight 主机")
+                            toast(ctx, "已关闭增强功能：仅使用基础功能，不再调用特权命令")
+                        }
+                    }
                 } else {
+                    Store.update { it.copy(rootEnhance = true) }
                     toast(ctx, "已开启增强功能：正在检测可用授权方式…")
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { RootEnhance.request() }
@@ -211,6 +227,26 @@ internal class SettingsController(
                 val on = !s.netCover
                 Store.update { it.copy(netCover = on) }
                 toast(ctx, if (on) "已开启：扫描/刷新后自动获取封面" else "已关闭：不再自动联网获取封面")
+            }
+            "frame_gen" -> {
+                val next = ((s.frameGenMode.coerceIn(0, 2)) + 1) % 3
+                Store.update { it.copy(frameGenMode = next) }
+                if (next == 0) FrameGenManager.stop("toggle-off", ctx)
+                val label = when (next) { 1 -> "补帧到 60"; 2 -> "2x"; else -> "关闭" }
+                toast(ctx, "前端插帧（NPU）：$label（下次启动游戏生效）")
+            }
+            "frame_gen_preset" -> {
+                val next = ((s.frameGenPreset.coerceIn(0, 3)) + 1) % FrameGenManager.PRESET_COUNT
+                Store.update { it.copy(frameGenPreset = next) }
+                toast(
+                    ctx,
+                    "插帧适配画面：${FrameGenManager.presetLabel(next)} — ${FrameGenManager.presetDesc(next)}（下次启动游戏生效）"
+                )
+            }
+            "frame_gen_engine" -> {
+                val next = ((s.frameGenEngine.coerceIn(0, 1)) + 1) % FrameGenManager.ENGINE_COUNT
+                Store.update { it.copy(frameGenEngine = next) }
+                toast(ctx, "插帧引擎：${FrameGenManager.engineLabel(next)}（下次启动游戏生效）")
             }
             "net_intro" -> {
                 val on = !s.netIntro

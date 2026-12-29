@@ -28,6 +28,7 @@ import app.droidhand.launcher.data.AppList
 import app.droidhand.launcher.data.AutoCovers
 import app.droidhand.launcher.data.Gallery
 import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.HomeKeyMonitor
 import app.droidhand.launcher.data.Host
 import app.droidhand.launcher.data.KeyLog
@@ -386,10 +387,10 @@ internal fun LiveSnapshotEffects(
         }
     }
     LaunchedEffect(homeTiles) { live.homeTiles.value = homeTiles }
-    // 光标移动（手柄/触摸）与重排后都同步选中卡 key，供重排时跟随。
-    LaunchedEffect(home.tileIndex.value, homeTiles) {
-        homeTiles.getOrNull(home.tileIndex.value)?.let { home.selectedHomeKey.value = it.key }
-    }
+    // 注意：不要在这里按 tileIndex 反写 selectedHomeKey。Activity 重建后首页列表会先
+    // 只有异步缓存的串流设备磁贴、稍后才补上本地游戏；若初始 tileIndex=0 被写成串流磁贴的
+    // key，等游戏列表加载完光标就会跟着跳到串流磁贴，回到主页看不到正在游玩的游戏徽标。
+    // selectedHomeKey 由实际按键/触摸选卡时更新（见 AppKeyHandler / AppPageContent）。
     LaunchedEffect(settings, hosts, setGroup, shownLib, apps, games, allFiles, rootStatus, extraHosts) {
         live.settings.value = settings
         val g = settingsGroups(settings, hosts, versionLabel, games, rootStatus, apps, extraHosts)
@@ -546,6 +547,7 @@ internal fun LockEffects(settings: Settings, overlays: OverlayUiState, lockUi: L
 internal fun AppKeyRouterEffect(
     handleKeyRef: Ref<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>,
     homeShortPressRef: Ref<() -> Unit>,
+    returnedFromGameRef: Ref<() -> Unit>,
 ) {
     DisposableEffect(Unit) {
         // 只清自己装的 handler：组合重建时旧组合的 onDispose 可能晚到，不能把新装的抹掉。
@@ -559,6 +561,7 @@ internal fun AppKeyRouterEffect(
         }
         KeyRouter.handler = mine
         KeyRouter.homeShortPress = { homeShortPressRef.value?.invoke() }
+        KeyRouter.onReturnedFromGame = { returnedFromGameRef.value?.invoke() }
         KeyRouter.armed = true
         KeyLog.write("ui install h=${System.identityHashCode(mine)}")
         onDispose {
@@ -567,6 +570,7 @@ internal fun AppKeyRouterEffect(
             if (stillMine) {
                 KeyRouter.handler = null
                 KeyRouter.homeShortPress = null
+                KeyRouter.onReturnedFromGame = null
                 KeyRouter.openSettings = null
                 KeyRouter.armed = false
             }
@@ -594,8 +598,7 @@ internal fun OpenSettingsEffect(pageState: MutableState<Page>, settingsUi: Setti
 @Composable
 internal fun PerfHudEffect(ctx: Context, settings: Settings, rootStatus: RootEnhance.Status) {
     LaunchedEffect(settings.perfHud, settings.rootEnhance, rootStatus) {
-        val on = settings.perfHud && settings.rootEnhance && rootStatus == RootEnhance.Status.GRANTED
-        if (on && RootEnhance.activeCached()) PerfHudService.start(ctx) else PerfHudService.stop(ctx)
+        PerfHudService.sync(ctx)
     }
 }
 
@@ -686,6 +689,7 @@ internal fun RootStartupEffects(
     // 有 Root 增强且已授权时自动打开启动遮罩的悬浮窗权限；没有则走窗口内遮罩兜底。
     LaunchedEffect(Unit) {
         LaunchCover.ensurePermission(ctx)
+        withContext(Dispatchers.IO) { FrameGenManager.clearStaleWrap(ctx) }
     }
 }
 

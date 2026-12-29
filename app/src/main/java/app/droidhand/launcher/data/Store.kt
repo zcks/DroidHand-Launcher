@@ -77,6 +77,8 @@ data class Settings(
     val lockGear: Boolean = true,
     /** 亮屏（熄屏后再点亮）时是否弹出锁屏；关掉后不再自动锁屏。 */
     val lockOnWake: Boolean = true,
+    /** 双击 BACK 全局截图（无障碍服务/启动器前台）：关闭后 BACK 直接透传给游戏/宿主。 */
+    val backShot: Boolean = true,
     /** 自定义呼出快速设置的组合键（空 = 未设置，仅用机型自带 M2/背键）。 */
     val quickComboKeys: List<Int> = emptyList(),
     /** 自定义呼出串流 Steam 菜单的组合键（空 = 未设置，仅用机型自带 M1/背键）。 */
@@ -135,6 +137,18 @@ data class Settings(
     val perfHudItems: Int = HudConfig.ITEMS_ALL,
     /** HUD 布局：0 自动吸附，1 固定横条，2 固定竖条。 */
     val perfHudLayout: Int = HudConfig.LAYOUT_AUTO,
+    /** 前端插帧（Peanuts 进程内 Vulkan hook + Hexagon NPU）：0 关 / 1 补帧到 60 / 2 2x。 */
+    val frameGenMode: Int = 0,
+    /** 按游戏覆盖的前端插帧模式（"0"/"1"/"2"），keyed by ROM path；缺省跟随全局。 */
+    val frameGenModeByGame: Map<String, String> = emptyMap(),
+    /** 插帧适配画面全局预设：0 预设（默认）/ 1 720p 游戏 / 2 900p 游戏 / 3 1080p 游戏。 */
+    val frameGenPreset: Int = 0,
+    /** 按游戏覆盖的插帧适配画面预设，keyed by ROM path；缺省跟随全局。 */
+    val frameGenPresetByGame: Map<String, String> = emptyMap(),
+    /** 插帧引擎：0 = LSFG 3.1（NPU + GPU）/ 1 = LSFG 4.0（GPU）。 */
+    val frameGenEngine: Int = 0,
+    /** 按游戏覆盖的插帧引擎（"0"/"1"），keyed by ROM path；缺省跟随全局。 */
+    val frameGenEngineByGame: Map<String, String> = emptyMap(),
 ) {
     val nickname: String get() = userName.ifBlank { "玩家" }
 
@@ -257,6 +271,9 @@ fun Settings.rekeyByTitleIds(games: List<GameEntry>): Settings {
     val newHostOverride = hostOverride.remap { a, _ -> a }
     val newGameArgs = gameArgs.remap { a, _ -> a }
     val newKind = kindOverride.remap { a, _ -> a }
+    val newFrameGenPreset = frameGenPresetByGame.remap { a, _ -> a }
+    val newFrameGenMode = frameGenModeByGame.remap { a, _ -> a }
+    val newFrameGenEngine = frameGenEngineByGame.remap { a, _ -> a }
     val newPlaytime = playtime.remap { a, b -> a + b }
     val newLast = lastPlayed.remap { a, b -> maxOf(a, b) }
     val newHomeHidden = homeHidden.remapKeys()
@@ -264,6 +281,8 @@ fun Settings.rekeyByTitleIds(games: List<GameEntry>): Settings {
     val newOrder = homeOrder.remapKeys()
     if (newCovers === covers && newNames === gameNames && newDescs === descriptions &&
         newHostOverride === hostOverride && newGameArgs === gameArgs && newKind === kindOverride &&
+        newFrameGenPreset === frameGenPresetByGame && newFrameGenMode === frameGenModeByGame &&
+        newFrameGenEngine === frameGenEngineByGame &&
         newPlaytime === playtime && newLast === lastPlayed && newHomeHidden === homeHidden &&
         newLibHidden === libHidden && newOrder === homeOrder
     ) return this
@@ -274,6 +293,9 @@ fun Settings.rekeyByTitleIds(games: List<GameEntry>): Settings {
         hostOverride = newHostOverride,
         gameArgs = newGameArgs,
         kindOverride = newKind,
+        frameGenPresetByGame = newFrameGenPreset,
+        frameGenModeByGame = newFrameGenMode,
+        frameGenEngineByGame = newFrameGenEngine,
         playtime = newPlaytime,
         lastPlayed = newLast,
         homeHidden = newHomeHidden,
@@ -345,6 +367,7 @@ object Store {
             firstRunSeen = sp.getBoolean("firstRunSeen", false),
             lockGear = sp.getBoolean("lockGear", true),
             lockOnWake = sp.getBoolean("lockOnWake", true),
+            backShot = sp.getBoolean("backShot", true),
             unlockTaps = sp.getInt("unlockTaps", 3).coerceIn(2, 5),
             sleepTimerSec = run {
                 val v = if (sp.contains("sleepTimerSec")) {
@@ -404,6 +427,16 @@ object Store {
                 else -> HudConfig.ITEMS_ALL
             },
             perfHudLayout = HudConfig.clampLayout(sp.getInt("perfHudLayout", HudConfig.LAYOUT_AUTO)),
+            frameGenMode = if (sp.contains("frameGenMode")) {
+                sp.getInt("frameGenMode", 0).coerceIn(0, 2)
+            } else if (sp.getBoolean("frameGen", false)) {
+                2
+            } else 0,
+            frameGenModeByGame = readMap("frameGenModes"),
+            frameGenPreset = sp.getInt("frameGenPreset", 0).coerceIn(0, 3),
+            frameGenPresetByGame = readMap("frameGenPresets"),
+            frameGenEngine = sp.getInt("frameGenEngine", 0).coerceIn(0, 1),
+            frameGenEngineByGame = readMap("frameGenEngines"),
         )
         // 迁移完成后写入新键，避免之后每次启动又读旧 users 覆盖；旧 users/currentUser/profiles 键保留不删作回退。
         if (!hasNewUser) {
@@ -446,6 +479,7 @@ object Store {
                 .putBoolean("firstRunSeen", next.firstRunSeen)
                 .putBoolean("lockGear", next.lockGear)
                 .putBoolean("lockOnWake", next.lockOnWake)
+                .putBoolean("backShot", next.backShot)
                 .putInt("unlockTaps", next.unlockTaps)
                 .putInt("sleepTimerSec", next.sleepTimerSec)
                 .putInt("albumCols", next.albumCols)
@@ -474,6 +508,9 @@ object Store {
                 .putBoolean("perfHudItemsV2", true)
                 .putBoolean("perfHudItemsV3", true)
                 .putInt("perfHudLayout", next.perfHudLayout)
+                .putInt("frameGenMode", next.frameGenMode.coerceIn(0, 2))
+                .putInt("frameGenPreset", next.frameGenPreset.coerceIn(0, 3))
+                .putInt("frameGenEngine", next.frameGenEngine.coerceIn(0, 1))
                 .putInt("libSort", next.libSort)
                 .putString("userName", next.userName)
                 .putString("userAvatar", next.userAvatar)
@@ -486,6 +523,9 @@ object Store {
             putMap(ed, "gameNames", next.gameNames)
             putMap(ed, "hostArgs", next.hostArgs)
             putMap(ed, "gameArgs", next.gameArgs)
+            putMap(ed, "frameGenPresets", next.frameGenPresetByGame)
+            putMap(ed, "frameGenModes", next.frameGenModeByGame)
+            putMap(ed, "frameGenEngines", next.frameGenEngineByGame)
             putMap(ed, "intros", next.descriptions)
             putList(ed, "homePins", next.homePins)
             putList(ed, "homeHidden", next.homeHidden)
@@ -544,7 +584,7 @@ object Store {
             .putString("runPkgs", list.joinToString(","))
             .putLong("runAt", at)
             .putString("runLabel", label)
-            .apply()
+            .commit()
         running.value = Running(key, list, at, label)
     }
 
@@ -568,7 +608,7 @@ object Store {
 
     /** 宿主确认已死、或用户手动清了后台：徽标立刻消失。 */
     fun clearRunning() {
-        if (::sp.isInitialized) sp.edit().remove("runKey").remove("runPkgs").remove("runAt").remove("runLabel").apply()
+        if (::sp.isInitialized) sp.edit().remove("runKey").remove("runPkgs").remove("runAt").remove("runLabel").commit()
         running.value = null
     }
 

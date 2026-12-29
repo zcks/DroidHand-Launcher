@@ -8,6 +8,7 @@ import app.droidhand.launcher.data.DumpFormat
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.LIB_LETTERS
 import app.droidhand.launcher.data.LibItem
+import app.droidhand.launcher.data.LibKind
 import app.droidhand.launcher.data.Nsp
 import app.droidhand.launcher.data.Nup
 import app.droidhand.launcher.data.Nx
@@ -126,6 +127,17 @@ internal class LibraryController(
         Store.update { it.copy(libHidden = emptyList()) }
         toast(ctx, "已恢复 $n 项到资料库")
         sfx.play(Slot.CONFIRM)
+    }
+
+    /** 把一项在「我的游戏 / 安卓软件」之间移动；回到自然归属时删掉覆盖项。 */
+    fun setKind(item: LibItem, kind: LibKind) {
+        sfx.play(Slot.CONFIRM)
+        Store.update {
+            val next = if (kind == item.defaultKind) it.kindOverride - item.key
+            else it.kindOverride + (item.key to kind.name)
+            it.copy(kindOverride = next)
+        }
+        toast(ctx, "「${item.name}」已移到" + if (kind == LibKind.GAME) "「我的游戏」" else "「安卓软件」")
     }
 
     fun batchRefreshCovers() {

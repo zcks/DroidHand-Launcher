@@ -151,6 +151,14 @@ object PerfMonitor {
         append("[ -n \"\$Z\" ] || Z=/sys/class/thermal/thermal_zone31/temp\n")
         append("GT=; T=; FS=; FD=; FP=; FSP=; CAP=; TTE=; TTF=; TTFN=; BST=; CC=; CF=; UON=; UC=; UV=; WON=; WC=; WV=; FR=; RX=\n")
         append("N=0\n")
+        // 游戏期间保护启动器/HUD 进程不被 LMK 顺手杀掉：由 PerfHudService 放/删标记文件。
+        // 伴随子循环在脚本一启动就常驻（不依赖主循环，主循环里的 service call 在重载时可能卡住）；
+        // 标记存在时每 150ms 压一次 oom_score_adj，顶住 AMS 切后台时的 50/100 回写；标记删掉后每秒等一次。
+        // 用 FIFO 的 read -t 做 10ms 级等待（比反复 fork sleep 便宜），抢在 AMS 因别的进程死亡
+        // 重写 oom_score_adj=50 后、LMK 下一轮扫描前把 -500 写回去。
+        append("S=\$\$; G=/data/user/0/app.droidhand.launcher/files/hud_oom; F=/data/local/tmp/dh_oom_f.\$\$\n")
+        append("rm -f \"\$F\"; mkfifo \"\$F\" 2>/dev/null; exec 9<>\"\$F\" 2>/dev/null\n")
+        append("(while kill -0 \$S 2>/dev/null; do HP=; IFS= read -r HP 2>/dev/null < \"\$G\"; if [ -n \"\$HP\" ]; then echo -500 > /proc/\$HP/oom_score_adj 2>/dev/null; read -t 0.01 _x <&9; else sleep 1; fi; done; rm -f \"\$F\") &\n")
         append("while true; do\n")
         append("  IFS= read -r ST 2>/dev/null < /proc/stat\n")
         append("  GPU=; read GPU 2>/dev/null < /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage\n")
@@ -272,13 +280,15 @@ object PerfMonitor {
 
     private fun loop(ctx: Context, gen: Int) {
         while (running.get() && gen == generation.get()) {
+            // 服务进程被系统按 START_STICKY 重新拉起时（例如重游戏内存压力把应用进程杀掉后），
+            // AppEffects 不会运行，RootEnhance 还没探测过：这里自己探测一次，否则会永远卡在 "--"。
+            if (RootEnhance.enabled && RootEnhance.cached() == null) {
+                try { RootEnhance.available() } catch (_: Throwable) {}
+                if (gen != generation.get() || !running.get()) break
+            }
             if (RootEnhance.backendNow() == PrivilegeKind.PSERVER) {
                 loopPserver(ctx, gen)
                 return
-            }
-            if (RootEnhance.enabled && RootEnhance.cached() == null) {
-                try { Thread.sleep(200) } catch (_: InterruptedException) { break }
-                continue
             }
             var p: Process? = null
             try {

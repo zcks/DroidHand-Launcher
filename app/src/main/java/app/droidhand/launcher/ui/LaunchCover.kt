@@ -28,6 +28,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import androidx.core.content.res.ResourcesCompat
+import app.droidhand.launcher.R
 import app.droidhand.launcher.data.ScanLog
 import app.droidhand.launcher.data.FirstFrameProbe
 import app.droidhand.launcher.data.PrivilegeKind
@@ -480,10 +482,13 @@ private class LaunchCoverView(
     private val titleColor = if (spec.dark) 0xFF56C4DE.toInt() else 0xFF1B1B1B.toInt()
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+    private val mediumTypeface = runCatching { ResourcesCompat.getFont(ctx, R.font.misans_medium) }
+        .getOrNull() ?: Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+    private val demiboldTypeface = runCatching { ResourcesCompat.getFont(ctx, R.font.misans_demibold) }
+        .getOrNull() ?: mediumTypeface
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        typeface = mediumTypeface
     }
-    private val bodyTypeface = textPaint.typeface
     private val hintRect = RectF()
     private val coverRect = RectF()
     private val barRect = RectF()
@@ -535,7 +540,8 @@ private class LaunchCoverView(
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> onCancel()
+                KeyEvent.KEYCODE_B, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE -> onCancel()
             }
         }
         return true
@@ -571,7 +577,10 @@ private class LaunchCoverView(
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val base = min(w / 1920f, h / 1080f)
+        // 与主界面同一套 1920×1080 缩放口径：16:9 附近按宽度，避免 1025 高窗口被缩成 0.949；
+        val byWidth = w / 1920f
+        val byHeight = h / 1080f
+        val base = if (byHeight >= byWidth * 0.92f) byWidth else byHeight
         val s = base * spec.uiScale
         val fs = s * spec.fontScale
 
@@ -584,8 +593,6 @@ private class LaunchCoverView(
         val hintSize = 19f * fs
         val barW = 720f * s
         val barH = 12f * s
-
-        textPaint.typeface = bodyTypeface
 
         fun heightOf(size: Float): Float {
             textPaint.textSize = size
@@ -623,6 +630,7 @@ private class LaunchCoverView(
             canvas.restore()
         } else {
             val label = coverLabel(spec.name)
+            textPaint.typeface = demiboldTypeface
             textPaint.textSize = 92f * fs
             textPaint.color = textColor
             textPaint.textAlign = Paint.Align.CENTER
@@ -633,6 +641,7 @@ private class LaunchCoverView(
         y += coverSide + 40f * s
 
         // 标题
+        textPaint.typeface = demiboldTypeface
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = nameSize
         textPaint.color = textColor
@@ -644,6 +653,7 @@ private class LaunchCoverView(
         y += (fm.descent - fm.ascent) + 14f * s
 
         // 正在启动 · 宿主
+        textPaint.typeface = mediumTypeface
         textPaint.textSize = hostSize
         textPaint.color = subColor
         fm = textPaint.fontMetrics
@@ -681,6 +691,7 @@ private class LaunchCoverView(
         y += barH + 44f * s
 
         // 取消/关闭提示
+        textPaint.typeface = mediumTypeface
         textPaint.textSize = hintSize
         textPaint.color = subColor
         fm = textPaint.fontMetrics

@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// BacterIA Tier 1 GPU pack stage 2: pack the per-qpx max-d uint array into the R8 plane.
+#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+layout(push_constant) uniform Push { uint qcount; } pc;
+layout(set = 0, binding = 2, std430) buffer Packed { uint words[]; };
+layout(set = 0, binding = 3, std430) readonly buffer Temp { uint maxd[]; };
+void main() {
+    uint base = gl_GlobalInvocationID.x * 4u;
+    if (base >= pc.qcount) return;
+    uint packed = 0u;
+    for (uint lane = 0u; lane < 4u; ++lane) {
+        uint idx = base + lane;
+        if (idx < pc.qcount) packed |= ((maxd[idx] & 255u) << (lane * 8u));
+    }
+    words[pc.qcount + (base >> 2)] = packed;
+}

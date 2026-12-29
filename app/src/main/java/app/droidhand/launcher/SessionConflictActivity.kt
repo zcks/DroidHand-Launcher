@@ -84,6 +84,7 @@ class SessionConflictActivity : ComponentActivity() {
         current = this
         visible = true
         KeyLog.write("conflict prompt onCreate: $oldName -> $newName")
+        app.droidhand.launcher.ui.FontScaleLinear.install()
         val wm = windowManager
         setContent {
             val settings by Store.state.collectAsState()
@@ -92,7 +93,15 @@ class SessionConflictActivity : ComponentActivity() {
             val windowSize = rememberWindowSize(wm)
             val widthPx = windowSize?.first ?: (cfg.screenWidthDp * realDensity).takeIf { it > 100f } ?: 1920f
             val heightPx = windowSize?.second ?: (cfg.screenHeightDp * realDensity).takeIf { it > 100f } ?: 1080f
-            val scale = if (widthPx < heightPx) min(1f, widthPx / 860f) else min(widthPx / 1920f, heightPx / 1080f)
+            val byWidth = widthPx / 1920f
+            val byHeight = heightPx / 1080f
+            val scale = if (widthPx < heightPx) {
+                min(1f, widthPx / 860f)
+            } else if (byHeight >= byWidth * 0.92f) {
+                byWidth
+            } else {
+                byHeight
+            }
             CompositionLocalProvider(
                 LocalDensity provides DroidHandDensity(scale * settings.uiScale, settings.fontScale)
             ) {

@@ -210,6 +210,10 @@ class ScreenshotAccessibilityService : AccessibilityService() {
         if (QuickCombo.capturing) return false
         // 双击 BACK 截图（先吞后补版）：启动器前台交给 MainActivity；面板/测试页/录制中不参与。
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (!Store.state.value.backShot) {
+                backShot.reset()
+                return false
+            }
             if (UiIdle.foreground || QuickPanelActivity.visible || PadKeyCapture.active || QuickCombo.capturing) {
                 backShot.reset()
                 return false

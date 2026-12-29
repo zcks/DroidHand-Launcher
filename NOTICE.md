@@ -50,6 +50,18 @@
   并保留版权声明与协议全文；未对字体进行改编或再分发为独立字体产品。用户可在设置里自选其它字体覆盖。
   该字体按其自身许可协议随 App 使用，不适用本项目的 GPL-3.0 许可。
 
+
+### 前端插帧（Peanuts 进程内 Vulkan hook + Hexagon NPU）
+
+- 实现：`data/FrameGenManager.kt` 在启动 Peanuts 游戏前通过增强功能把 `libdh_fghook.so`、`libthorflow_skel.so`、着色器缓存与 `Lossless.dll` 放到 `/data/local/tmp/dhfg`，设置 `wrap.<pkg>` / `wrap.<pkg>:game` 的 `LD_PRELOAD` 属性并 force-stop 宿主，使 hook 在宿主自己的 `:game` 进程内运行；返回桌面/熄屏/关闭开关时清理属性。不改宿主 APK/代码，不使用抓屏或悬浮层。
+- hook 库：`app/src/main/cpp/dh_fghook.cpp` 接管宿主 Vulkan 交换链，调用 LSFG 引擎（`app/src/main/cpp/lsfg/`，移植自 DroidDeck / Eden Emulator Project / lsfg-vk，GPL-3.0-or-later）生成中间帧；运动估计由 **lsfg-hexagon**（daniel-h-0，GPL-3.0-or-later，host 源码在 `app/src/main/cpp/npu/`，DSP 库 `assets/framegen/libthorflow_skel.so` 由同一 commit（0191905）的 `dsp/` 源码用 clang-19 / lld-19 编译生成）在 Hexagon CDSP 上完成。
+- HUD hold 质量增强使用 **BacterIA**（run4 微 CNN，© 2026 hy300leosquizz-ctrl / ZeroFG，MIT）在 DSP 上生成四分之一分辨率 w4 保持掩码，GPU 侧按公开规则做 pack 与双线性混合（`lsfg_bacteria_vk.cpp`、`lsfg/shaders/bacteria_*.comp`），权重随 lsfg-hexagon DSP 库提供；许可证见 `licenses/BacterIA-MIT.txt`。
+- 实验性可选 GPU 后端使用 **ZeroFG**（`app/src/main/cpp/thirdparty/zerofg/`，ZeroFGLabs/ZeroFG v1.3.0，commit `ae5de97`，Copyright 2026 hy300leosquizz and the ZeroFG contributors）：本仓库内置其引擎源码（`src/`、`include/zerofg/`、`shaders/prebuilt/rc3/` 预编译 SPIR-V）与许可证原文 `LICENSE` / `LICENSE-GPL-2.0` / `ATTRIBUTION.md`，未修改其算法/着色器；按 **Apache-2.0** 使用（许可证副本 `licenses/ZeroFG-Apache-2.0.txt`），由 `app/src/main/cpp/zerofg_backend.cpp` 以可选后端（默认关闭，开发调试用 `backend=zerofg` 切换）接入同一 Vulkan hook。上游：<https://github.com/ZeroFGLabs/ZeroFG>。
+- 由于 LD_PRELOAD 库位于 Android 默认 linker namespace，加载 `/vendor/lib64/libcdsprpc.so` 使用 **liblinkernsbypass**（© 2021 Billy Laws，BSD-2-Clause，`app/src/main/cpp/linkerns/`）。
+- DXBC 着色器/参数转换使用 DXVK DXBC 转换器（zlib，`app/src/main/cpp/thirdparty/dxbc/`）。
+- **Lossless.dll**：用户自备正版 Lossless Scaling（THS）文件，项目不打包、不下载、不内置；仅在设备端提取/转换到私有目录，EULA 与反逆向条款由用户自行确认，本项目与 THS 无关联。
+- NPU 依赖设备解锁 Hexagon CDSP（RP6 解锁与 `cdsprpcd` 自启记录见工作区 `device/rp6/npu-unlock/`）。
+
 ### 其他第三方库
 
 - AndroidX / Jetpack Compose / Material3、Kotlin / kotlinx-coroutines、Coil、OkHttp 等：Apache-2.0。

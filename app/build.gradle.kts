@@ -1,5 +1,5 @@
 // 版本号只改这一行：未发版期间保持「已发布版本 +1」，发版后才升到再下一个。versionCode 自动推导。
-val appVersion = "0.6.7"
+val appVersion = "0.7.0"
 
 plugins {
     id("com.android.application")
@@ -54,6 +54,22 @@ android {
         // 只出 arm64 一份
         ndk { abiFilters += "arm64-v8a" }
         resourceConfigurations += listOf("zh", "zh-rCN", "en")
+
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf("-std=c++20")
+                arguments += listOf("-DANDROID_STL=c++_shared")
+            }
+        }
+    }
+
+    ndkVersion = "27.0.12077973"
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     buildTypes {
@@ -95,7 +111,7 @@ android {
             )
         }
         // 封面/图片缓存由 Coil 管理
-        jniLibs { useLegacyPackaging = false }
+        jniLibs { useLegacyPackaging = true }
     }
 
     // lint 接入发布门禁：已知兼容写法/误报记录在 lint-baseline.xml；新增 error 会阻断构建。

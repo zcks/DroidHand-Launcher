@@ -239,7 +239,9 @@ private fun AppRoot(
     val handleKeyRef = remember { Ref<(androidx.compose.ui.input.key.KeyEvent) -> Boolean>() }
     // 短按 HOME：退出快速设置。
     val homeShortPressRef = remember { Ref<() -> Unit>() }
-    AppKeyRouterEffect(handleKeyRef, homeShortPressRef)
+    // 从游戏/宿主回到启动器前台：主页焦点回到最左边第一张卡片。
+    val returnedFromGameRef = remember { Ref<() -> Unit>() }
+    AppKeyRouterEffect(handleKeyRef, homeShortPressRef, returnedFromGameRef)
     /** 1.0.289：新游戏提示（扫描后发现比上次多出的游戏名）。 */
     var newGamesToast by home.newGamesToast
     /** 1.0.289：记住上次扫描到的游戏 key，用于发现新游戏（冷启动第一次不提示）。 */
@@ -422,6 +424,11 @@ private fun AppRoot(
     // 不在名单里的键（字母、数字、音量、系统 BACK…）原样交给系统与输入法。
     homeShortPressRef.value = {
         shellCtrl.goHomeFromAnywhere()
+    }
+    returnedFromGameRef.value = {
+        home.zone.value = Zone.TILES
+        home.tileIndex.value = 0
+        home.selectedHomeKey.value = null
     }
 
     // 全局快速设置面板里点「系统设置」：跳到设置页（面板先关）；冷启动时面板先把请求记在

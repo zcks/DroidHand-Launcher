@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -139,6 +141,7 @@ fun ControllerLegacy(
     val c = LocalDroidHand.current
     val p = paletteOf(c)
     val tm = rememberTextMeasurer()
+    val textFamily = LocalTextStyle.current.fontFamily
 
     // 测试页打开期间接管 M1/M2/HOME（无障碍服务放行并转发到本页），离开或退后台立即复位。
     val capturedCb by rememberUpdatedState(onCapturedKey)
@@ -218,7 +221,7 @@ fun ControllerLegacy(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Canvas(Modifier.width(1340.dp).height(620.dp)) {
-                drawRp6Device(pressed, tm, p)
+                drawRp6Device(pressed, tm, p, textFamily)
             }
             Spacer(Modifier.height(8.dp))
             Rp6Legend(p)
@@ -297,7 +300,7 @@ private fun LegendItem(title: String, sub: String, p: Rp6Palette) {
 }
 
 /** 在 1600×740 设计坐标里画 RP6：机身、屏幕、按键与 M1/M2；按下时高亮为强调蓝。 */
-private fun DrawScope.drawRp6Device(pressed: Set<Int>, tm: TextMeasurer, p: Rp6Palette) {
+private fun DrawScope.drawRp6Device(pressed: Set<Int>, tm: TextMeasurer, p: Rp6Palette, fontFamily: FontFamily?) {
     val cx0 = 0f
     val cx1 = 1600f
     val cy0 = 40f
@@ -316,6 +319,7 @@ private fun DrawScope.drawRp6Device(pressed: Set<Int>, tm: TextMeasurer, p: Rp6P
             TextStyle(
                 color = color,
                 fontSize = sizeSp.sp,
+                fontFamily = fontFamily,
                 fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold
             )
         )
@@ -409,6 +413,7 @@ private fun DrawScope.drawRp6Device(pressed: Set<Int>, tm: TextMeasurer, p: Rp6P
                 TextStyle(
                     color = p.screenText,
                     fontSize = 46.sp,
+                    fontFamily = fontFamily,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 3.sp
                 )

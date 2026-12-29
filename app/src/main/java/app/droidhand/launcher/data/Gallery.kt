@@ -149,6 +149,12 @@ object Gallery {
 
     private val thumbCache = object : android.util.LruCache<String, android.graphics.Bitmap>(48) {}
 
+    /** 内存吃紧 / 界面退到后台时释放缩略图与 Coil 内存缓存，降低被 LMK 选中的概率。 */
+    fun trimMemory(ctx: Context) {
+        try { thumbCache.evictAll() } catch (_: Throwable) {}
+        try { coil.Coil.imageLoader(ctx.applicationContext).memoryCache?.clear() } catch (_: Throwable) {}
+    }
+
     /** 系统相册里的视频缩略图（API 29+ 的 loadThumbnail），失败返回 null；带简单 LRU 缓存。 */
     suspend fun videoThumb(ctx: Context, shot: Shot): android.graphics.Bitmap? {
         val key = shot.uri.toString()

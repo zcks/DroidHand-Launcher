@@ -9,3 +9,6 @@
 
 # 崩溃栈可读性
 -keepattributes SourceFile, LineNumberTable
+
+# 前端插帧 JNI 准备库
+-keep class app.droidhand.launcher.data.FrameGenNative { *; }

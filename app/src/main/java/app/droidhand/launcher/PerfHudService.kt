@@ -18,23 +18,30 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import android.text.TextPaint
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.core.content.res.ResourcesCompat
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.HudConfig
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.PerfMonitor
 import app.droidhand.launcher.data.PerfSnapshot
+import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.min
 
 /**
@@ -72,6 +79,118 @@ class PerfHudService : Service() {
             } catch (_: Throwable) {
             }
         }
+
+        /**
+         * 按持久化设置同步 HUD 服务（不依赖 Compose/Activity 是否在前台）。
+         * 增强探测尚未完成（UNKNOWN）时也保持启动：否则冷启动后被系统重建的进程在
+         * 游戏前台期间不会再组合，HUD 会一直不回来；探测确认不可用（DENIED）后再停。
+         */
+        fun sync(ctx: Context) {
+            val s = Store.state.value
+            val status = RootEnhance.status.value
+            val enhanceOk = s.rootEnhance && status != RootEnhance.Status.DENIED &&
+                status != RootEnhance.Status.DISABLED
+            if (s.perfHud && enhanceOk) start(ctx) else stop(ctx)
+        }
+
+        /**
+         * 离开启动器（进入游戏等）时，把本进程的 oom_score_adj 调低，避免重游戏加载触发 LMK
+         * 把启动器连同同进程的 HUD 一起杀掉；否则系统会把 PerfHudService 当崩溃服务延迟数分钟重启，
+         * 游戏期间 HUD 就完全不显示。
+         *
+         * 从 onPause / 启动前就开始反复写，覆盖 ActivityManager 在切后台、onStop 时把 adj
+         * 改回 50 的动作（重游戏加载时 LMK 往往在 onStop 完成前就动手，晚一次写入就没了）。
+         */
+        private val protectScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private const val HUD_OOM_ADJ = -500
+        private const val OOM_FLAG = "hud_oom"
+        private val protectLock = Any()
+        private val oomWriteLock = Any()
+        @Volatile private var protectActive = false
+        @Volatile private var protectJob: Job? = null
+        @Volatile private var protectedOnce = false
+
+        fun protectForGame(ctx: Context) {
+            val s = Store.state.value
+            if (!s.perfHud || !s.rootEnhance || !running) return
+            synchronized(protectLock) {
+                if (protectActive) return
+                protectActive = true
+            }
+            val app = ctx.applicationContext
+            val pid = Process.myPid()
+            // 标记文件让常驻的 PerfMonitor root 脚本每秒补写一次 oom_score_adj，
+            // 覆盖 AMS 在之后任意一次状态更新里把 -500 回写成 50/100。
+            var flagErr: String? = null
+            try {
+                val f = File(app.filesDir, OOM_FLAG)
+                f.writeText(pid.toString())
+                f.setReadable(true, false)
+            } catch (e: Throwable) {
+                flagErr = e.message
+            }
+            KeyLog.write("hud oom protect start pid=$pid running=$running flagErr=$flagErr")
+            protectJob = protectScope.launch {
+                // 游戏加载的最初几秒 AMS 会把切后台后的 adj 写成 50/100，LMK 紧跟其后；
+                // 前 ~5 秒每 150ms 写一次，之后每秒一次，持续约 18 秒（之后交给 PerfMonitor 的伴随循环）。
+                val gaps = ArrayList<Long>(44).apply {
+                    repeat(30) { add(150L) }
+                    repeat(12) { add(1000L) }
+                }
+                var ok = 0
+                try {
+                    val first = writeOomAdj(pid, HUD_OOM_ADJ)
+                    if (first) ok++
+                    KeyLog.write("hud oom protect first=$first")
+                    for (g in gaps) {
+                        delay(g)
+                        if (writeOomAdj(pid, HUD_OOM_ADJ)) ok++
+                    }
+                    KeyLog.write("hud oom protect adj=$HUD_OOM_ADJ ok=$ok/${gaps.size + 1}")
+                } finally {
+                    synchronized(protectLock) {
+                        protectActive = false
+                        protectJob = null
+                    }
+                }
+            }
+        }
+
+        /** 回到启动器前台：停止保护，并把之前调低的 adj 恢复成前台默认值。 */
+        fun unprotect(ctx: Context) {
+            val job: Job?
+            synchronized(protectLock) {
+                job = protectJob
+                protectJob = null
+                protectActive = false
+            }
+            job?.cancel()
+            try {
+                File(ctx.applicationContext.filesDir, OOM_FLAG).delete()
+            } catch (_: Throwable) {
+            }
+            if (protectedOnce) {
+                protectedOnce = false
+                val pid = Process.myPid()
+                protectScope.launch {
+                    if (RootEnhance.activeCached()) writeOomAdj(pid, 0)
+                }
+            }
+        }
+
+        private fun writeOomAdj(pid: Int, adj: Int): Boolean = try {
+            synchronized(oomWriteLock) {
+                val out = RootEnhance.suOut(
+                    "echo $adj > /proc/$pid/oom_score_adj; cat /proc/$pid/oom_score_adj",
+                    2_000L,
+                ) ?: return false
+                val ok = out.lineSequence().map { it.trim() }.any { it.toIntOrNull() == adj }
+                if (ok && adj < 0) protectedOnce = true
+                ok
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private var view: HudView? = null
@@ -88,7 +207,8 @@ class PerfHudService : Service() {
         super.onCreate()
         // 服务可能被系统按 START_STICKY 在全新进程里拉起：先初始化 Store，避免 Store.update 崩溃。
         Store.ensureInit(applicationContext)
-        if (!Store.state.value.perfHud) {
+        KeyLog.init(applicationContext)
+        if (!Store.state.value.perfHud || !Store.state.value.rootEnhance) {
             stopSelf()
             return
         }
@@ -104,9 +224,14 @@ class PerfHudService : Service() {
         } catch (e: Throwable) {
             KeyLog.write("hud foreground fail=${e.message}")
         }
+        // 进程若是在游戏运行期间被系统重建的（Activity 不在前台），重新保护本进程，
+        // 避免紧接着的 LMK 再把它带走、HUD 又延迟数分钟才回来。
+        if (!SessionGuard.launcherResumed && Store.runningOrNull() != null) {
+            protectForGame(applicationContext)
+        }
         ensureOverlayPermission()
         PerfMonitor.start(applicationContext) { snap ->
-            view?.update(snap)
+            view?.update(FrameGenManager.decorateHud(applicationContext, snap))
         }
         // 二级页里调透明度 / 栏位 / 布局时，HUD 实时跟随（Store.state 是 StateFlow）。
         scope.launch {
@@ -114,10 +239,22 @@ class PerfHudService : Service() {
                 view?.applySettings(s.perfHudAlpha, s.perfHudItems, s.perfHudLayout)
             }
         }
+        // 用户明确关闭增强功能时停掉 HUD（即使 Activity 已退到后台没有重新组合）。
+        // 探测瞬时失败（DENIED）不在这里停，避免进程中重建时探测超时把 HUD 撤掉。
+        scope.launch {
+            RootEnhance.status.collect { st ->
+                if (st == RootEnhance.Status.DISABLED) stopSelf()
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // 进程被系统回收后按 START_STICKY 重建（intent 为 null）：设置已关闭就不要再挂。
+        if (!Store.state.value.perfHud || !Store.state.value.rootEnhance) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -141,6 +278,7 @@ class PerfHudService : Service() {
 
     override fun onDestroy() {
         running = false
+        unprotect(applicationContext)
         PerfMonitor.stop()
         scope.cancel()
         main.removeCallbacksAndMessages(null)
@@ -279,13 +417,17 @@ private class HudView(
     // 设计稿按 1920×1080 给出；横屏按比例缩放，竖屏按屏宽缩放并保证横条不超出屏幕。
     private var scale: Float = 1f
 
-    private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val mediumTypeface = runCatching { ResourcesCompat.getFont(ctx, R.font.misans_medium) }
+        .getOrNull() ?: Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val boldTypeface = runCatching { ResourcesCompat.getFont(ctx, R.font.misans_bold) }
+        .getOrNull() ?: Typeface.create("sans-serif-medium", Typeface.BOLD)
+    private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         color = Color.argb(235, 196, 202, 210)
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        typeface = mediumTypeface
     }
-    private val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         color = Color.argb(255, 242, 244, 247)
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        typeface = boldTypeface
     }
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(140, 12, 14, 18)
@@ -316,7 +458,9 @@ private class HudView(
     /** 计算当前屏幕方向下合适的缩放：横屏沿用 1920×1080 比例；竖屏按屏宽放大后再收缩到横条能放下的尺寸。 */
     private fun computeFitScale(): Float {
         val base = if (screenW >= screenH) {
-            min(screenW / 1920f, screenH / 1080f).coerceIn(0.5f, 2.0f)
+            val bw = screenW / 1920f
+            val bh = screenH / 1080f
+            (if (bh >= bw * 0.92f) bw else bh).coerceIn(0.5f, 2.0f)
         } else {
             (screenW / 1080f).coerceIn(0.5f, 2.0f)
         }
@@ -439,7 +583,8 @@ private class HudView(
         if (snap.streaming) {
             val labels = arrayListOf("FPS", "码率", "延迟", "功耗", "电池", snap.remainLabel)
             val values = listOf(snap.fps, snap.bitrate, snap.latency, snap.power, snap.battery, snap.remain)
-            val templates = listOf("120", "999.9 Mbps", "9999ms", "-99.9W", "100%", "12h34m")
+            val fpsTemplate = if (snap.fps.contains("→")) "120→240" else "120"
+            val templates = listOf(fpsTemplate, "999.9 Mbps", "9999ms", "-99.9W", "100%", "12h34m")
             return labels.indices.map { i -> Entry(100 + i, labels[i], values[i], templates[i]) }
         }
         val values = listOf(
@@ -456,7 +601,8 @@ private class HudView(
         for (i in HudConfig.displayOrder) {
             if (HudConfig.hasItem(itemMask, i)) {
                 val label = if (i == 7) snap.remainLabel else HudConfig.itemLabels[i]
-                val template = HudConfig.itemTemplates.getOrElse(i) { values[i] }
+                val template = if (i == 0 && snap.fps.contains("→")) "120→240"
+                else HudConfig.itemTemplates.getOrElse(i) { values[i] }
                 out.add(Entry(i, label, values[i], template))
             }
         }

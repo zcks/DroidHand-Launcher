@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import app.droidhand.launcher.data.BackShotGesture
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.LockGate
 import app.droidhand.launcher.data.SessionGuard
@@ -81,6 +82,8 @@ class MainActivity : ComponentActivity() {
             KeyRouter.pendingOpenSettings = true
         }
         Store.init(applicationContext)
+        // 冷启动 / 进程被系统回收后重建：直接按持久化设置恢复 HUD 服务，不等 Compose 组合与 Root 探测。
+        PerfHudService.sync(applicationContext)
         // 蓝牙二级页（已配对设备 / 当前连接设备名）要读 BluetoothAdapter，Android 12+ 需要 BLUETOOTH_CONNECT 运行时授权。
         val needed = ArrayList<String>()
         val sdk = android.os.Build.VERSION.SDK_INT
@@ -144,6 +147,9 @@ class MainActivity : ComponentActivity() {
         screenOffReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+                // 只在启动器自己在前台时停：游戏/串流在前台时熄屏只是暂停，PEANUTS 进程里的 hook 仍然加载着，
+                // 清掉活跃状态会让亮屏后的 HUD 失去「真实→总帧」且 wrap 清理也停不了正在跑的进程。
+                if (resumed) FrameGenManager.stop("screen-off", context)
                 LockGate.onScreenOff()
                 KeyLog.write("act screen off resumed=$resumed pending=${LockGate.isPending()}")
             }
@@ -178,12 +184,24 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // 熄屏/切走都只清前台标记；是否待解锁已在 SCREEN_OFF 广播里由 LockGate 记下。
         LockGate.setMainResumed(false)
+        if (!isChangingConfigurations) {
+            // 进入游戏/切走后释放图片缓存，并给带 HUD 的进程降 oom 优先级，降低被 LMK 连带杀掉的概率。
+            app.droidhand.launcher.data.Gallery.trimMemory(applicationContext)
+            PerfHudService.protectForGame(applicationContext)
+        }
         if (healPending) {
             watch.removeCallbacks(healCheck)
             healPending = false
         }
         SessionGuard.launcherResumed = false
         super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            app.droidhand.launcher.data.Gallery.trimMemory(applicationContext)
+        }
     }
 
     private var screenOnReceiver: BroadcastReceiver? = null
@@ -271,7 +289,9 @@ class MainActivity : ComponentActivity() {
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (PadKeyCapture.active || app.droidhand.launcher.data.QuickCombo.capturing) {
+            if (PadKeyCapture.active || app.droidhand.launcher.data.QuickCombo.capturing ||
+                !Store.state.value.backShot
+            ) {
                 backShot.reset()
                 return deliverNormalKey(event)
             }
@@ -509,10 +529,14 @@ class MainActivity : ComponentActivity() {
         StreamState.update(packageName, MainActivity::class.java.name)
         // 回到前端说明上一次启动已经结束/被用户取消，系统级遮罩不该还留着。
         LaunchCover.dismiss()
+        FrameGenManager.stop("launcher-resume", applicationContext)
+        PerfHudService.unprotect(applicationContext)
+        PerfHudService.sync(applicationContext)
         UiIdle.foreground = true
         UiIdle.poke()
         // 亮屏后启动器回到前台（或进程/Activity 重建、快速设置面板关闭）：有待解锁标记就补弹锁屏。
         if (LockGate.isPending() && isScreenInteractive()) {
+
             screenWakeTick.value += 1
         }
         KeyLog.write("act onResume handler=${KeyRouter.handler != null} armed=${KeyRouter.armed}")
@@ -528,6 +552,7 @@ class MainActivity : ComponentActivity() {
         // 真的从一局游戏回来时，还要挡掉手柄上排队的残留按键（见 dispatchKeyEvent）。
         if (SessionGuard.settle(this, Store.state.value)) {
             keyGuardUntil = SystemClock.uptimeMillis() + 500
+            KeyRouter.onReturnedFromGame?.invoke()
         }
         // P4-1：复核「正在游玩」的宿主是否还活着。记录不在这里消费，判死才清（见 Liveness）。
         lifecycleScope.launch { Liveness.refresh(applicationContext) }
@@ -535,8 +560,17 @@ class MainActivity : ComponentActivity() {
         // 低频轮询一次，判死就把徽标撤掉。有 root 时一次命令只要几毫秒。
         livePoll?.cancel()
         livePoll = lifecycleScope.launch {
+            var fastRetries = 0
             while (isActive) {
-                delay(15_000L)
+                // 有运行记录但首轮还没判出结果（su 偶发超时/忙）时加快重试，避免徽标长时间不显示；
+                // 最多快重试 5 次，之后退回 15s，避免基础模式下长期每 2s 起一次探测。
+                val unresolved = Liveness.observed.value == null && Store.runningOrNull() != null
+                if (!unresolved) fastRetries = 0
+                val wait = if (unresolved && fastRetries < 5) {
+                    fastRetries++
+                    2_000L
+                } else 15_000L
+                delay(wait)
                 Liveness.refresh(applicationContext)
             }
         }
@@ -551,6 +585,8 @@ class MainActivity : ComponentActivity() {
         livePoll = null
         resetPadAxes()
         KeyLog.write("act onPause")
+        // 离开启动器前就开始保护带 HUD 的进程：重游戏加载时 LMK 可能在 onStop 前动手。
+        if (!isChangingConfigurations) PerfHudService.protectForGame(applicationContext)
         SessionGuard.launcherResumed = false
         super.onPause()
     }
