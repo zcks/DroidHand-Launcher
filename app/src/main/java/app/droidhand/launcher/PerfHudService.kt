@@ -25,7 +25,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import androidx.core.content.res.ResourcesCompat
+import app.droidhand.launcher.ui.loadDroidHandTypeface
 import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.HudConfig
 import app.droidhand.launcher.data.KeyLog
@@ -236,6 +236,7 @@ class PerfHudService : Service() {
         // 二级页里调透明度 / 栏位 / 布局时，HUD 实时跟随（Store.state 是 StateFlow）。
         scope.launch {
             Store.state.collect { s ->
+                view?.applyTheme(s.dark, s.pureBlack, s.fontPath, s.uiScale, s.fontScale)
                 view?.applySettings(s.perfHudAlpha, s.perfHudItems, s.perfHudLayout)
             }
         }
@@ -417,17 +418,12 @@ private class HudView(
     // 设计稿按 1920×1080 给出；横屏按比例缩放，竖屏按屏宽缩放并保证横条不超出屏幕。
     private var scale: Float = 1f
 
-    private val mediumTypeface = runCatching { ResourcesCompat.getFont(ctx, R.font.misans_medium) }
-        .getOrNull() ?: Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    private val boldTypeface = runCatching { ResourcesCompat.getFont(ctx, R.font.misans_bold) }
-        .getOrNull() ?: Typeface.create("sans-serif-medium", Typeface.BOLD)
+    // 0.7.0 高对比深色玻璃胶囊：标签亮灰 / 数值近白，任何背景（浅色页面、亮游戏画面）上都清楚。
     private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         color = Color.argb(235, 196, 202, 210)
-        typeface = mediumTypeface
     }
     private val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         color = Color.argb(255, 242, 244, 247)
-        typeface = boldTypeface
     }
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(140, 12, 14, 18)
@@ -442,6 +438,29 @@ private class HudView(
     }
     private val rowLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(24, 255, 255, 255)
+    }
+    private var themeReady = false
+    private var themeFont: String? = null
+    private var uiScale: Float = 1f
+    private var fontScale: Float = 1f
+
+    /**
+     * HUD 是常驻悬浮层，固定用深色高对比玻璃胶囊（0.7.0 观感）：不随浅色主题变白，
+     * 否则在浅色页面/亮画面上字发灰、不直观。字体跟随用户自定义字体，整体等比跟随界面/字体缩放。
+     */
+    fun applyTheme(dark: Boolean, pureBlack: Boolean, fontPath: String?, ui: Float = 1f, fs: Float = 1f) {
+        val uiNow = ui.coerceIn(0.5f, 2f)
+        val fsNow = fs.coerceIn(0.5f, 2f)
+        if (themeReady && themeFont == fontPath && uiScale == uiNow && fontScale == fsNow) return
+        themeReady = true
+        themeFont = fontPath
+        uiScale = uiNow
+        fontScale = fsNow
+        applyScale(computeFitScale() * uiScale * fontScale)
+        labelPaint.typeface = loadDroidHandTypeface(context, fontPath, bold = false)
+        valuePaint.typeface = loadDroidHandTypeface(context, fontPath, bold = true)
+        applyBgColor()
+        invalidate()
     }
     private val bgRect = RectF()
     private val borderRect = RectF()
@@ -484,7 +503,7 @@ private class HudView(
         if (sw == screenW && sh == screenH) return
         screenW = sw
         screenH = sh
-        applyScale(computeFitScale())
+        applyScale(computeFitScale() * uiScale * fontScale)
         items = rebuildItems()
         requestLayout()
         post { applySavedPosition() }
@@ -512,7 +531,8 @@ private class HudView(
     private var startY = 0
 
     init {
-        applyScale(computeFitScale())
+        val s = Store.state.value
+        applyTheme(s.dark, s.pureBlack, s.fontPath, s.uiScale, s.fontScale)
     }
 
     fun attachWindow(w: WindowManager, p: WindowManager.LayoutParams) {
@@ -548,7 +568,7 @@ private class HudView(
         if (layoutChanged || maskChanged) {
             items = rebuildItems()
             // 竖屏下增减栏位 / 切换横竖条后重新计算缩放，避免横条超出屏幕。
-            applyScale(computeFitScale())
+            applyScale(computeFitScale() * uiScale * fontScale)
             items = rebuildItems()
             requestLayout()
             post { repositionAfterResize() }

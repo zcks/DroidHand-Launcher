@@ -4,6 +4,7 @@ import android.content.Context
 import app.droidhand.launcher.PerfHudService
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.AppList
+import app.droidhand.launcher.data.AppShortcuts
 import app.droidhand.launcher.data.Args
 import app.droidhand.launcher.data.Caps
 import app.droidhand.launcher.data.FrameGenManager
@@ -61,8 +62,8 @@ internal class LaunchController(
 
     /** 启动本地宿主游戏：先把启动遮罩亮起来，插帧准备放到遮罩下（IO 线程）再做。 */
     fun startGame(e: GameEntry, host: Host) {
-        val needPrep = FrameGenManager.supports(host.packages) &&
-            FrameGenManager.resolveMode(Store.state.value, e.key) != 0
+        // 全局开启插帧时，即使该游戏单独设为关闭也预加载 hook（mult=1 透传），以便局内热切回开启。
+        val needPrep = FrameGenManager.shouldPrepare(host.packages, e.key, Store.state.value)
         startGameNow(e, host, needPrep)
     }
 
@@ -109,7 +110,9 @@ internal class LaunchController(
                         FrameGenManager.stop("cancel-launch", ctx)
                         return@launch
                     }
-                    if (!prepared) toast(ctx, "前端插帧未就绪（需增强功能与 DroidHand/Lossless.dll），本次直接启动")
+                    if (!prepared && FrameGenManager.resolveMode(Store.state.value, e.key) != 0) {
+                        toast(ctx, "前端插帧未就绪（需增强功能与 DroidHand/Lossless.dll），本次直接启动")
+                    }
                     launch.launchJob.value = null
                     withContext(Dispatchers.Main.immediate) { launchHost(e, host, watchCover = true) }
                 }
@@ -137,7 +140,9 @@ internal class LaunchController(
                     FrameGenManager.stop("cancel-launch", ctx)
                     return@launch
                 }
-                if (!prepared) toast(ctx, "前端插帧未就绪（需增强功能与 DroidHand/Lossless.dll），本次直接启动")
+                if (!prepared && FrameGenManager.resolveMode(Store.state.value, e.key) != 0) {
+                    toast(ctx, "前端插帧未就绪（需增强功能与 DroidHand/Lossless.dll），本次直接启动")
+                }
             }
             launch.launchJob.value = null
             launchHost(e, host, watchCover = false)
@@ -217,7 +222,7 @@ internal class LaunchController(
             return
         }
         val host = hostFor(e) ?: return
-        val running = Store.runningOrNull()
+        val running = SessionConflict.activeRunning(ctx)
         // P4-2：这一局就是本机正在跑的那一个 → 把它的任务栈提上来，不重启。
         // 只有真找到它的任务才算数；进程已被杀 / 任务已被清时 Resume 返回 false，照旧启动。
         if (running?.key == e.key) {
@@ -226,14 +231,19 @@ internal class LaunchController(
             scope.launch {
                 val back = withContext(Dispatchers.IO) { Resume.bringToFront(ctx, host) }
                 if (back) {
+                    val sNow = Store.state.value
                     val fgOn = FrameGenManager.supports(host.packages) &&
-                        FrameGenManager.resolveMode(Store.state.value, e.key) != 0
-                    if (fgOn) {
+                        FrameGenManager.resolveMode(sNow, e.key) != 0
+                    val wantHook = FrameGenManager.shouldPrepare(host.packages, e.key, sNow)
+                    var hookAlive: Boolean? = null
+                    if (wantHook) {
                         // 回到前台后确认原 Peanuts 进程里的 hook 真的还在渲染（stats 有刷新）；
-                        // 若进程被杀/任务被重新拉起而没有注入，就结束它并走完整启动重新准备。
-                        val hookAlive = withContext(Dispatchers.IO) { FrameGenManager.hookRenderingAfterResume() }
-                        KeyLog.write("resume hookRendering=$hookAlive")
-                        if (!hookAlive) {
+                        // 若进程被杀/任务被重新拉起而没有注入：开启态结束它并走完整启动重新准备，
+                        // 关闭态（预加载透传）只记录 hook 不在，局内再切换时如实提示下次启动生效。
+                        val alive = withContext(Dispatchers.IO) { FrameGenManager.hookRenderingAfterResume() }
+                        KeyLog.write("resume hookRendering=$alive")
+                        hookAlive = alive
+                        if (fgOn && !alive) {
                             withContext(Dispatchers.IO) { SessionGuard.stopAndWait(ctx, host.packages) }
                             startGame(e, host)
                             return@launch
@@ -241,7 +251,14 @@ internal class LaunchController(
                     }
                     SessionGuard.mark(ctx, host.packages, "emu")
                     Liveness.launched()
-                    FrameGenManager.onGameLaunched(ctx, host.packages, e.titleId, resumed = true, gameKey = e.key)
+                    FrameGenManager.onGameLaunched(
+                        ctx, host.packages, e.titleId,
+                        resumed = true, gameKey = e.key, hookAlive = hookAlive,
+                    )
+                    if (hookAlive == true) {
+                        // 在启动器里改过全局/该游戏的插帧设置时，回到游戏立即同步 config。
+                        withContext(Dispatchers.IO) { FrameGenManager.applyLiveConfig(ctx) }
+                    }
                 } else {
                     startGame(e, host)
                 }
@@ -273,7 +290,7 @@ internal class LaunchController(
 
     /** AppInfo 是否属于「会占一局游戏」的启动：DroidDeck 游戏、Moonlight、安卓游戏/模拟器/宿主 App。 */
     private fun affectsSession(a: AppInfo): Boolean =
-        a.isSteam || a.isMoonlight || a.isGame || isHostAppPackage(a.pkg)
+        a.isSteam || a.isMoonlight || isHostAppPackage(a.pkg)
 
     /** 换游戏确认框的「关闭并开始」：结束上一局后启动目标。弹窗按钮和手柄 A 键共用。 */
     fun confirmSwitch() {
@@ -284,7 +301,7 @@ internal class LaunchController(
         scope.launch {
             // 宿主同一时刻通常只跑一个游戏：先把上一局的进程结束、并等它真的
             // 从 /proc 里消失，否则 am start 只会把旧的那一局顶回前台，新游戏起不来。
-            val prev = Store.runningOrNull()
+            val prev = SessionConflict.activeRunning(ctx)
             if (prev != null && prev.key != target.key) {
                 val done = SessionGuard.stopAndWait(ctx, prev.pkgs)
                 if (!done) toast(ctx, "没能结束上一个游戏，启动可能失败")
@@ -296,7 +313,54 @@ internal class LaunchController(
                 }
                 is SwitchTarget.App -> performLaunchApp(target.app)
                 is SwitchTarget.Stream -> performLaunchStreamHost(target.host)
+                is SwitchTarget.AppShortcut -> performLaunchAppShortcut(
+                    target.app, target.shortcutId, target.shortcutName,
+                )
             }
+        }
+    }
+
+    /** 启动应用的快捷方式（应用「管理」栏里的应用快捷方式）：同样先过单局闸门。 */
+    fun launchAppShortcut(a: AppInfo, shortcutId: String, shortcutLabel: String) {
+        val running = SessionConflict.activeRunning(ctx)
+        if (affectsSession(a) && running != null && running.key != a.key) {
+            overlays.modal.value = OverlayState.SwitchAsk(
+                fromName = runningName(running),
+                target = SwitchTarget.AppShortcut(a, shortcutId, shortcutLabel),
+            )
+            return
+        }
+        performLaunchAppShortcut(a, shortcutId, shortcutLabel)
+    }
+
+    private fun performLaunchAppShortcut(a: AppInfo, shortcutId: String, shortcutLabel: String) {
+        if (affectsSession(a)) PerfHudService.protectForGame(ctx)
+        var ok = AppShortcuts.start(ctx, a.pkg, shortcutId)
+        if (!ok) {
+            // 快捷方式可能已被应用更新移除，或本机不是默认桌面：回退为直接打开应用。
+            toast(ctx, "快捷方式「$shortcutLabel」不可用，已改为打开「${a.label}」")
+            ok = AppList.launch(ctx, a.pkg)
+        } else {
+            SessionGuard.mark(ctx, listOf(a.pkg), "app")
+        }
+        if (!ok) {
+            FrameGenManager.stop("launch-fail", ctx)
+            toast(ctx, "打不开这个软件")
+            return
+        }
+        Store.markPlayedKey(a.key)
+        Store.noteLaunch(a.key)
+        val hostPkgs = when {
+            a.isSteam -> listOfNotNull(SteamList.host(ctx))
+            isHostAppPackage(a.pkg) -> listOf(a.pkg)
+            else -> emptyList()
+        }
+        if (hostPkgs.isNotEmpty()) {
+            SessionConflict.noteOwnLaunch(hostPkgs)
+            if (a.isSteam) SessionGuard.mark(ctx, hostPkgs, "app")
+            Store.markRunning(a.key, hostPkgs, a.label)
+            Liveness.launched()
+            FrameGenManager.onGameLaunched(ctx, hostPkgs)
         }
     }
 
@@ -306,7 +370,7 @@ internal class LaunchController(
             performLaunchApp(a)
             return
         }
-        val running = Store.runningOrNull()
+        val running = SessionConflict.activeRunning(ctx)
         if (running != null && running.key != a.key) {
             overlays.modal.value = OverlayState.SwitchAsk(
                 fromName = runningName(running),
@@ -356,7 +420,7 @@ internal class LaunchController(
                 Store.noteLaunch(a.key)
                 val hostPkgs = when {
                     a.isSteam -> listOfNotNull(SteamList.host(ctx))
-                    isHostAppPackage(a.pkg) || a.isGame -> listOf(a.pkg)
+                    isHostAppPackage(a.pkg) -> listOf(a.pkg)
                     else -> emptyList()
                 }
                 if (hostPkgs.isNotEmpty()) {
@@ -422,7 +486,7 @@ internal class LaunchController(
 
     /** 启动一台 Moonlight 主机的 Desktop 串流（设备磁贴点击 / 唤醒后自动调用）；先过单局闸门。 */
     fun launchStreamHost(host: MoonlightList.Host) {
-        val running = Store.runningOrNull()
+        val running = SessionConflict.activeRunning(ctx)
         if (running != null && running.key != host.key) {
             overlays.modal.value = OverlayState.SwitchAsk(
                 fromName = runningName(running),

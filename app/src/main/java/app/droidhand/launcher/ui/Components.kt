@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -91,7 +93,7 @@ import java.io.File
 
 /** The ring around whatever has focus: a cyan → violet → pink sweep. */
 // 焦点环：蓝 → 紫（#0266D8 → #AA8CFE）
-val FOCUS_SWEEP = listOf(Color(0xFF0266D8), Color(0xFF6A7BF0), Color(0xFFAA8CFE))
+val FOCUS_SWEEP = DFocus.sweep
 
 /**
  * The sweep travels: a full turn every 3.4 s.
@@ -566,14 +568,14 @@ fun GameTile(
                                 .size(size)
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(lerp(base, Color.White, 0.16f), lerp(base, Color.Black, 0.30f))
+                                        listOf(lerp(base, c.mediaOn, 0.16f), lerp(base, c.shade, 0.30f))
                                     )
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 labelFor(entry.name),
-                                color = Color.White.copy(alpha = 0.96f),
+                                color = c.mediaOn.copy(alpha = 0.96f),
                                 fontSize = fontFor(labelFor(entry.name)),
                                 fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center,
@@ -616,6 +618,10 @@ fun GameTile(
 @Composable
 fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
     val w = LocalPageWidth.current / 1920.dp
+    val c = LocalDroidHand.current
+    val mediaOn = c.mediaOn
+    val badgeFace = DArt.badgeFace
+    val badgeInk = DArt.badgeInk
     val ring = 96.dp * w
     val face = 76.dp * w
     val pillH = 66.dp * w
@@ -625,18 +631,18 @@ fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // 白环就是"底色圆"：白底 d96 上盖粉底 d76，环厚自然等于 (96-76)/2 = 10。
             Box(
-                Modifier.size(ring).background(Color.White, CircleShape),
+                Modifier.size(ring).background(mediaOn, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
-                    Modifier.size(face).clip(CircleShape).background(Color(0xFFEDB3C4)),
+                    Modifier.size(face).clip(CircleShape).background(badgeFace),
                     contentAlignment = Alignment.Center
                 ) {
                     AvatarImage(
                         avatar = avatar,
                         name = name,
                         modifier = Modifier.size(face).clip(CircleShape),
-                        letterColor = Color(0xFF6B4550)
+                        letterColor = badgeInk
                     )
                 }
             }
@@ -645,15 +651,15 @@ fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
                 Modifier
                     .height(pillH)
                     .clip(RoundedCornerShape(pillH / 2))
-                    .background(Color.Black)
-                    .border(stroke, Color.White, RoundedCornerShape(pillH / 2))
+                    .background(c.shade)
+                    .border(stroke, mediaOn, RoundedCornerShape(pillH / 2))
                     .padding(horizontal = padX),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     "正在游玩",
-                    color = Color.White,
-                    fontSize = 32.sp,
+                    color = mediaOn,
+                    fontSize = DType.title,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1
                 )
@@ -667,6 +673,7 @@ fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
  */
 @Composable
 fun RunningMiniBadge(modifier: Modifier = Modifier) {
+    val c = LocalDroidHand.current
     val w = LocalPageWidth.current / 1920.dp
     val pillH = 44.dp * w
     val stroke = 2.dp * w
@@ -675,15 +682,15 @@ fun RunningMiniBadge(modifier: Modifier = Modifier) {
             .padding(end = 16.dp * w, bottom = 16.dp * w)
             .height(pillH)
             .clip(RoundedCornerShape(pillH / 2))
-            .background(Color.Black)
-            .border(stroke, Color.White, RoundedCornerShape(pillH / 2))
+            .background(c.shade)
+            .border(stroke, c.mediaOn, RoundedCornerShape(pillH / 2))
             .padding(horizontal = 16.dp * w),
         contentAlignment = Alignment.Center
     ) {
         Text(
             "正在游玩",
-            color = Color.White,
-            fontSize = 22.sp,
+            color = c.mediaOn,
+            fontSize = DType.bodySm,
             fontWeight = FontWeight.Medium,
             maxLines = 1
         )
@@ -701,6 +708,7 @@ fun RunningMiniBadge(modifier: Modifier = Modifier) {
 fun FocusRing(slot: Dp, box: Dp, radius: Dp, alpha: Float) {
     if (alpha <= 0.01f) return
     val angle = sweepAngle()
+    val mediaOn = LocalDroidHand.current.mediaOn
     Box(
         Modifier
             .size(box)
@@ -711,7 +719,7 @@ fun FocusRing(slot: Dp, box: Dp, radius: Dp, alpha: Float) {
                 val margin = (this.size.width - slotPx) / 2f
                 val w = slotPx + grow * 2
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.32f),
+                    color = mediaOn.copy(alpha = 0.32f),
                     topLeft = Offset(margin - grow + pad / 2, margin - grow + pad / 2),
                     size = Size(w - pad, w - pad),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx() + 4.dp.toPx()),
@@ -759,6 +767,8 @@ data class BarItem(
     val tint: Color? = null,
     val filled: Boolean = false,
     val wired: Boolean = true,
+    /** 危险/退出语义项（电源）始终用主题 danger 色。 */
+    val danger: Boolean = false,
     /** Bar artwork. */
     val art: Int? = null,
     val artLight: Int? = null,
@@ -782,6 +792,9 @@ fun Modifier.liquidGlass(
     if (!LocalGlassOn.current) {
         return this.drawBehind { drawRect(fallback) }
     }
+    val c = LocalDroidHand.current
+    val mediaOn = c.mediaOn
+    val shade = c.shade
     return this.drawBehind {
         val w = size.width
         val h = size.height
@@ -790,7 +803,7 @@ fun Modifier.liquidGlass(
         // 折射感：上亮下暗——顶部厚玻璃的受光边
         drawRoundRect(
             brush = Brush.verticalGradient(
-                colors = listOf(Color.White.copy(alpha = topSheen), Color.Transparent),
+                colors = listOf(mediaOn.copy(alpha = topSheen), Color.Transparent),
                 startY = 0f,
                 endY = h * 0.30f,
             ),
@@ -799,7 +812,7 @@ fun Modifier.liquidGlass(
         // 折射感：底部内侧压一道暗边，让玻璃看起来有厚度、不是色块
         drawRoundRect(
             brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.16f)),
+                colors = listOf(Color.Transparent, shade.copy(alpha = 0.16f)),
                 startY = h * 0.62f,
                 endY = h,
             ),
@@ -818,13 +831,13 @@ fun Modifier.liquidGlass(
         drawPath(
             path = gloss,
             brush = Brush.linearGradient(
-                colors = listOf(Color.White.copy(alpha = 0.07f), Color.Transparent),
+                colors = listOf(mediaOn.copy(alpha = 0.07f), Color.Transparent),
                 start = androidx.compose.ui.geometry.Offset(0f, h),
                 end = androidx.compose.ui.geometry.Offset(w * 0.7f, 0f),
             ),
         )
         drawRoundRect(
-            color = Color.White.copy(alpha = edge),
+            color = mediaOn.copy(alpha = edge),
             cornerRadius = r,
             style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()),
         )
@@ -883,7 +896,12 @@ fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
                                 .clickable { onActivate(i) },
                             contentAlignment = Alignment.Center
                         ) {
-                            BarArt(item, btn * if (item.wired) 0.98f else 0.82f)
+                            val tint = when {
+                                item.danger -> c.danger
+                                isSel -> c.name
+                                else -> c.icon
+                            }
+                            BarArt(item, btn * if (item.wired) 0.98f else 0.82f, tint)
                         }
                     }
                 }
@@ -958,7 +976,7 @@ fun ChargeBoltGlyph(tint: Color, size: Dp) {
 
 /** 充电绿：深底用亮绿 30D158，浅底用标准绿 34C759（顶栏与快捷设置共用这一个取色）。 */
 fun chargeGreen(bg: Color): Color =
-    if (bg.luminance() < 0.5f) Color(0xFF30D158) else Color(0xFF34C759)
+    droidHandColors(dark = bg.luminance() < 0.5f).success
 
 /**
  * 锁屏图标的"液态玻璃"效果：只有图标灰色那一部分变成玻璃，背景保持全透明。
@@ -1147,7 +1165,7 @@ fun HintBar(
         PadChip(c.sub, compact = compact)
         Spacer(Modifier.weight(1f))
         if (trailing != null) {
-            Text(trailing, color = c.sub, fontSize = 22.sp)
+            Text(trailing, color = c.sub, fontSize = DType.bodySm)
             Spacer(Modifier.width(34.dp))
         }
         hints.forEach { h ->
@@ -1168,26 +1186,28 @@ fun HintBar(
  * crisp at any scale and follow the light/dark theme.
  */
 /** 底栏中性色（手柄/电源）：偏柔和的灰。 */
-private fun neutralIcon(dark: Boolean): Color = if (dark) Color(0xFFC9C5CD) else Color(0xFF7E7881)
+private fun neutralIcon(dark: Boolean): Color = droidHandColors(dark = dark).icon
 
 @Composable
-fun BarArt(item: BarItem, size: Dp) {
-    BarDrawn(item.glyph, size, item.tint)
+fun BarArt(item: BarItem, size: Dp, tint: Color? = item.tint) {
+    BarDrawn(item.glyph, size, tint ?: item.tint)
 }
 
 @Composable
 fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
     val c = LocalDroidHand.current
+    val mediaOn = c.mediaOn
     val neutral = c.icon
-    val green = Color(0xFF3FA96B)
-    val red = Color(0xFFE0504A)
-    val blue = Color(0xFF3E8FE0)
-    val orange = Color(0xFFE8873C)
-    val teal = Color(0xFF35B0AE)
+    // 默认回退走主题 Token；Dock 7 键由 BottomBar 按选中/危险语义传入 tint。
+    val green = c.success
+    val red = c.danger
+    val blue = c.name
+    val orange = c.warning
+    val teal = c.name
     val grey = neutral
     when (id) {
-        // ---- 底栏 7 个图标：复原「开源前」那套柔和描边风（约 6.6% 圆头线宽、旧版柔和配色、无叠层） ----
-        // 颜色取自开源前那套图标：绿 #3FA96B / 红 #E2544C / 蓝 #3468E6（深色 #4B7DF0）/ 灰 #7E7881（深色 #C9C5CD）
+        // ---- 底栏 7 个图标：柔和描边风（约 6.6% 圆头线宽、无叠层）；颜色由 BottomBar 按主题 Token 传入 ----
+        // 默认墨灰（icon）/ 选中主题蓝（name）/ 电源 danger，三套主题自动跟随。
         Glyph.CHAT -> Canvas(Modifier.size(size)) {
             val u = this.size.minDimension / 100f
             val ox = (this.size.width - 100f * u) / 2f
@@ -1263,7 +1283,7 @@ fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
             val oy = (this.size.height - 100f * u) / 2f
             fun px(x: Float) = ox + x * u
             fun py(y: Float) = oy + y * u
-            val col = tint ?: Color(0xFFD9A03C)
+            val col = tint ?: c.warning
             val stroke = Stroke(6.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
             drawPath(Path().apply {
                 moveTo(px(16f), py(36f))
@@ -1391,20 +1411,20 @@ fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
             Canvas(Modifier.size(size)) {
                 val s = this.size.minDimension
                 val c = Offset(this.size.width / 2, this.size.height / 2)
-                val online = Color(0xFFD40318)
+                val online = DArt.onlineBadge // ONLINE 占位徽标画作：红底白字
                 drawCircle(online, s * 0.44f, c)
                 val jw = s * 0.085f
                 val jh = s * 0.20f
-                drawRoundRect(Color.White, Offset(c.x - s * 0.15f, c.y - s * 0.19f), Size(jw, jh),
+                drawRoundRect(mediaOn, Offset(c.x - s * 0.15f, c.y - s * 0.19f), Size(jw, jh),
                     androidx.compose.ui.geometry.CornerRadius(jw * 0.5f))
-                drawRoundRect(Color.White, Offset(c.x + s * 0.065f, c.y - s * 0.19f), Size(jw, jh),
+                drawRoundRect(mediaOn, Offset(c.x + s * 0.065f, c.y - s * 0.19f), Size(jw, jh),
                     androidx.compose.ui.geometry.CornerRadius(jw * 0.5f))
                 drawCircle(online, jw * 0.22f, Offset(c.x - s * 0.107f, c.y - s * 0.10f))
                 drawCircle(online, jw * 0.22f, Offset(c.x + s * 0.107f, c.y - s * 0.02f))
             }
             Text(
                 "ONLINE",
-                color = Color.White,
+                color = c.mediaOn,
                 fontSize = (size.value * 0.115f).sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = size * 0.20f)
@@ -1428,7 +1448,7 @@ fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
             val c = Offset(this.size.width / 2, this.size.height / 2)
             val cell = s * 0.13f
             val step = s * 0.24f
-            val appBlue = Color(0xFF3189E8)
+            val appBlue = DArt.appGridBlue
             for (row in -1..1) for (col2 in -1..1) {
                 drawRoundRect(
                     appBlue,
@@ -1496,28 +1516,16 @@ fun BarDrawn(id: Glyph, size: Dp, tint: Color? = null) {
 
 @Composable
 fun MenuRow(label: String, value: String?, selected: Boolean, onClick: () -> Unit) {
-    val c = LocalDroidHand.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(84.dp)
-            .clip(RoundedCornerShape(D.radiusM))
-            .background(if (selected) c.surface else Color.Transparent)
-            .border(
-                if (selected) 3.dp else 0.dp,
-                if (selected) c.ring else Color.Transparent,
-                RoundedCornerShape(D.radiusM)
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, color = c.text, fontSize = 26.sp)
-        Spacer(Modifier.weight(1f))
-        if (value != null) {
-            Text(value, color = c.sub, fontSize = 22.sp)
-        }
-    }
+    DhRow(
+        label = label,
+        value = value,
+        selected = selected,
+        angle = 0f,
+        height = 84.dp,
+        labelSize = 26.sp,
+        valueSize = 22.sp,
+        onClick = onClick,
+    )
 }
 
 /** 使用说明书内容：■ 开头的是小节标题。只写怎么用，不写缺点/限制。 */
@@ -1531,9 +1539,11 @@ val MANUAL_LINES = listOf(
     "■ 底部 Dock（7 键）",
     "从左到右：全部游戏 / 商店 / 启动器更新 / 相册 / 手柄 / 设置 / 电源。左右（或 L1/R1）选择、A 进入；电源菜单提供休眠、重新启动、关闭电源。「启动器更新」只检查启动器 APK 有没有新版本（有 Root 时静默安装，否则调起系统安装器），不检查游戏本体、更新包或 DLC。",
     "■ 快速设置",
-    "按右背键 M2 打开快速设置：亮度、音量、蓝牙、Wi-Fi、性能选项、性能监控、休眠、系统设置，另可在 设置 → 快捷入口 → 快速设置项目 中勾选显示飞行模式、性能模式、风扇模式、性能监控 HUD 开关、截屏与串流专属行（Steam 菜单键 / 退出串流），并拖动调整顺序；上下选行（长按可连续快速滚动，带移动音效）、左右调亮度/音量、A 打开或切换，B 或 BACK 收起。没有 M1 / M2 背键的掌机可在 设置 → 增强与设备 → 快捷入口 里自定义组合键呼出快速设置和串流中的 Steam 菜单（按 A 录制，弹层内有风险说明，默认未设置；设置自定义后对应的 M1 / M2 恢复原键值，清除自定义后重新作为预设）。",
+    "按右背键 M2（单击固定）打开快速设置：亮度、音量、截屏、蓝牙、Wi-Fi、性能选项、性能监控、返回、前端插帧模式、前端插帧引擎（局内切换立即热生效；与游戏管理共用同一份游戏单独设置，无活跃 hook 时提示下次启动生效）、休眠、系统设置，另可在 设置 → 快捷入口 → 快速设置项目 中勾选显示飞行模式、性能模式、风扇模式、性能监控 HUD 开关、截屏与串流专属行（Steam 菜单键 / 退出串流），并拖动调整顺序；上下选行（长按可连续快速滚动，带移动音效）、左右调亮度/音量、A 打开或切换，B 或 BACK 收起。M2 单击固定打开快速设置，其余 M1/M2 槽位与自定义组合键默认全部未设置，可在 设置 → 增强与设备 → 快捷入口 → 快捷按键 里为它们分别选择动作（快速设置、返回、截屏、Steam 菜单、休眠、性能 HUD、飞行模式、性能/风扇模式、前端插帧模式/引擎等；未绑定动作时按键透传给游戏或宿主）。",
     "■ 截图",
     "双击 BACK 截图（可在 设置 → 增强与设备 → 快捷入口 里开关，默认开启；开启时先吞下第一下，300ms 内再按一次判定双击并截图，保存到系统截图相册，两下都不会触发返回，避免先弹出游戏或模拟器自己的返回菜单；单按 BACK 会在约 0.3 秒后正常返回；关闭后 BACK 全部直接透传给游戏/宿主，适合 DroidDeck 等自带双击 BACK 的场景）；需要开启无障碍服务；按键测试页和组合键录制时不触发。",
+    "■ 音量键",
+    "按设备音量加 / 减 / 静音键直接调节媒体音量，屏幕顶部显示 DroidHand 音量胶囊（喇叭 + 渐变滑条 + 百分比 / 静音，跟随深 / 浅主题，约 1.6 秒后自动隐藏），不弹系统音量面板；需开启无障碍服务，无障碍在线时在主页 / 设置 / 游戏 / 其他 App 上方都生效；无障碍关闭时仅在启动器界面内生效，其他 App 上方仍显示系统音量面板。",
     "■ 后台清理",
     "设置 → 游戏与宿主：可开关「回到前端时结束宿主」，需要时用「立即结束残留进程」手动清理一次；关闭自动结束时，「正在游玩」徽标会留在卡片上。",
     "■ 游玩统计",
@@ -1547,7 +1557,7 @@ val MANUAL_LINES = listOf(
     "■ 相册",
     "直接读系统相册（MediaStore 里的图片 + 视频，尽量按拍摄时间新的在前，全屏顶部显示所在文件夹）。左右上下选、A 全屏看；视频在全屏里按 A 用内置播放器播放/暂停、◀▶ 快退/快进 5 秒、触屏可拖/点进度条，播放结束可重播；内置解码失败会自动回退系统播放器，+ 选项菜单里也可选「用系统播放器打开」。格子或全屏下按 +（START）弹选项：分享 / 删除 / 取消；上下选、A 确定、B 或 BACK 关闭。左侧「浏览选项栏」集中显示和操作：文件夹（打开管理面板，X 全部显示）、类型、存储、排序、每行数量（3/4/5/6 列）、多选、选项；默认收起成窄图标栏让网格居中，按 Y 或点 › 展开；展开后 ↑↓ 选行、A 切换/打开、◀▶ 调整值、B 收起，触屏直接点行。网格里按 −（SELECT / MENU）或长按卡片进入多选：A 勾选、X 全选 / 取消全选、+ 打开批量菜单（分享所选 / 删除所选 / 全选 / 取消）、B 或 − 退出；触屏点格同样勾选。未授权相册或 Android 14 仅部分照片时，空列表会显示授权/管理入口。",
     "■ 全部游戏（资料库）",
-    "左右选游戏、A 开始；按 + 打开软件信息（游戏 4 栏：软件信息 / 数据管理 / 保管保存数据 / 管理；安卓软件 3 栏：软件信息 / 数据管理 / 管理。版本、发行商、追加内容、累计/上次游玩、存档备份/还原在其中）；「管理」栏为 设置封面 /（Peanuts 游戏）前端插帧·插帧适配画面 / 加入主页·主页管理（安卓软件与 Steam / Moonlight 为 更换封面 / 恢复封面 / 加入主页·主页管理）；触屏点卡片「…」同样打开软件信息。安卓软件的「数据管理」里有「打开系统应用信息」去系统设置管理/卸载。按 −（SELECT）或长按卡片进入多选：A 勾选、+ 加入主页、X 隐藏、Y 移出、LT 刷新封面、RT 重扫描、B 完成；多选里再按 − 或 B 退出。",
+    "左右选游戏、A 开始；按 + 打开软件信息（游戏 4 栏：软件信息 / 数据管理 / 保管保存数据 / 管理；安卓软件 3 栏：软件信息 / 数据管理 / 管理。版本、发行商、追加内容、累计/上次游玩、存档备份/还原在其中）；「管理」栏为 设置封面 /（Peanuts 游戏）前端插帧·插帧适配画面 / 加入主页·主页管理（安卓软件与 Steam / Moonlight 为 更换封面 / 恢复封面 / 加入主页·主页管理；安卓软件还列出应用快捷方式，需为默认桌面）；触屏点卡片「…」同样打开软件信息。安卓软件的「数据管理」里有「打开系统应用信息」去系统设置管理/卸载。按 −（SELECT）或长按卡片进入多选：A 勾选、+ 加入主页、X 隐藏、Y 移出、LT 刷新封面、RT 重扫描、B 完成；多选里再按 − 或 B 退出。",
     "■ 封面来源",
     "封面优先级：用户自设封面 > 设置里手填的封面源 > 本地容器图标（NUP/NX/明文 NSP·XCI）> 默认占位；Steam 游戏（DroidDeck）还会按 App ID 从 Steam 公开接口取封面。设置 → 联网与更新 可关闭「联网获取封面」「联网获取简介」或填写封面源地址。",
     "■ 改名与输入（系统输入法）",
@@ -1559,7 +1569,7 @@ val MANUAL_LINES = listOf(
     "■ 游戏目录",
     "游戏统一放在共享目录 DroidHand 下（Peanuts / Banana / DroidDeck / Eden 子目录启动器自动创建；放在 Peanuts / Banana / Eden 目录里的游戏按目录归属对应宿主，其他目录里的标准 Switch 容器在装了 Eden 时默认交给 Eden，否则按标题 ID 归属），放进去就会自动显示；外接存储可用「添加扫描目录」兜底。",
     "■ 外观与头像",
-    "显示与主题可切深色主题、AMOLED 纯黑（深色主题下背景纯黑，卡片保留极暗层次）、界面字体、Dock 玻璃效果、主页动效、锁屏设置、无操作自动熄屏（15 秒 / 30 秒 / 1 分钟 / 2 分钟 / 5 分钟 / 10 分钟，默认 5 分钟；启动器、快速设置面板和锁屏界面统一超时，到点直接熄屏，用电源键或双击屏幕唤醒，不再显示时钟屏保）与界面/字体缩放；用户与音效可改昵称、选预置头像或从相册选图、开关音效，以及给移动 / 确认 / 返回三个槽位分别导入自定义音效或从文件夹导入音效包。",
+    "全应用界面统一为 DroidHand 风格：所有弹层共用同一套实色卡片壳 / 圆角 / 遮罩 / 按钮 / 底部键位提示，开关、列表行、标签胶囊与焦点扫光也使用同一套规则；提示胶囊、音量 HUD、性能监控 HUD、启动遮罩、锁屏与电源菜单都跟随当前主题、自定义字体与界面/字体缩放。显示与主题可切深色主题、AMOLED 纯黑（深色主题下背景纯黑，卡片保留极暗层次）、界面字体、Dock 玻璃效果、主页动效、锁屏设置、无操作自动熄屏（15 秒 / 30 秒 / 1 分钟 / 2 分钟 / 5 分钟 / 10 分钟，默认 5 分钟；启动器、快速设置面板和锁屏界面统一超时，到点直接熄屏，用电源键或双击屏幕唤醒，不再显示时钟屏保）与界面/字体缩放；用户与音效可改昵称、选预置头像或从相册选图、开关音效，以及给移动 / 确认 / 返回三个槽位分别导入自定义音效或从文件夹导入音效包。",
     "■ 音效、备份与配置",
     "设置 → 用户与音效 可开关音效、替换三个槽位的音效（选音频文件或整个音效包文件夹）或恢复内置音效；内置音效为自绘合成音，导入的音频优先播放。关于与帮助 → 导出配置/导入配置 可备份全部设置与文件（昵称头像、封面、音效、字体），导入后重启生效。",
     "■ 首次启动",
@@ -1568,54 +1578,32 @@ val MANUAL_LINES = listOf(
     "所有按钮和列表都可直接点按；文件选择器里点一下选中，再点一下打开 / 确定。",
 )
 
+/** 使用说明书每屏行数（与 AppPages 的滚动上限共用）。 */
+const val MANUAL_PAGE_LINES = 10
+
 /** 使用说明书弹层：设置 → 关于与帮助 → A 查看。上下滚动、B/BACK/X 关闭（按键在 App.kt 处理）。 */
 @Composable
 fun ManualOverlay(
     scroll: Int,
     onScroll: (Int) -> Unit = {},
     onClose: (() -> Unit)? = null,
+    /** 每屏行数：字体缩放 >1 时由调用方按比例减少，保证底部键位提示始终可见。 */
+    pageLines: Int = MANUAL_PAGE_LINES,
 ) {
     val c = LocalDroidHand.current
-    val currentScroll = rememberUpdatedState(onScroll)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xCC000000)).blockTouches()
-            .padding(70.dp),
-        contentAlignment = Alignment.Center
+    val lines = pageLines.coerceIn(1, MANUAL_LINES.size)
+    DialogShell(
+        width = DWidth.picker,
+        outerPadding = 70.dp,
+        contentPadding = PaddingValues(30.dp),
+        onScroll = onScroll,
     ) {
-        Column(
-            Modifier
-                .width(1440.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(c.bg)
-                .border(1.dp, c.divider, RoundedCornerShape(22.dp))
-                .pointerInput(Unit) {
-                    var acc = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { acc = 0f },
-                    ) { change, dragAmount ->
-                        change.consume()
-                        acc += dragAmount
-                        val step = 72.dp.toPx()
-                        // 手指上滑 (dragAmount < 0) -> 看后面的行 (scroll+1)
-                        while (acc < -step) {
-                            acc += step
-                            currentScroll.value(1)
-                        }
-                        while (acc > step) {
-                            acc -= step
-                            currentScroll.value(-1)
-                        }
-                    }
-                }
-                .padding(30.dp)
-        ) {
-            Text("使用说明书", color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(4.dp))
+        Text("使用说明书", color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(4.dp))
 
-            Spacer(Modifier.height(16.dp))
-            MANUAL_LINES.drop(scroll).take(14).forEach { line ->
+        Spacer(Modifier.height(16.dp))
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).clipToBounds()) {
+            MANUAL_LINES.drop(scroll).take(lines).forEach { line ->
                 val head = line.startsWith("■")
                 Text(
                     line.removePrefix("■ "),
@@ -1626,14 +1614,14 @@ fun ManualOverlay(
                 )
                 Spacer(Modifier.height(if (head) 8.dp else 2.dp))
             }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("第 ${scroll + 1} ~ ${(scroll + 14).coerceAtMost(MANUAL_LINES.size)} 行，共 ${MANUAL_LINES.size} 行", color = c.sub, fontSize = 17.sp)
-                Spacer(Modifier.weight(1f))
-                KeyHint("▲▼", "滚动", gap = 26.dp)
-                KeyHint("B", "关闭", onClick = onClose)
-                KeyHint("X", "关闭", gap = 26.dp, onClick = onClose)
-            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("第 ${scroll + 1} ~ ${(scroll + lines).coerceAtMost(MANUAL_LINES.size)} 行，共 ${MANUAL_LINES.size} 行", color = c.sub, fontSize = 17.sp)
+            Spacer(Modifier.weight(1f))
+            KeyHint("▲▼", "滚动", gap = 26.dp)
+            KeyHint("B", "关闭", onClick = onClose)
+            KeyHint("X", "关闭", gap = 26.dp, onClick = onClose)
         }
     }
 }
@@ -1648,7 +1636,7 @@ private val ABOUT_PARAS = listOf(
     "Eden：dev.eden.eden_emulator/org.yuzu.yuzu_emu.activities.EmulationActivity（Switch 模拟器）",
     "启动方式：原生前端宿主用 -e game <文件路径>；DroidDeck 走自己的 FrontEndActivity；Eden 通过 content URI 打开游戏。宿主自己判断有没有准备好；没准备好它会打开自己的主页让你处理。",
     "基础模式无需 Root：本地扫描游戏、启动宿主、封面、用户与主题、亮度/音量等直接用系统功能。设置 → 增强与设备 → 增强功能 开启后，部分掌机固件（如 Retroid / AYN）自带系统通道可直接启用；其他设备需 Root（su）授权。启用后可休眠/重启/关机、Wi-Fi/蓝牙/飞行直控、性能/风扇模式、性能 HUD、Moonlight 主机读取、宿主进程清理与启动遮罩悬浮窗等增强；未授权或关闭时自动降级为基础模式，不会停在门禁页。扫描时会以只读方式列出宿主 Android/data 下的 packs/、readiness-*.txt 与 build-logs/*.log 判断准备状态（需开启增强功能）；仅在用户主动备份/还原存档时读写宿主的存档目录。",
-    "界面字体：本软件使用了 MiSans 字体（© 2020-2025 Beijing Xiaomi Mobile Software Co., Ltd.，依 MiSans 字体知识产权许可协议使用，协议全文见 assets/licenses/MiSans-License.txt）。",
+    "界面字体：本软件使用了 MiSans 字体（© 2020-2025 Beijing Xiaomi Mobile Software Co., Ltd.，依 MiSans 字体知识产权许可协议使用，协议全文见 assets/licenses/MiSans-License.txt），也可在设置里自选本地字体。",
     "许可证与来源：",
     "DroidHand Launcher 源自原作者小满的早期项目 root 分支（© 2026 小满），由 zck 修改与继续开发（© 2026 zck），按 GNU GPL-3.0 发布，不提供任何担保。",
     "源码、许可证（LICENSE / NOTICE.md）与第三方许可清单：https://github.com/zcks/DroidHand-Launcher",
@@ -1667,24 +1655,13 @@ fun AboutOverlay(
     onClose: (() -> Unit)? = null,
 ) {
     val c = LocalDroidHand.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xCC000000))
-            .blockTouches()
-            .padding(70.dp),
-        contentAlignment = Alignment.Center
+    DialogShell(
+        width = DWidth.dialog,
+        outerPadding = 70.dp,
+        contentPadding = PaddingValues(horizontal = 42.dp, vertical = 30.dp),
     ) {
-        Column(
-            Modifier
-                .width(1000.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(c.bg)
-                .border(1.dp, c.divider, RoundedCornerShape(22.dp))
-                .padding(horizontal = 42.dp, vertical = 30.dp)
-        ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("关于 / 启动器接口", color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Medium)
+                Text("关于 / 启动器接口", color = c.text, fontSize = DType.title, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
                 Text("DroidHand Launcher $versionLabel", color = c.sub, fontSize = 20.sp)
             }
@@ -1714,6 +1691,5 @@ fun AboutOverlay(
                 KeyHint("B", "关闭", onClick = onClose)
                 KeyHint("X", "关闭", gap = 26.dp, onClick = onClose)
             }
-        }
     }
 }

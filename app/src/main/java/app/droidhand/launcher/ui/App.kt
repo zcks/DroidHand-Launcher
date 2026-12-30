@@ -3,6 +3,11 @@ package app.droidhand.launcher.ui
 import android.app.Activity
 import android.os.Environment
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.rememberScrollState
@@ -149,6 +154,21 @@ private fun AppRoot(
     val libCtrl = remember { LibraryController(ctx, scope, sfx, pageState, library, overlays) }
     val settingsCtrl = remember {
         SettingsController(ctx, scope, sfx, pageState, settingsUi, overlays, home, library, hostUi)
+    }
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val path = withContext(Dispatchers.IO) { Store.importWallpaper(ctx, uri) }
+                if (path != null) {
+                    Store.update { it.copy(wallpaperKind = 2, wallpaperId = null, wallpaperPath = path) }
+                    CapsuleNotify.show(ctx, "已设置主题壁纸")
+                } else {
+                    CapsuleNotify.show(ctx, "设置壁纸失败")
+                }
+            }
+        }
     }
     val launchCtrl = remember { LaunchController(ctx, scope, sfx, launch, library, overlays) }
     val pickerCtrl = remember { PickerController(ctx, scope, sfx, picker, overlays) }
@@ -402,6 +422,9 @@ private fun AppRoot(
     settingsCtrl.hideIme = hideIme
     settingsCtrl.scrapeIntro = { g, force -> infoCtrl.scrapeIntro(g, force) }
     settingsCtrl.openMoonlight = { moonCtrl.openMoonlightHosts(fromHosts = false, backTo = Page.SETTINGS) }
+    settingsCtrl.pickWallpaper = {
+        wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     infoCtrl.homeTilesProvider = { homeTiles }
     libCtrl.openSoftwareInfo = { item ->
         when (item) {

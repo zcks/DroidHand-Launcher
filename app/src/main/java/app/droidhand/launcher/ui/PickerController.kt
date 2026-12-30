@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import app.droidhand.launcher.data.ConfigBackup
+import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.Store
@@ -51,6 +52,7 @@ internal class PickerController(
         "cover", "avatar" -> f.isFile && f.name.substringAfterLast('.', "").lowercase() in
             setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
         "import_cfg" -> f.isFile && f.name.lowercase().endsWith(".zip")
+        "frame_dll" -> f.isFile && f.name.lowercase().endsWith(".dll")
         "export_cfg", "tree", "soundpack" -> f.isDirectory
         "sfx_move", "sfx_confirm", "sfx_back" ->
             f.isFile && f.name.substringAfterLast('.', "").lowercase() in setOf("wav", "ogg", "mp3", "m4a", "flac")
@@ -64,6 +66,7 @@ internal class PickerController(
         "tree" -> "选择扫描目录"
         "export_cfg" -> "导出配置到目录"
         "import_cfg" -> "选择配置备份"
+        "frame_dll" -> "选择 Lossless.dll"
         "soundpack" -> "选择音效包文件夹"
         "sfx_move" -> "选择移动音效"
         "sfx_confirm" -> "选择确认音效"
@@ -112,7 +115,17 @@ internal class PickerController(
             while (cur.name.startsWith(".") && cur.parentFile != null) cur = cur.parentFile!!
             cur.takeIf { it.isDirectory && it.canRead() }
         }
-        val start = recent ?: Environment.getExternalStorageDirectory()
+        val start = if (mode == "frame_dll") {
+            // Lossless.dll 常见放置目录优先，找不到再退回 Download / 外部存储根 / 最近目录。
+            listOf(
+                File(Environment.getExternalStorageDirectory(), "DroidHand"),
+                File(Environment.getExternalStorageDirectory(), "Download"),
+                Environment.getExternalStorageDirectory(),
+                recent,
+            ).firstOrNull { it != null && it.isDirectory } ?: recent ?: Environment.getExternalStorageDirectory()
+        } else {
+            recent ?: Environment.getExternalStorageDirectory()
+        }
         overlays.modal.value = OverlayState.Pick(mode = mode, dir = start, entries = emptyList())
         load(start)
     }
@@ -141,6 +154,24 @@ internal class PickerController(
             "import_cfg" -> scope.launch {
                 val r = withContext(Dispatchers.IO) { ConfigBackup.import(ctx, uri) }
                 toast(ctx, r.message)
+            }
+            "frame_dll" -> scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    try {
+                        val target = FrameGenManager.losslessTarget()
+                        if (f.canonicalPath == target.canonicalPath) {
+                            target.isFile && target.length() > 0L
+                        } else {
+                            target.parentFile?.mkdirs()
+                            f.copyTo(target, overwrite = true)
+                            target.length() > 0L
+                        }
+                    } catch (e: Exception) {
+                        false
+                    }
+                }
+                val target = FrameGenManager.losslessTarget()
+                toast(ctx, if (ok) "已导入 Lossless.dll：${target.absolutePath}" else "导入失败：请检查所有文件访问权限和文件是否可读")
             }
             "sfx_move", "sfx_confirm", "sfx_back" -> {
                 val slot = mode.removePrefix("sfx_")

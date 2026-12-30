@@ -117,12 +117,6 @@ private val ALBUM_SEL_TEXT_X = 53.dp
 private val ALBUM_SEL_RADIO = 48.dp
 private val ALBUM_SEL_RADIO_END = 52.dp
 private val ALBUM_SEL_RING_H = 88.dp
-private val ALBUM_SEL_BLUE = Color(0xFF0A72FD)
-
-private val RING_PINK = Color(0xFFFEC2BE)   // 左
-private val RING_BLUE = Color(0xFF0A72FD)   // 上
-private val RING_PURPLE = Color(0xFF8B7DFE) // 下
-
 /**
  * 相册：直接读系统相册（MediaStore，图片 + 视频），新的在前，16:9 格子、选中加环、A 全屏查看。
  * 左侧选项栏集中显示状态和操作（文件夹/类型/存储/排序/每行数量/多选/选项），
@@ -231,7 +225,7 @@ fun AlbumScreen(
     val pageW = LocalPageWidth.current
     val s = pageW.value / 1920f
     // 页眉/底部横线 #A2A2A2；深色主题下用主题分隔线，避免亮线刺眼。
-    val lineCol = if (c.dark) c.divider else Color(0xFFA2A2A2)
+    val lineCol = c.dividerStrong
     // 选项栏收起：窄图标栏 + 相册网格按 1506 设计宽居中；展开：300 宽选项栏 + 网格占右侧。
     val railX = 72.dp * s
     val railW = (if (railCollapsed) ALBUM_RAIL_COLLAPSED_W else ALBUM_RAIL_EXPANDED_W) * s
@@ -264,7 +258,7 @@ fun AlbumScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(c.shade)
                 .pointerInput(effective, shots.size, activeVideo) {
                     detectTapGestures(onTap = {
                         if (activeVideo) onVideoToggleControls() else hintsVisible = !hintsVisible
@@ -306,20 +300,20 @@ fun AlbumScreen(
                                 .align(Alignment.Center)
                                 .size(120.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x99000000))
+                                .background(c.mediaScrim)
                                 .pointerInput(videoEnded) {
                                     detectTapGestures { onVideoToggle() }
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            VideoPlayIcon(replay = videoEnded, tint = Color.White, side = 44.dp)
+                            VideoPlayIcon(replay = videoEnded, tint = c.mediaOn, side = 44.dp)
                         }
                     }
                 } else {
                     MediaPreview(shot, Modifier.fillMaxSize().padding(top = 20.dp, bottom = 40.dp))
                     Box(Modifier.align(Alignment.Center), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(
-                            color = Color.White,
+                            color = c.mediaOn,
                             strokeWidth = 4.dp,
                             modifier = Modifier.size(64.dp),
                         )
@@ -336,7 +330,7 @@ fun AlbumScreen(
                     .height(150.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent)
+                            listOf(c.shade.copy(alpha = 0.7f), Color.Transparent)
                         )
                     )
             )
@@ -347,7 +341,7 @@ fun AlbumScreen(
                     .height(190.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))
+                            listOf(Color.Transparent, c.shade.copy(alpha = 0.8f))
                         )
                     )
             )
@@ -358,21 +352,21 @@ fun AlbumScreen(
                 ) {
                     Text(
                         "${effective + 1} / ${shots.size}",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 22.sp
+                        color = c.mediaOn.copy(alpha = 0.85f),
+                        fontSize = DType.bodySm
                     )
                     Spacer(Modifier.width(20.dp))
                     Text(
                         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(shot.taken)),
-                        color = Color.White.copy(alpha = 0.55f),
-                        fontSize = 22.sp
+                        color = c.mediaOn.copy(alpha = 0.55f),
+                        fontSize = DType.bodySm
                     )
                     if (shot.bucketName.isNotBlank()) {
                         Spacer(Modifier.width(20.dp))
                         Text(
                             "文件夹 · ${shot.bucketName}",
-                            color = Color.White.copy(alpha = 0.55f),
-                            fontSize = 22.sp,
+                            color = c.mediaOn.copy(alpha = 0.55f),
+                            fontSize = DType.bodySm,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
@@ -381,8 +375,8 @@ fun AlbumScreen(
                         Spacer(Modifier.width(20.dp))
                         Text(
                             "视频 " + clock(if (activeVideo && videoDurationMs > 0) videoDurationMs else shot.durationMs),
-                            color = Color.White.copy(alpha = 0.75f),
-                            fontSize = 22.sp
+                            color = c.mediaOn.copy(alpha = 0.75f),
+                            fontSize = DType.bodySm
                         )
                     }
                 }
@@ -398,13 +392,13 @@ fun AlbumScreen(
                             Modifier
                                 .size(56.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x99000000))
+                                .background(c.mediaScrim)
                                 .clickable { onVideoToggle() },
                             contentAlignment = Alignment.Center,
                         ) {
                             VideoPlayIcon(
                                 replay = videoEnded,
-                                tint = Color.White,
+                                tint = c.mediaOn,
                                 side = if (videoPlaying) 24.dp else 28.dp,
                                 pause = videoPlaying,
                             )
@@ -412,7 +406,7 @@ fun AlbumScreen(
                         Spacer(Modifier.width(18.dp))
                         Text(
                             "${clock(videoPositionMs)} / ${clock(videoDurationMs)}",
-                            color = Color.White,
+                            color = c.mediaOn,
                             fontSize = 20.sp,
                         )
                         Spacer(Modifier.width(18.dp))
@@ -485,14 +479,14 @@ fun AlbumScreen(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (pickAvatar) "选择头像图片" else "相册",
-                    color = c.text, fontSize = 40.sp, fontWeight = FontWeight.Medium
+                    color = c.text, fontSize = DType.display, fontWeight = FontWeight.Medium
                 )
                 if (!pickAvatar && permission == Gallery.PERM_PARTIAL) {
                     Spacer(Modifier.width(20.dp))
                     Text(
                         "仅部分照片 · 管理",
-                        color = ALBUM_SEL_BLUE,
-                        fontSize = 22.sp,
+                        color = c.name,
+                        fontSize = DType.bodySm,
                         modifier = Modifier.pointerInput(Unit) {
                             detectTapGestures { requestPermission() }
                         }
@@ -500,7 +494,7 @@ fun AlbumScreen(
                 }
                 if (selectMode) {
                     Spacer(Modifier.width(20.dp))
-                    Text("已选 ${selectedUris.size} 项", color = c.sub, fontSize = 22.sp)
+                    Text("已选 ${selectedUris.size} 项", color = c.sub, fontSize = DType.bodySm)
                 }
             }
         }
@@ -510,25 +504,35 @@ fun AlbumScreen(
         if (shots.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        when {
+                    DhEmptyState(
+                        title = when {
                             loading -> "正在读取系统相册…"
                             permission == Gallery.PERM_NONE -> "没有相册读取权限"
                             permission == Gallery.PERM_PARTIAL -> "仅可访问部分照片，当前没有可显示的内容"
                             else -> "相册里还没有内容"
                         },
-                        color = c.sub,
-                        fontSize = 26.sp
+                        glyph = Glyph.ALBUM,
                     )
                     if (!loading && permission < Gallery.PERM_FULL) {
                         Spacer(Modifier.height(24.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            AlbumPermissionButton(
-                                if (permission == Gallery.PERM_PARTIAL) "管理可访问照片" else "授予相册权限",
-                                c,
-                            ) { requestPermission() }
+                            DhButton(
+                                label = if (permission == Gallery.PERM_PARTIAL) "管理可访问照片" else "授予相册权限",
+                                onClick = { requestPermission() },
+                                kind = DhButtonKind.Secondary,
+                                fontSize = 26.sp,
+                                horizontalPadding = 26.dp,
+                                verticalPadding = 14.dp,
+                            )
                             Spacer(Modifier.width(20.dp))
-                            AlbumPermissionButton("打开系统设置", c) { onOpenAppSettings() }
+                            DhButton(
+                                label = "打开系统设置",
+                                onClick = { onOpenAppSettings() },
+                                kind = DhButtonKind.Secondary,
+                                fontSize = 26.sp,
+                                horizontalPadding = 26.dp,
+                                verticalPadding = 14.dp,
+                            )
                         }
                     }
                 }
@@ -636,7 +640,7 @@ fun AlbumScreen(
                 Modifier
                     .fillMaxSize()
                     .padding(bottom = ALBUM_BOTTOM_H)
-                    .background(Color(0x99000000))
+                    .background(c.mediaScrim)
                     .blockTouches()
             ) {
                 AlbumFolderPanel(
@@ -676,10 +680,11 @@ private fun AlbumFolderPanel(
     modifier: Modifier = Modifier,
 ) {
     val c = LocalDroidHand.current
-    val panelBg = if (c.dark) c.surface else Color(0xFFF7F7F7)
-    val labelInk = if (c.dark) c.text else Color(0xFF1B1B1B)
-    val subInk = if (c.dark) c.sub else Color(0xFF6B6B6B)
-    val panelShape = RoundedCornerShape(26.dp)
+    val angle = sweepAngle()
+    val panelBg = c.surface
+    val labelInk = c.text
+    val subInk = c.sub
+    val panelShape = RoundedCornerShape(DRadius.xl)
     val listState = rememberLazyListState()
     val totalRows = folders.size + 1
     val visibleRows = totalRows.coerceIn(1, 8)
@@ -701,18 +706,18 @@ private fun AlbumFolderPanel(
             Modifier.fillMaxWidth().height(headerH).padding(start = 34.dp, end = 24.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("文件夹", color = labelInk, fontSize = 32.sp, fontWeight = FontWeight.Medium)
+            Text("文件夹", color = labelInk, fontSize = DType.title, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(16.dp))
             Text(
                 if (hiddenCount > 0) "已隐藏 $hiddenCount 个" else "全部显示中",
                 color = subInk,
-                fontSize = 22.sp
+                fontSize = DType.bodySm
             )
             Spacer(Modifier.weight(1f))
             Text(
                 "返回",
-                color = ALBUM_SEL_BLUE,
-                fontSize = 24.sp,
+                color = c.name,
+                fontSize = DType.body,
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onBack() }
@@ -726,17 +731,21 @@ private fun AlbumFolderPanel(
                     Modifier
                         .fillMaxWidth()
                         .height(ALBUM_FOLDER_ROW)
+                        .padding(horizontal = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (index == 0) c.selectFill else Color.Transparent)
+                        .dhSweepBorder(index == 0, angle, radius = 14.dp, stroke = 3.dp, inset = 1.dp)
                         .pointerInput(hiddenCount) { detectTapGestures { onShowAll() } }
-                        .padding(horizontal = 34.dp),
+                        .padding(horizontal = 26.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         "全部显示",
-                        color = if (index == 0) ALBUM_SEL_BLUE else labelInk,
-                        fontSize = 28.sp,
+                        color = if (index == 0) c.name else labelInk,
+                        fontSize = DType.titleSm,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(if (hiddenCount > 0) "恢复隐藏的文件夹" else "已全部显示", color = subInk, fontSize = 22.sp)
+                    Text(if (hiddenCount > 0) "恢复隐藏的文件夹" else "已全部显示", color = subInk, fontSize = DType.bodySm)
                 }
             }
             folders.forEachIndexed { i, folder ->
@@ -748,11 +757,11 @@ private fun AlbumFolderPanel(
                             .fillMaxWidth()
                             .height(ALBUM_FOLDER_ROW)
                             .then(
-                                if (selected) Modifier
-                                    .padding(horizontal = 8.dp)
-                                    .border(2.dp, ALBUM_SEL_BLUE, RoundedCornerShape(14.dp))
-                                else Modifier
+                                if (selected) Modifier.padding(horizontal = 8.dp) else Modifier
                             )
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) c.selectFill else Color.Transparent)
+                            .dhSweepBorder(selected, angle, radius = 14.dp, stroke = 3.dp, inset = 1.dp)
                             .pointerInput(folder.key, folder.hidden) { detectTapGestures { onToggle(folder) } }
                             .padding(horizontal = if (selected) 26.dp else 34.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -760,13 +769,13 @@ private fun AlbumFolderPanel(
                         Box(
                             Modifier
                                 .size(34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (!folder.hidden) ALBUM_SEL_BLUE else Color.Transparent)
-                                .border(2.dp, if (!folder.hidden) ALBUM_SEL_BLUE else subInk, RoundedCornerShape(8.dp)),
+                                .clip(RoundedCornerShape(DRadius.s))
+                                .background(if (!folder.hidden) c.name else Color.Transparent)
+                                .border(2.dp, if (!folder.hidden) c.name else subInk, RoundedCornerShape(DRadius.s)),
                             contentAlignment = Alignment.Center
                         ) {
                             if (!folder.hidden) {
-                                Text("✓", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                Text("✓", color = c.onAccent, fontSize = DType.bodySm, fontWeight = FontWeight.Bold)
                             }
                         }
                         Spacer(Modifier.width(18.dp))
@@ -775,13 +784,13 @@ private fun AlbumFolderPanel(
                                 Text(
                                     folder.name,
                                     color = if (folder.hidden) subInk else labelInk,
-                                    fontSize = 28.sp,
+                                    fontSize = DType.titleSm,
                                     maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                                 if (folder.external) {
                                     Spacer(Modifier.width(10.dp))
-                                    Text("外接", color = ALBUM_SEL_BLUE, fontSize = 18.sp)
+                                    Text("外接", color = c.name, fontSize = DType.caption)
                                 }
                             }
                             Text(
@@ -793,26 +802,11 @@ private fun AlbumFolderPanel(
                             )
                         }
                         Spacer(Modifier.width(16.dp))
-                        Text("${folder.count} 项", color = subInk, fontSize = 24.sp)
+                        Text("${folder.count} 项", color = subInk, fontSize = DType.body)
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AlbumPermissionButton(text: String, c: DroidHandColors, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(c.pill)
-            .border(1.5.dp, c.divider, RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 26.dp, vertical = 14.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, color = c.text, fontSize = 26.sp)
     }
 }
 
@@ -860,11 +854,7 @@ private fun AlbumCell(
                 // 6~7px 渐变环：左粉、上蓝、下紫（sweep 从 3 点钟起绕：0.25=下、0.5=左、0.75=上）
                 drawRoundRect(
                     brush = Brush.sweepGradient(
-                        0f to RING_PURPLE,
-                        0.25f to RING_PURPLE,
-                        0.5f to RING_PINK,
-                        0.75f to RING_BLUE,
-                        1f to RING_PURPLE,
+                        colors = DFocus.sweep + DFocus.sweep.first(),
                         center = Offset(w / 2f, h / 2f)
                     ),
                     topLeft = Offset(-g + ring / 2f, -g + ring / 2f),
@@ -891,12 +881,12 @@ private fun AlbumCell(
                     .padding(8.dp)
                     .size(34.dp)
                     .clip(CircleShape)
-                    .background(if (checked) ALBUM_SEL_BLUE else Color(0x88000000))
-                    .border(2.dp, Color.White, CircleShape),
+                    .background(if (checked) c.name else c.mediaScrim)
+                    .border(2.dp, c.mediaOn, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 if (checked) {
-                    Text("✓", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("✓", color = c.onAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -932,8 +922,9 @@ private fun AlbumSidebar(
     val storageLabel = when (storage) { 1 -> "内部存储"; 2 -> "外接存储"; else -> "全部存储" }
     val sortLabel = if (sortNewest) "新到旧" else "旧到新"
     val folderLabel = if (hiddenFolderCount > 0) "隐藏 $hiddenFolderCount 个" else "全部（${folders.size}）"
+    val angle = sweepAngle()
     val labels = listOf("文件夹", "类型", "存储", "排序", "每行数量", "多选", "选项")
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(DRadius.xl)
     if (collapsed) {
         Column(
             modifier
@@ -968,7 +959,7 @@ private fun AlbumSidebar(
                     Modifier
                         .fillMaxWidth()
                         .height(ALBUM_RAIL_COLLAPSED_ROW_H)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(DRadius.l))
                         .clickable { onExpandAt(i) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1000,18 +991,18 @@ private fun AlbumSidebar(
             Modifier.fillMaxWidth().height(54.dp).padding(start = 8.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("浏览", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            Text("浏览", color = c.text, fontSize = DType.bodySm, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(10.dp))
-            Text(filterLabel, color = c.sub, fontSize = 18.sp)
+            Text(filterLabel, color = c.sub, fontSize = DType.caption)
             Spacer(Modifier.weight(1f))
             Text("$totalCount 项", color = c.name, fontSize = 20.sp)
             Spacer(Modifier.width(10.dp))
             Text(
                 "‹ 收起",
                 color = c.sub,
-                fontSize = 18.sp,
+                fontSize = DType.caption,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(DRadius.s))
                     .clickable { onCollapse() }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             )
@@ -1022,7 +1013,7 @@ private fun AlbumSidebar(
                 Spacer(Modifier.height(8.dp))
             }
             val rowFocused = focused && index == i
-            val rowBg = if (rowFocused) c.name.copy(alpha = 0.14f) else Color.Transparent
+            val rowBg = if (rowFocused) c.selectFill else Color.Transparent
             val rowTint = if (rowFocused) c.name else c.text
             val valTint = if (rowFocused) c.name else c.sub
             val disabled = pickAvatar && i >= 5
@@ -1030,13 +1021,9 @@ private fun AlbumSidebar(
                 Modifier
                     .fillMaxWidth()
                     .height(ALBUM_RAIL_ROW_H)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(DRadius.l))
                     .background(rowBg)
-                    .border(
-                        if (rowFocused) 2.dp else 0.dp,
-                        if (rowFocused) c.name else Color.Transparent,
-                        RoundedCornerShape(16.dp),
-                    )
+                    .dhSweepBorder(rowFocused, angle, radius = 16.dp, stroke = 3.dp, inset = 1.dp)
                     .pointerInput(i, filter, storage, sortNewest, columns, folders.size, hiddenFolderCount, selectMode, pickAvatar) {
                         detectTapGestures { if (!disabled) onActivate(i) }
                     }
@@ -1048,7 +1035,7 @@ private fun AlbumSidebar(
                 Text(
                     if (i == 5 && selectMode) "完成" else label,
                     color = if (disabled) c.sub else rowTint,
-                    fontSize = 24.sp,
+                    fontSize = DType.body,
                 )
                 Spacer(Modifier.weight(1f))
                 if (i in 1..4) {
@@ -1057,7 +1044,7 @@ private fun AlbumSidebar(
                         color = valTint,
                         fontSize = 20.sp,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(DRadius.s))
                             .clickable { onCycle(i, -1) }
                             .padding(horizontal = 6.dp, vertical = 8.dp),
                     )
@@ -1078,7 +1065,7 @@ private fun AlbumSidebar(
                         color = valTint,
                         fontSize = 20.sp,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(DRadius.s))
                             .clickable { onCycle(i, 1) }
                             .padding(horizontal = 6.dp, vertical = 8.dp),
                     )
@@ -1257,16 +1244,17 @@ private fun AlbumBottomBar(
 /** 视频角标：右下角「▶ 时长」。 */
 @Composable
 private fun BoxScope.VideoBadge(durationMs: Long) {
+    val c = LocalDroidHand.current
     Text(
         "视频 " + clock(durationMs),
-        color = Color.White,
+        color = c.mediaOn,
         fontSize = 17.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
             .align(Alignment.BottomEnd)
             .padding(8.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xB3000000))
+            .background(c.mediaScrim)
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
@@ -1353,6 +1341,7 @@ private fun VideoProgressBar(
             onSeekTo((x.coerceIn(0f, width.toFloat()) / width * durationMs).toLong())
         }
     }
+    val on = LocalDroidHand.current.mediaOn
     Box(
         modifier
             .height(40.dp)
@@ -1371,7 +1360,7 @@ private fun VideoProgressBar(
             val cy = size.height / 2f
             val trackH = 8.dp.toPx()
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.28f),
+                color = on.copy(alpha = 0.28f),
                 topLeft = Offset(0f, cy - trackH / 2f),
                 size = Size(size.width, trackH),
                 cornerRadius = CornerRadius(trackH / 2f),
@@ -1379,14 +1368,14 @@ private fun VideoProgressBar(
             val fw = size.width * frac
             if (fw > 0f) {
                 drawRoundRect(
-                    color = Color.White,
+                    color = on,
                     topLeft = Offset(0f, cy - trackH / 2f),
                     size = Size(fw, trackH),
                     cornerRadius = CornerRadius(trackH / 2f),
                 )
             }
             val r = 10.dp.toPx()
-            drawCircle(Color.White, r, Offset(fw.coerceIn(r, (size.width - r).coerceAtLeast(r)), cy))
+            drawCircle(on, r, Offset(fw.coerceIn(r, (size.width - r).coerceAtLeast(r)), cy))
         }
     }
 }
@@ -1417,7 +1406,7 @@ private fun MediaThumb(shot: Gallery.Shot) {
         )
     } else {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("视频", color = Color.White.copy(alpha = 0.6f), fontSize = 20.sp)
+            Text("视频", color = LocalDroidHand.current.mediaOn.copy(alpha = 0.6f), fontSize = 20.sp)
         }
     }
 }
@@ -1426,6 +1415,7 @@ private fun MediaThumb(shot: Gallery.Shot) {
 @Composable
 private fun MediaPreview(shot: Gallery.Shot, modifier: Modifier) {
     val ctx = LocalContext.current
+    val c = LocalDroidHand.current
     if (!shot.isVideo) {
         AsyncImage(
             model = shot.uri,
@@ -1452,7 +1442,7 @@ private fun MediaPreview(shot: Gallery.Shot, modifier: Modifier) {
             Modifier
                 .size(120.dp)
                 .clip(CircleShape)
-                .background(Color(0x99000000)),
+                .background(c.mediaScrim),
             contentAlignment = Alignment.Center
         ) {
             Canvas(Modifier.size(44.dp)) {
@@ -1464,7 +1454,7 @@ private fun MediaPreview(shot: Gallery.Shot, modifier: Modifier) {
                     lineTo(w * 0.22f, h * 0.88f)
                     close()
                 }
-                drawPath(p, Color.White)
+                drawPath(p, c.mediaOn)
             }
         }
     }
@@ -1480,61 +1470,57 @@ fun AlbumActionSheet(
     shot: Gallery.Shot,
     index: Int,
     onPick: (Int) -> Unit,
-    onClose: () -> Unit = {},
+    onClose: (() -> Unit)? = null,
     batch: Boolean = false,
     selectedCount: Int = 0,
 ) {
     val c = LocalDroidHand.current
+    val angle = sweepAngle()
     val items = albumMenuItems(if (batch) null else shot, batch)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xB3000000))
-            .blockTouches(),
-        contentAlignment = Alignment.Center
+    val sel = index.coerceIn(0, items.lastIndex.coerceAtLeast(0))
+    DialogShell(
+        width = DWidth.dialog,
+        contentPadding = PaddingValues(vertical = 22.dp),
     ) {
-        Column(
-            Modifier
-                .width(760.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(c.bg)
-                .border(1.dp, c.divider, RoundedCornerShape(20.dp))
-                .padding(vertical = 22.dp)
-        ) {
-            Text(
-                if (batch) "已选 $selectedCount 项" else shot.name.ifBlank { if (shot.isVideo) "视频" else "图片" },
-                color = c.sub,
-                fontSize = 20.sp,
-                modifier = Modifier.padding(horizontal = 34.dp, vertical = 10.dp)
-            )
-            items.forEachIndexed { i, pair ->
-                val on = i == index
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(78.dp)
-                        .padding(horizontal = 18.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (on) c.surface else Color.Transparent)
-                        .clickable { onPick(i) }
-                        .padding(horizontal = 26.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        pair.first,
-                        color = if (pair.second == "delete" || pair.second == "delete_many") c.accent else c.text,
-                        fontSize = 28.sp,
-                        fontWeight = if (on) FontWeight.Medium else FontWeight.Normal
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 34.dp)) {
-                Spacer(Modifier.weight(1f))
-                KeyHint("A", "确定", gap = 12.dp, onClick = { onPick(index.coerceIn(0, items.lastIndex)) })
-                KeyHint("B", "取消", gap = 0.dp, onClick = onClose)
+        Text(
+            if (batch) "已选 $selectedCount 项" else shot.name.ifBlank { if (shot.isVideo) "视频" else "图片" },
+            color = c.sub,
+            fontSize = 20.sp,
+            modifier = Modifier.padding(horizontal = 34.dp, vertical = 10.dp)
+        )
+        items.forEachIndexed { i, pair ->
+            val delete = pair.second == "delete" || pair.second == "delete_many"
+            val rowShape = RoundedCornerShape(DRadius.m)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .height(78.dp)
+                    .clip(rowShape)
+                    .background(if (i == sel) c.selectFill else Color.Transparent)
+                    .dhSweepBorder(i == sel, angle, radius = DRadius.m, stroke = 3.dp, inset = 1.dp)
+                    .clickable { onPick(i) }
+                    .padding(horizontal = 26.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    pair.first,
+                    color = if (delete) c.danger else if (i == sel) c.name else c.text,
+                    fontSize = DType.titleSm,
+                    fontWeight = if (i == sel) FontWeight.Medium else FontWeight.Normal
+                )
             }
         }
+        Spacer(Modifier.height(6.dp))
+        HintRow(
+            hints = listOf(
+                HintAction("▲▼", "选择"),
+                HintAction("A", "确定", onClick = { onPick(sel) }),
+                HintAction("B", "取消", onClick = onClose),
+            ),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 34.dp),
+            gap = 26.dp,
+        )
     }
 }
 
@@ -1566,6 +1552,7 @@ private fun AlbumHint(
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
 ) {
+    val c = LocalDroidHand.current
     val dirs = padDirs(button)
     Row(
         modifier = Modifier
@@ -1574,8 +1561,8 @@ private fun AlbumHint(
             .then(
                 if (onClick != null) {
                     Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.35f))
+                        .clip(RoundedCornerShape(DRadius.s))
+                        .background(c.mediaScrim)
                         .clickable(enabled = enabled, onClick = onClick)
                         .alpha(if (enabled) 1f else 0.35f)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1586,7 +1573,7 @@ private fun AlbumHint(
         if (dirs != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 dirs.forEachIndexed { i, d ->
-                    Glyph(padGlyph(d), Color.White, 26.dp)
+                    Glyph(padGlyph(d), c.mediaOn, 26.dp)
                     if (i != dirs.lastIndex) Spacer(Modifier.width(2.dp))
                 }
             }
@@ -1595,13 +1582,13 @@ private fun AlbumHint(
                 Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .border(2.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+                    .border(2.dp, c.mediaOn.copy(alpha = 0.5f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(button, color = Color.White, fontSize = 19.sp)
+                Text(button, color = c.mediaOn, fontSize = 19.sp)
             }
         }
         Spacer(Modifier.width(10.dp))
-        Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 22.sp)
+        Text(text, color = c.mediaOn.copy(alpha = 0.8f), fontSize = DType.bodySm)
     }
 }

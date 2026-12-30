@@ -46,29 +46,16 @@ fun SetupWizardOverlay(
     onPick: (Int) -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
-    val c = LocalDroidHand.current
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xCC000000))
-            .blockTouches(),
-        contentAlignment = Alignment.Center,
+    DialogShell(
+        width = DWidth.dialog,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 44.dp, vertical = 36.dp),
     ) {
-        Column(
-            Modifier
-                .width(1060.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(c.bg)
-                .border(1.dp, c.divider, RoundedCornerShape(24.dp))
-                .padding(horizontal = 44.dp, vertical = 36.dp),
-        ) {
-            WizardHeader(step)
-            Spacer(Modifier.height(18.dp))
-            when (step) {
-                0 -> WelcomeStep(sel, onPick)
-                1 -> NetworkStep(sel, netCover, netIntro, onPick, onToggle)
-                else -> ReadyStep(sel, onPick)
-            }
+        WizardHeader(step)
+        Spacer(Modifier.height(18.dp))
+        when (step) {
+            0 -> WelcomeStep(sel, onPick)
+            1 -> NetworkStep(sel, netCover, netIntro, onPick, onToggle)
+            else -> ReadyStep(sel, onPick)
         }
     }
 }
@@ -125,7 +112,7 @@ private fun WelcomeStep(sel: Int, onPick: (Int) -> Unit) {
                 Text(
                     line,
                     color = c.sub,
-                    fontSize = 24.sp,
+                    fontSize = DType.body,
                     lineHeight = 35.sp,
                     modifier = Modifier.weight(1f),
                 )
@@ -141,7 +128,7 @@ private fun WelcomeStep(sel: Int, onPick: (Int) -> Unit) {
         Text(
             "跳过后保留当前选择（默认均为开启），之后可在 设置 → 联网与更新 修改。",
             color = c.sub,
-            fontSize = 18.sp,
+            fontSize = DType.caption,
             lineHeight = 26.sp,
         )
         Spacer(Modifier.height(12.dp))
@@ -233,7 +220,7 @@ private fun ReadyStep(sel: Int, onPick: (Int) -> Unit) {
                 Text(
                     line,
                     color = c.sub,
-                    fontSize = 24.sp,
+                    fontSize = DType.body,
                     lineHeight = 34.sp,
                     modifier = Modifier.weight(1f),
                 )
@@ -266,13 +253,14 @@ private fun ToggleRow(
     onClick: () -> Unit,
 ) {
     val c = LocalDroidHand.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(DRadius.l)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(c.surface)
-            .border(if (focused) 2.dp else 1.dp, if (focused) c.name else c.divider, shape)
+            .border(1.dp, c.divider, shape)
+            .dhSweepBorder(focused, 0f, radius = 16.dp, stroke = 3.dp, inset = 1.dp)
             .clickable { onClick() }
             .padding(horizontal = 24.dp, vertical = 10.dp),
     ) {
@@ -280,7 +268,7 @@ private fun ToggleRow(
             Text(
                 label,
                 color = c.text,
-                fontSize = 24.sp,
+                fontSize = DType.body,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
@@ -302,22 +290,7 @@ private fun ToggleRow(
 @Composable
 private fun WizardSwitch(on: Boolean) {
     val c = LocalDroidHand.current
-    Box(
-        Modifier
-            .width(58.dp)
-            .height(32.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (on) c.name else c.divider),
-        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier
-                .padding(horizontal = 4.dp)
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(Color.White),
-        )
-    }
+    DhSwitch(on = on, width = 58.dp, height = 32.dp, offColor = c.divider)
 }
 
 /** 按钮行：始终靠右，按钮之间留 16dp。 */
@@ -350,32 +323,15 @@ private fun WizardButton(
     primary: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val c = LocalDroidHand.current
-    val shape = RoundedCornerShape(31.dp)
-    val bg = when {
-        focused -> if (c.dark) Color.White else Color(0xFF101010)
-        else -> Color.Transparent
-    }
-    val fg = when {
-        focused -> if (c.dark) Color(0xFF101010) else Color.White
-        else -> c.text
-    }
-    val edge = when {
-        focused -> Color.Transparent
-        primary -> c.name
-        else -> c.divider
-    }
-    Box(
-        Modifier
-            .height(62.dp)
-            .widthIn(min = 220.dp)
-            .clip(shape)
-            .background(bg)
-            .border(2.dp, edge, shape)
-            .clickable { onClick() }
-            .padding(horizontal = 34.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = fg, fontSize = 25.sp, fontWeight = FontWeight.Medium)
-    }
+    DhButton(
+        label = text,
+        onClick = onClick,
+        kind = if (primary) DhButtonKind.Primary else DhButtonKind.Secondary,
+        focused = focused,
+        angle = 0f,
+        fontSize = 25.sp,
+        horizontalPadding = 34.dp,
+        verticalPadding = 0.dp,
+        modifier = Modifier.height(62.dp).widthIn(min = 220.dp),
+    )
 }

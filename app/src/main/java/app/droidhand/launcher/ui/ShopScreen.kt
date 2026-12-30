@@ -116,9 +116,9 @@ internal fun ShopScreen(
             )
             loading && catalog == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = c.accent)
+                    CircularProgressIndicator(color = c.name)
                     Spacer(Modifier.height(18.dp))
-                    Text("正在获取商店清单…", color = c.sub, fontSize = 24.sp)
+                    Text("正在获取商店清单…", color = c.sub, fontSize = DType.body)
                 }
             }
             error != null && catalog == null -> ShopNotice(
@@ -128,17 +128,15 @@ internal fun ShopScreen(
                 c = c,
                 modifier = Modifier.weight(1f),
             )
-            shown.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    when (filter) {
-                        1 -> "没有可下载的游戏（全部已安装）"
-                        2 -> "还没有已安装的商店游戏"
-                        else -> "商店里还没有游戏"
-                    },
-                    color = c.sub,
-                    fontSize = 26.sp
-                )
-            }
+            shown.isEmpty() -> DhEmptyState(
+                title = when (filter) {
+                    1 -> "没有可下载的游戏（全部已安装）"
+                    2 -> "还没有已安装的商店游戏"
+                    else -> "商店里还没有游戏"
+                },
+                glyph = Glyph.STORE,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
             else -> LazyVerticalGrid(
                 state = gridState,
                 modifier = Modifier.weight(1f),
@@ -212,27 +210,18 @@ private fun ShopNotice(
             Modifier.padding(horizontal = 120.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = c.text, fontSize = DType.title, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
-            Text(body, color = c.sub, fontSize = 22.sp, textAlign = TextAlign.Center)
+            Text(body, color = c.sub, fontSize = DType.body, lineHeight = 32.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(26.dp))
-            ShopPill(action.first, true, c) { action.second() }
+            DhButton(label = action.first, onClick = action.second, fontSize = DType.body)
         }
     }
 }
 
 @Composable
 private fun ShopPill(text: String, active: Boolean, c: DroidHandColors, onClick: () -> Unit) {
-    Text(
-        text,
-        color = if (active) c.bg else c.text,
-        fontSize = 20.sp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (active) c.accent else c.pill)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    )
+    DhChip(text = text, selected = active, onClick = onClick, fontSize = 20.sp)
 }
 
 @Composable
@@ -246,14 +235,11 @@ private fun ShopTile(
     onSelect: (Int) -> Unit,
     onActivate: (GameShop.Item) -> Unit,
 ) {
+    val angle = sweepAngle()
     Column(
         Modifier
             .clip(RoundedCornerShape(SHOP_RADIUS + 8.dp))
-            .border(
-                if (selected) 3.dp else 0.dp,
-                if (selected) c.ring else Color.Transparent,
-                RoundedCornerShape(SHOP_RADIUS + 8.dp)
-            )
+            .dhSweepBorder(selected, angle, radius = SHOP_RADIUS + 8.dp, stroke = 3.dp, inset = 1.dp)
             .padding(10.dp)
             .clickable {
                 onSelect(index)
@@ -310,28 +296,15 @@ private fun ShopTile(
         when {
             installed -> Text(
                 "已安装",
-                color = Color(0xFF35A96B),
-                fontSize = 18.sp,
+                color = c.success,
+                fontSize = DType.caption,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
             download?.active == true -> Column(Modifier.fillMaxWidth()) {
                 val pct = download.progress.coerceIn(0, 100)
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(c.divider)
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(pct / 100f)
-                            .background(c.name)
-                    )
-                }
+                DhProgress(progress = pct / 100f, modifier = Modifier.fillMaxWidth(), height = 6.dp)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "下载中 $pct%",
@@ -343,7 +316,7 @@ private fun ShopTile(
             }
             download?.error != null -> Text(
                 "失败 · 按 A 重试",
-                color = Color(0xFFD9534F),
+                color = c.danger,
                 fontSize = 17.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -353,7 +326,7 @@ private fun ShopTile(
             else -> Text(
                 "可下载",
                 color = c.name,
-                fontSize = 18.sp,
+                fontSize = DType.caption,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()

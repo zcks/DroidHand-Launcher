@@ -89,6 +89,9 @@ static uint64_t g_fgSerial;
 static int g_fgFrames;
 static int g_fgShownTotal;
 static std::string g_statsPath;
+static std::string g_fgBaseDir;
+static std::string g_cfgSig;
+static int g_cfgPoll;
 static std::string g_backend = "lsfg";
 static uint32_t g_model = 3;
 static bool g_targetMode;
@@ -329,6 +332,17 @@ static float env_float(const char* name, float def) {
     return strtof(v, nullptr);
 }
 
+static std::string readFgTextFile(const std::string& path) {
+    std::string out;
+    if (FILE* f = fopen(path.c_str(), "rb")) {
+        char buf[1024];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+        fclose(f);
+    }
+    return out;
+}
+
 static void init_engine(VkDevice device, VkPhysicalDevice phys, uint32_t queueFamily) {
     if (g_engineTried) return;
     g_engineTried = true;
@@ -341,6 +355,7 @@ static void init_engine(VkDevice device, VkPhysicalDevice phys, uint32_t queueFa
         return;
     }
     std::string base(dir);
+    g_fgBaseDir = base;
     g_statsPath = base + "/stats";
     std::string cache = base + "/shaders.cache";
     std::string dspDir = base + "/npu";
@@ -369,6 +384,7 @@ static void init_engine(VkDevice device, VkPhysicalDevice phys, uint32_t queueFa
         }
         fclose(cf);
     }
+    g_cfgSig = readFgTextFile(base + "/config");
     if (g_targetMode && g_targetRate == 0) g_targetRate = 60;
     if (!(flow > 0.0f)) flow = 0.8f;
     if (!(g_refreshHz >= 30.0f && g_refreshHz <= 240.0f)) g_refreshHz = 120.0f;
@@ -607,6 +623,56 @@ static void prepare_engine(uint32_t w, uint32_t h, VkFormat format) {
     }
 }
 
+// 局内热重载：/data/local/tmp/dhfg/config 变化（快速设置/设置页切换插帧模式或引擎）时重配并重建引擎。
+static void maybeReloadConfig() {
+    if (g_fgBaseDir.empty() || !g_engine || g_useZeroFg) return;
+    if ((g_cfgPoll++ % 20) != 0) return;
+    const std::string txt = readFgTextFile(g_fgBaseDir + "/config");
+    if (txt.empty() || txt == g_cfgSig) return;
+    bool targetMode = false, hudHold = true;
+    uint32_t mult = g_fgMult, targetRate = 0, model = g_model;
+    float flow = 0.8f, refresh = g_refreshHz;
+    size_t pos = 0;
+    while (pos < txt.size()) {
+        size_t end = txt.find('\n', pos);
+        if (end == std::string::npos) end = txt.size();
+        std::string line = txt.substr(pos, end - pos);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.rfind("mode=", 0) == 0) targetMode = line.compare(5, 6, "target") == 0;
+        else if (line.rfind("target=", 0) == 0) targetRate = (uint32_t)strtoul(line.c_str() + 7, nullptr, 10);
+        else if (line.rfind("mult=", 0) == 0) mult = (uint32_t)strtoul(line.c_str() + 5, nullptr, 10);
+        else if (line.rfind("flow=", 0) == 0) flow = strtof(line.c_str() + 5, nullptr);
+        else if (line.rfind("refresh=", 0) == 0) refresh = strtof(line.c_str() + 8, nullptr);
+        else if (line.rfind("hud=", 0) == 0) hudHold = atoi(line.c_str() + 4) != 0;
+        else if (line.rfind("model=", 0) == 0) model = (uint32_t)strtoul(line.c_str() + 6, nullptr, 10);
+        pos = end + 1;
+    }
+    if (targetMode && targetRate == 0) targetRate = 60;
+    if (!(flow > 0.0f)) flow = 0.8f;
+    if (!(refresh >= 30.0f && refresh <= 240.0f)) refresh = g_refreshHz;
+    if (model != 4) model = 3;
+    if (model == 4 && !g_engine->hasLsfg4()) {
+        LOGW("config reload: LSFG 4 shaders unavailable; using LSFG 3.1 + NPU");
+        model = 3;
+    }
+    g_targetMode = targetMode;
+    g_targetRate = targetRate;
+    g_fgMult = mult;
+    g_refreshHz = refresh;
+    g_model = model;
+    g_engine->configure(mult, targetMode ? targetRate : 0, flow, refresh,
+                        model == 4 ? lsfg::kModelLsfg4 : lsfg::kModelLsfg31);
+    g_engine->npu().setHudHold(hudHold);
+    g_cfgSig = txt;
+    LOGI("config reloaded mode=%s mult=%u target=%u flow=%.4f refresh=%.1f model=%u hud=%d",
+         targetMode ? "target" : "fixed", mult, targetRate, (double)flow, (double)refresh, model,
+         hudHold ? 1 : 0);
+    if (!(!g_targetMode && g_fgMult <= 1) &&
+        g_extent.width && g_extent.height && g_format != VK_FORMAT_UNDEFINED) {
+        prepare_engine(g_extent.width, g_extent.height, g_format);
+    }
+}
+
 static VKAPI_ATTR VkResult VKAPI_CALL hook_vkCreateInstance(
         const VkInstanceCreateInfo* ci, const VkAllocationCallbacks* alloc, VkInstance* instance) {
     PFN_vkCreateInstance real = get_real_CreateInstance();
@@ -714,7 +780,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL hook_vkCreateSwapchainKHR(
             }
         }
         init_engine(device, phys, qf);
-        if (g_engine || g_useZeroFg) prepare_engine(g_extent.width, g_extent.height, g_format);
+        // 关闭态（mult=1 且非 target）只预加载 hook 透传，不初始化引擎/目标图；局内切到开启时再懒准备。
+        const bool fgOff = !g_targetMode && g_fgMult <= 1;
+        if (g_useZeroFg || (g_engine && !fgOff)) prepare_engine(g_extent.width, g_extent.height, g_format);
         auto getImgs = get_real_GetSwapchainImages(device);
         g_swapImagesGot = 0;
         g_swapImages.clear();
@@ -755,10 +823,17 @@ static VKAPI_ATTR void VKAPI_CALL hook_vkDestroySwapchainKHR(VkDevice device, Vk
 
 static VKAPI_ATTR VkResult VKAPI_CALL hook_vkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pi) {
     fg_wait_prev_job();
+    maybeReloadConfig();
     int n = __atomic_add_fetch(&g_presentCount, 1, __ATOMIC_RELAXED);
     maybeWriteStats();
     PFN_vkQueuePresentKHR realPresent = get_real_QueuePresent();
     if (!realPresent) return VK_ERROR_OUT_OF_DATE_KHR;
+
+    // 关闭态（预加载透传）：不生成帧、不提交额外命令，直接 present（stats 仍刷新，供继续游戏探测 hook 存活）。
+    if (!g_targetMode && g_fgMult <= 1) {
+        if (n <= 5 || (n % 300) == 0) LOGI("present #%d off passthrough", n);
+        return realPresent(queue, pi);
+    }
 
     const bool backendReady = g_useZeroFg
         ? (g_zf != nullptr && g_zf->valid())

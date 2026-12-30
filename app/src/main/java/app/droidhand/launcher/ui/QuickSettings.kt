@@ -150,6 +150,9 @@ object QuickItems {
     const val HUD_TOGGLE = QuickRowConfig.HUD_TOGGLE
     const val SCREENSHOT = QuickRowConfig.SCREENSHOT
     const val STEAM_MENU = QuickRowConfig.STEAM_MENU
+    const val BACK = QuickRowConfig.BACK
+    const val FRAME_GEN_MODE = QuickRowConfig.FRAME_GEN_MODE
+    const val FRAME_GEN_ENGINE = QuickRowConfig.FRAME_GEN_ENGINE
 
     val allRows: List<QuickRow> = listOf(
         QuickRow(BRIGHT, "亮度", QuickRowKind.SLIDER),
@@ -167,6 +170,9 @@ object QuickItems {
         QuickRow(HUD_TOGGLE, "性能监控 HUD", QuickRowKind.TOGGLE, defaultVisible = false, needsRoot = true),
         QuickRow(SCREENSHOT, "截屏", QuickRowKind.ACTION, defaultVisible = false),
         QuickRow(STEAM_MENU, "Steam 菜单键", QuickRowKind.ACTION, defaultVisible = true, onlyStreaming = true),
+        QuickRow(BACK, "返回", QuickRowKind.ACTION),
+        QuickRow(FRAME_GEN_MODE, "前端插帧模式", QuickRowKind.CYCLE),
+        QuickRow(FRAME_GEN_ENGINE, "前端插帧引擎", QuickRowKind.CYCLE),
     )
 
     private val byId: Map<Int, QuickRow> = allRows.associateBy { it.id }
@@ -259,6 +265,10 @@ data class QuickState(
     val perfMode: Int = 0,
     /** 风扇模式（0 关闭 / 1 安静 / 2 智能 / 3 运动 / 4 自定义；系统 settings fan_mode）。 */
     val fanMode: Int = 1,
+    /** 前端插帧模式：0 关 / 1 补帧到 60 / 2 2x。 */
+    val frameGenMode: Int = 0,
+    /** 前端插帧引擎：0 LSFG 3.1 / 1 LSFG 4.0。 */
+    val frameGenEngine: Int = 0,
     /** Wi-Fi 二级页 / 一级状态副标题的数据。 */
     val wifiDetail: WifiDetail = WifiDetail(),
     /** 蓝牙二级页 / 一级状态副标题的数据。 */
@@ -306,109 +316,108 @@ private data class QsPalette(
     val noteBg: Color,
     val noteBorder: Color,
     val previewBackdrop: Color,
+    val previewHudBg: Color,
     val dim: Color,
     val shadow: Color,
+    val knob: Color,
 )
 
-private fun qsPalette(c: DroidHandColors): QsPalette = if (c.dark) {
-    val base = QsPalette(
-        dark = true,
-        panelTop = Color(0xF228282C),
-        panelBottom = Color(0xF51A1A1D),
-        panelBorder = Color(0x29FFFFFF),
-        sheen = Color(0x17FFFFFF),
-        sheenBottom = Color(0x1A000000),
-        title = Color(0xFFEDEDED),
-        text = Color(0xFFEDEDED),
-        sub = Color(0xFF9C9C9C),
-        icon = Color(0xFFEDEDED).copy(alpha = 0.92f),
-        rowBg = Color(0x0EFFFFFF),
-        rowBorder = Color(0x12FFFFFF),
-        focusBg = Color(0xFF2B2B2E),
-        accent = Color(0xFF59B4FF),
-        toggleOn = Color(0xFF59B4FF),
-        toggleOff = Color(0x2EFFFFFF),
-        track = Color(0x29FFFFFF),
-        fillStart = Color(0xFF3E8FF0),
-        fillEnd = Color(0xFF59B4FF),
-        keyBg = Color(0x17FFFFFF),
-        keyBorder = Color(0x2EFFFFFF),
-        keyText = Color(0xFFEDEDED),
-        footerLine = Color(0x14FFFFFF),
-        stepBg = Color(0x0FFFFFFF),
-        stepBorder = Color(0x24FFFFFF),
-        chipOnBg = Color(0x2659B4FF),
-        chipOnBorder = Color(0x9E59B4FF),
-        chipOffBg = Color(0x0DFFFFFF),
-        chipOffBorder = Color(0x17FFFFFF),
-        chipOffText = Color(0xFFB8B8BC),
-        checkOn = Color(0xFF1A1A1A),
-        optOnBg = Color(0x2659B4FF),
-        optOnBorder = Color(0xA659B4FF),
-        optOffBg = Color(0x0AFFFFFF),
-        optOffBorder = Color(0x14FFFFFF),
-        radioOff = Color(0x61FFFFFF),
-        noteBg = Color(0x0AFFFFFF),
-        noteBorder = Color(0x14FFFFFF),
-        previewBackdrop = Color(0xFF7A8088),
-        dim = Color(0x6108080A),
-        shadow = Color.Black,
-    )
-    // AMOLED 纯黑：面板底真正纯黑，行/焦点只用极暗层次区分。
-    if (c.pureBlack) base.copy(
-        panelTop = Color(0xFF000000),
-        panelBottom = Color(0xFF000000),
-        panelBorder = Color(0x24FFFFFF),
-        focusBg = Color(0xFF121212),
-        rowBg = Color(0x0AFFFFFF),
-        rowBorder = Color(0x14FFFFFF),
-        noteBg = Color(0xFF0A0A0A),
-        previewBackdrop = Color(0xFF161616),
-    ) else base
-} else {
-    QsPalette(
-        dark = false,
-        panelTop = Color(0xF2FFFFFF),
-        panelBottom = Color(0xF2F7F7F7),
-        panelBorder = Color(0x14000000),
-        sheen = Color(0x80FFFFFF),
-        sheenBottom = Color(0x08000000),
-        title = Color(0xFF1B1B1B),
-        text = Color(0xFF1B1B1B),
-        sub = Color(0xFF6B6B6B),
-        icon = Color(0xFF1B1B1B).copy(alpha = 0.85f),
-        rowBg = Color(0xFFF3F3F3),
-        rowBorder = Color(0x0F000000),
-        focusBg = Color(0xFFFFFFFF),
-        accent = Color(0xFF1E6FD9),
-        toggleOn = Color(0xFF1266DA),
-        toggleOff = Color(0xFFC0C0C0),
-        track = Color(0x1F000000),
-        fillStart = Color(0xFF3D8BFF),
-        fillEnd = Color(0xFF1E6FD9),
-        keyBg = Color(0x0A000000),
-        keyBorder = Color(0x29000000),
-        keyText = Color(0xFF1B1B1B),
-        footerLine = Color(0x14000000),
-        stepBg = Color(0x0A000000),
-        stepBorder = Color(0x24000000),
-        chipOnBg = Color(0x1A1E6FD9),
-        chipOnBorder = Color(0x8C1E6FD9),
-        chipOffBg = Color(0x08000000),
-        chipOffBorder = Color(0x14000000),
-        chipOffText = Color(0xFF6B6B6B),
-        checkOn = Color.White,
-        optOnBg = Color(0x1A1E6FD9),
-        optOnBorder = Color(0x991E6FD9),
-        optOffBg = Color(0x08000000),
-        optOffBorder = Color(0x12000000),
-        radioOff = Color(0x4D000000),
-        noteBg = Color(0x06000000),
-        noteBorder = Color(0x0F000000),
-        previewBackdrop = Color(0xFF8A9099),
-        dim = Color(0x4D0F0F12),
-        shadow = Color(0x66000000),
-    )
+private fun qsPalette(c: DroidHandColors): QsPalette {
+    val accent = c.name
+    val pure = c.pureBlack
+    return if (c.dark) {
+        QsPalette(
+            dark = true,
+            panelTop = if (pure) c.bg else c.surface.copy(alpha = 0.95f),
+            panelBottom = if (pure) c.bg else c.bg.copy(alpha = 0.96f),
+            panelBorder = c.text.copy(alpha = if (pure) 0.14f else 0.16f),
+            sheen = c.text.copy(alpha = 0.09f),
+            sheenBottom = c.shade.copy(alpha = 0.10f),
+            title = c.text,
+            text = c.text,
+            sub = c.sub,
+            icon = c.text.copy(alpha = 0.92f),
+            rowBg = c.text.copy(alpha = if (pure) 0.04f else 0.055f),
+            rowBorder = c.text.copy(alpha = if (pure) 0.08f else 0.07f),
+            focusBg = c.surface,
+            accent = accent,
+            toggleOn = accent,
+            toggleOff = c.text.copy(alpha = 0.18f),
+            track = c.text.copy(alpha = 0.16f),
+            fillStart = c.nameEnd,
+            fillEnd = accent,
+            keyBg = c.text.copy(alpha = 0.09f),
+            keyBorder = c.text.copy(alpha = 0.18f),
+            keyText = c.text,
+            footerLine = c.text.copy(alpha = 0.08f),
+            stepBg = c.text.copy(alpha = 0.06f),
+            stepBorder = c.text.copy(alpha = 0.14f),
+            chipOnBg = accent.copy(alpha = 0.15f),
+            chipOnBorder = accent.copy(alpha = 0.62f),
+            chipOffBg = c.text.copy(alpha = 0.05f),
+            chipOffBorder = c.text.copy(alpha = 0.09f),
+            chipOffText = c.text.copy(alpha = 0.72f),
+            checkOn = c.bg,
+            optOnBg = accent.copy(alpha = 0.15f),
+            optOnBorder = accent.copy(alpha = 0.65f),
+            optOffBg = c.text.copy(alpha = 0.04f),
+            optOffBorder = c.text.copy(alpha = 0.08f),
+            radioOff = c.text.copy(alpha = 0.38f),
+            noteBg = if (pure) c.surface else c.text.copy(alpha = 0.04f),
+            noteBorder = c.text.copy(alpha = 0.08f),
+            previewBackdrop = if (pure) c.surface else DArt.qsPreviewBackdropDark,
+            previewHudBg = DArt.qsPreviewHudBg,
+            dim = DArt.qsPreviewDimDark,
+            shadow = c.shade,
+            knob = c.mediaOn,
+        )
+    } else {
+        QsPalette(
+            dark = false,
+            panelTop = c.surface.copy(alpha = 0.95f),
+            panelBottom = c.bg.copy(alpha = 0.95f),
+            panelBorder = c.text.copy(alpha = 0.08f),
+            sheen = c.mediaOn.copy(alpha = 0.5f),
+            sheenBottom = c.text.copy(alpha = 0.03f),
+            title = c.text,
+            text = c.text,
+            sub = c.sub,
+            icon = c.text.copy(alpha = 0.85f),
+            rowBg = c.bg,
+            rowBorder = c.text.copy(alpha = 0.06f),
+            focusBg = c.surface,
+            accent = accent,
+            toggleOn = accent,
+            toggleOff = c.controlOff,
+            track = c.text.copy(alpha = 0.12f),
+            fillStart = c.nameEnd,
+            fillEnd = accent,
+            keyBg = c.text.copy(alpha = 0.04f),
+            keyBorder = c.text.copy(alpha = 0.16f),
+            keyText = c.text,
+            footerLine = c.text.copy(alpha = 0.08f),
+            stepBg = c.text.copy(alpha = 0.04f),
+            stepBorder = c.text.copy(alpha = 0.14f),
+            chipOnBg = accent.copy(alpha = 0.10f),
+            chipOnBorder = accent.copy(alpha = 0.55f),
+            chipOffBg = c.text.copy(alpha = 0.03f),
+            chipOffBorder = c.text.copy(alpha = 0.08f),
+            chipOffText = c.sub,
+            checkOn = c.onAccent,
+            optOnBg = accent.copy(alpha = 0.10f),
+            optOnBorder = accent.copy(alpha = 0.60f),
+            optOffBg = c.text.copy(alpha = 0.03f),
+            optOffBorder = c.text.copy(alpha = 0.07f),
+            radioOff = c.text.copy(alpha = 0.30f),
+            noteBg = c.text.copy(alpha = 0.025f),
+            noteBorder = c.text.copy(alpha = 0.06f),
+            previewBackdrop = DArt.qsPreviewBackdropLight,
+            previewHudBg = DArt.qsPreviewHudBg,
+            dim = DArt.qsPreviewDimLight,
+            shadow = c.shade.copy(alpha = 0.40f),
+            knob = c.mediaOn,
+        )
+    }
 }
 
 /**
@@ -673,7 +682,7 @@ private fun HeaderBar(title: String, st: QuickState, pal: QsPalette, c: DroidHan
             Text(
                 "${st.battery}%",
                 color = pal.title,
-                fontSize = 24.sp,
+                fontSize = DType.body,
                 fontWeight = FontWeight.Medium
             )
             if (st.charging) ChargeBoltGlyph(chargeGreen(c.bg), 24.dp)
@@ -715,7 +724,7 @@ private fun Footer(
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     KeyBadge(h.badge, pal)
-                    Text(h.label, color = pal.sub, fontSize = 22.sp, fontWeight = FontWeight.Normal)
+                    Text(h.label, color = pal.sub, fontSize = DType.bodySm, fontWeight = FontWeight.Normal)
                 }
             }
         }
@@ -762,7 +771,7 @@ private fun KeyBadge(badge: Int, pal: QsPalette) {
             else -> Text(
                 if (badge == 0) "A" else "B",
                 color = pal.keyText,
-                fontSize = 18.sp,
+                fontSize = DType.caption,
                 fontWeight = FontWeight.Medium
             )
         }
@@ -885,6 +894,9 @@ private fun MainBody(
                     QuickItems.STREAM_EXIT -> "取消 PC 会话"
                     QuickItems.PERF_MODE -> QuickPerf.perfLabels.getOrElse(st.perfMode.coerceIn(0, 2)) { "--" }
                     QuickItems.FAN_MODE -> QuickPerf.fanLabels.getOrElse(st.fanMode.coerceIn(0, 4)) { "--" }
+                    QuickItems.BACK -> "发送返回"
+                    QuickItems.FRAME_GEN_MODE -> app.droidhand.launcher.data.FrameGenManager.modeLabel(st.frameGenMode)
+                    QuickItems.FRAME_GEN_ENGINE -> app.droidhand.launcher.data.FrameGenManager.engineLabel(st.frameGenEngine)
                     else -> null
                 }
                 val iconDim = when (row.id) {
@@ -937,7 +949,7 @@ private fun MainBody(
                                 Text(
                                     "‹ ${subHint ?: "--"} ›",
                                     color = pal.accent,
-                                    fontSize = 24.sp,
+                                    fontSize = DType.body,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1
                                 )
@@ -947,7 +959,7 @@ private fun MainBody(
                                     Text(
                                         subHint,
                                         color = pal.sub,
-                                        fontSize = 24.sp,
+                                        fontSize = DType.body,
                                         fontWeight = FontWeight.Normal,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -985,6 +997,9 @@ internal fun QuickRowIcon(id: Int, tint: Color) {
             QuickItems.HUD_TOGGLE -> MonitorGlyph(tint, 36.dp)
             QuickItems.SCREENSHOT -> Glyph(Glyph.ALBUM, tint, 34.dp, strokeWidth = 3.dp)
             QuickItems.STEAM_MENU -> Glyph(Glyph.CONTROLLER, tint, 34.dp, strokeWidth = 3.dp)
+            QuickItems.BACK -> Glyph(Glyph.PAD_LEFT, tint, 34.dp, strokeWidth = 3.dp)
+            QuickItems.FRAME_GEN_MODE -> GaugeGlyph(tint, 36.dp)
+            QuickItems.FRAME_GEN_ENGINE -> MonitorGlyph(tint, 36.dp)
             else -> GridGlyph(tint, 34.dp)
         }
     }
@@ -1205,7 +1220,7 @@ private fun HudBody(
             Box(
                 Modifier
                     .matchParentSize()
-                    .background(Color(12 / 255f, 14 / 255f, 18 / 255f, alpha = alpha / 100f))
+                    .background(pal.previewHudBg.copy(alpha = alpha / 100f))
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1215,7 +1230,7 @@ private fun HudBody(
                 previewLines.forEach { line ->
                     Text(
                         line,
-                        color = Color(0xFFF2F4F7),
+                        color = pal.knob,
                         fontSize = if (twoLine) 17.sp else 20.sp,
                         fontWeight = FontWeight.Normal,
                         maxLines = 1,
@@ -1312,7 +1327,7 @@ private fun AlphaCard(
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("背景透明度", color = pal.text, fontSize = 28.sp, fontWeight = FontWeight.Normal)
+                Text("背景透明度", color = pal.text, fontSize = DType.titleSm, fontWeight = FontWeight.Normal)
                 Spacer(Modifier.weight(1f))
                 Text("$alpha%", color = pal.accent, fontSize = 30.sp, fontWeight = FontWeight.Medium)
             }
@@ -1345,8 +1360,8 @@ private fun AlphaCard(
                 Modifier.fillMaxWidth().padding(horizontal = 72.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("${HudConfig.ALPHA_MIN}%", color = pal.sub.copy(alpha = 0.85f), fontSize = 18.sp)
-                Text("${HudConfig.ALPHA_MAX}%", color = pal.sub.copy(alpha = 0.85f), fontSize = 18.sp)
+                Text("${HudConfig.ALPHA_MIN}%", color = pal.sub.copy(alpha = 0.85f), fontSize = DType.caption)
+                Text("${HudConfig.ALPHA_MAX}%", color = pal.sub.copy(alpha = 0.85f), fontSize = DType.caption)
             }
         }
     }
@@ -1354,7 +1369,7 @@ private fun AlphaCard(
 
 @Composable
 private fun StepButton(text: String, pal: QsPalette, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(DRadius.m)
     Box(
         Modifier
             .size(56.dp, 44.dp)
@@ -1368,7 +1383,7 @@ private fun StepButton(text: String, pal: QsPalette, onClick: () -> Unit) {
             ),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = pal.text, fontSize = 28.sp, fontWeight = FontWeight.Normal)
+        Text(text, color = pal.text, fontSize = DType.titleSm, fontWeight = FontWeight.Normal)
     }
 }
 
@@ -1454,7 +1469,7 @@ private fun HudAlphaSlider(
                     cornerRadius = CornerRadius(th / 2f)
                 )
                 drawCircle(pal.shadow.copy(alpha = 0.22f), knob / 2f + 1.5.dp.toPx(), Offset(kx, cy + 2.dp.toPx()))
-                drawCircle(Color.White, knob / 2f, Offset(kx, cy))
+                drawCircle(pal.knob, knob / 2f, Offset(kx, cy))
             }
     )
 }
@@ -1470,7 +1485,7 @@ private fun HudChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(DRadius.l)
     Box(
         modifier
             .clip(shape)
@@ -1512,7 +1527,7 @@ private fun HudChip(
             Text(
                 label,
                 color = if (on) pal.text else pal.chipOffText,
-                fontSize = 24.sp,
+                fontSize = DType.body,
                 fontWeight = FontWeight.Normal,
                 maxLines = 1
             )
@@ -1586,7 +1601,7 @@ private fun WifiBody(
                 Text(
                     status,
                     color = pal.sub,
-                    fontSize = 24.sp,
+                    fontSize = DType.body,
                     fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1606,7 +1621,7 @@ private fun WifiBody(
         SectionHeader("已保存网络", savedNote, pal)
         Spacer(Modifier.height(6.dp))
         if (d.saved.isEmpty()) {
-            val shape = RoundedCornerShape(16.dp)
+            val shape = RoundedCornerShape(DRadius.l)
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -1620,7 +1635,7 @@ private fun WifiBody(
                 Text(
                     if (enabled) "没有已保存网络" else "Wi-Fi 已关闭",
                     color = pal.chipOffText,
-                    fontSize = 22.sp,
+                    fontSize = DType.bodySm,
                     fontWeight = FontWeight.Normal
                 )
             }
@@ -1689,12 +1704,12 @@ private fun WifiInfoCard(enabled: Boolean, d: WifiDetail, pal: QsPalette, onRefr
     ) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("当前连接", color = pal.text, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                Text("当前连接", color = pal.text, fontSize = DType.body, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
                 Text(
                     if (enabled) "点按刷新 · 每 2 秒自动" else "",
                     color = pal.sub,
-                    fontSize = 18.sp,
+                    fontSize = DType.caption,
                     fontWeight = FontWeight.Normal
                 )
             }
@@ -1731,7 +1746,7 @@ private fun WifiInfoCard(enabled: Boolean, d: WifiDetail, pal: QsPalette, onRefr
 @Composable
 private fun KvCell(label: String, value: String, pal: QsPalette, modifier: Modifier = Modifier) {
     Column(modifier) {
-        Text(label, color = pal.sub, fontSize = 18.sp, fontWeight = FontWeight.Normal, maxLines = 1)
+        Text(label, color = pal.sub, fontSize = DType.caption, fontWeight = FontWeight.Normal, maxLines = 1)
         Text(
             value,
             color = pal.text,
@@ -1750,7 +1765,7 @@ private fun InfoPlaceholder(text: String, pal: QsPalette) {
         Text(
             text,
             color = pal.sub,
-            fontSize = 24.sp,
+            fontSize = DType.body,
             fontWeight = FontWeight.Normal,
             textAlign = TextAlign.Center
         )
@@ -1765,7 +1780,7 @@ private fun SavedNetworkRow(
     pal: QsPalette,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(DRadius.l)
     Row(
         Modifier
             .fillMaxWidth()
@@ -1794,7 +1809,7 @@ private fun SavedNetworkRow(
         Text(
             ssid,
             color = pal.text,
-            fontSize = 24.sp,
+            fontSize = DType.body,
             fontWeight = if (current) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1809,7 +1824,7 @@ private fun SavedNetworkRow(
 
 @Composable
 private fun StatusBadge(text: String, pal: QsPalette) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(DRadius.l)
     Box(
         Modifier
             .height(32.dp)
@@ -1872,7 +1887,7 @@ private fun BleBody(
                 Text(
                     status,
                     color = pal.sub,
-                    fontSize = 24.sp,
+                    fontSize = DType.body,
                     fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1939,7 +1954,7 @@ private fun BleBody(
             Text(
                 d.deviceName ?: "—",
                 color = pal.sub,
-                fontSize = 24.sp,
+                fontSize = DType.body,
                 fontWeight = FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2025,7 +2040,7 @@ private fun BleEmptyState(pal: QsPalette, title: String, subtitle: String) {
 
 @Composable
 private fun BondedDeviceRow(name: String, kind: String, connected: Boolean, pal: QsPalette) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(DRadius.l)
     Row(
         Modifier
             .fillMaxWidth()
@@ -2049,7 +2064,7 @@ private fun BondedDeviceRow(name: String, kind: String, connected: Boolean, pal:
         Text(
             name,
             color = pal.text,
-            fontSize = 24.sp,
+            fontSize = DType.body,
             fontWeight = if (connected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -2143,9 +2158,9 @@ private fun PerfBody(
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(DRadius.l))
                 .background(pal.noteBg)
-                .border(1.dp, pal.noteBorder, RoundedCornerShape(16.dp))
+                .border(1.dp, pal.noteBorder, RoundedCornerShape(DRadius.l))
                 .padding(horizontal = 22.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -2292,7 +2307,7 @@ private fun OptCard(
                     Text(
                         hint,
                         color = pal.sub,
-                        fontSize = 15.sp,
+                        fontSize = DType.hint,
                         fontWeight = FontWeight.Normal,
                         maxLines = 1
                     )
@@ -2320,22 +2335,11 @@ private fun RadioIcon(on: Boolean, pal: QsPalette, size: Dp = 24.dp) {
 /** 开关：74×41 通道 + 33dp 白色圆钮；开态主题蓝、关态灰。 */
 @Composable
 private fun QuickSwitch(on: Boolean, pal: QsPalette) {
-    val p by animateFloatAsState(if (on) 1f else 0f, tween(140), label = "qsSwitch")
-    Box(
-        Modifier.size(74.dp, 41.dp).drawBehind {
-            drawRoundRect(
-                color = lerp(pal.toggleOff, pal.toggleOn, p),
-                cornerRadius = CornerRadius(size.height / 2f)
-            )
-            val knob = 33.dp.toPx()
-            val x = 4.dp.toPx() + knob / 2f + (size.width - knob - 8.dp.toPx()) * p
-            drawCircle(
-                pal.shadow.copy(alpha = 0.18f),
-                radius = knob / 2f,
-                center = Offset(x, size.height / 2f + 1.5.dp.toPx())
-            )
-            drawCircle(Color.White, radius = knob / 2f, center = Offset(x, size.height / 2f))
-        }
+    DhSwitch(
+        on = on,
+        onColor = pal.toggleOn,
+        offColor = pal.toggleOff,
+        knobColor = pal.knob,
     )
 }
 
@@ -2395,7 +2399,7 @@ private fun SliderControl(
                 )
             }
             drawCircle(pal.shadow.copy(alpha = 0.22f), knob / 2f + 1.5.dp.toPx(), Offset(kx, cy + 2.dp.toPx()))
-            drawCircle(Color.White, knob / 2f, Offset(kx, cy))
+            drawCircle(pal.knob, knob / 2f, Offset(kx, cy))
         }
     )
 }

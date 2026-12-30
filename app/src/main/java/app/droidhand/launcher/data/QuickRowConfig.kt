@@ -20,16 +20,21 @@ object QuickRowConfig {
     const val HUD_TOGGLE = 12
     const val SCREENSHOT = 13
     const val STEAM_MENU = 14
+    const val BACK = 15
+    const val FRAME_GEN_MODE = 16
+    const val FRAME_GEN_ENGINE = 17
 
     val ALL_IDS: List<Int> = listOf(
         BRIGHT, VOLUME, BLUETOOTH, WIFI, PERF, HUD, SLEEP, ALL,
         STREAM_EXIT, AIRPLANE, PERF_MODE, FAN_MODE, HUD_TOGGLE, SCREENSHOT, STEAM_MENU,
+        BACK, FRAME_GEN_MODE, FRAME_GEN_ENGINE,
     )
 
     /** 配置列表默认顺序：现有 8 行相对顺序保持不变，可选行穿插在相关位置，串流行在末尾。 */
     val DEFAULT_ORDER: List<Int> = listOf(
         BRIGHT, VOLUME, PERF_MODE, FAN_MODE, HUD_TOGGLE, SCREENSHOT,
-        BLUETOOTH, WIFI, PERF, HUD, SLEEP, ALL, AIRPLANE, STEAM_MENU, STREAM_EXIT,
+        BLUETOOTH, WIFI, PERF, HUD, BACK, FRAME_GEN_MODE, FRAME_GEN_ENGINE,
+        SLEEP, ALL, AIRPLANE, STEAM_MENU, STREAM_EXIT,
     )
 
     /** 可选行默认隐藏；退出串流 / Steam 菜单键默认显示但只在串流时出现。 */

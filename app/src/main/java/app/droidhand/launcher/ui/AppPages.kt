@@ -400,7 +400,8 @@ internal fun AppPageContent(host: RenderHost) {
                     padPressed.clear()
                     lastPadKey = null
                     app.droidhand.launcher.data.PadAxes.reset()
-                    page = Page.HOME
+                    // 返回进入测试页前的上级页（设置 → 增强与设备 → 通用手柄测试），不再直接回主页。
+                    page = Page.SETTINGS
                 },
                 onCapturedKey = { code, down ->
                     if (down) {
@@ -705,10 +706,13 @@ internal fun AppPageContent(host: RenderHost) {
 internal fun AppBoxOverlays(host: RenderHost) {
     with(host) {
         (modal as? OverlayState.Manual)?.let { m ->
+            val manualFs = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val manualPageLines = (MANUAL_PAGE_LINES / manualFs).toInt().coerceIn(6, MANUAL_PAGE_LINES)
+            val maxTop = (MANUAL_LINES.size - manualPageLines).coerceAtLeast(0)
             ManualOverlay(
-                scroll = m.scroll,
+                scroll = m.scroll.coerceIn(0, maxTop),
+                pageLines = manualPageLines,
                 onScroll = { d ->
-                    val maxTop = (MANUAL_LINES.size - 14).coerceAtLeast(0)
                     val cur = modal as? OverlayState.Manual
                     if (cur != null) modal = cur.copy(scroll = (cur.scroll + d).coerceIn(0, maxTop))
                 },
@@ -944,10 +948,11 @@ internal fun AppBoxOverlays(host: RenderHost) {
             }
             val curName = pkg?.versionName ?: "未知版本"
             val curCode = Updater.currentVersionCode(ctx)
+            val updClose: () -> Unit = { infoCtrl.closeUpdate() }
             when (u.kind) {
                 "check" -> UpdateDialog(
                     "检查更新", "正在连接更新服务器…", null, listOf("取消"), 0,
-                    scroll = updScrollState,
+                    scroll = updScrollState, onClose = updClose,
                 ) { infoCtrl.updateAct(0) }
                 "avail" -> {
                     val sizeMb = m?.size?.takeIf { it > 0 }?.let {
@@ -964,20 +969,20 @@ internal fun AppBoxOverlays(host: RenderHost) {
                             }
                         },
                         null, listOf("立即更新", "稍后"), u.sel,
-                        scroll = updScrollState,
+                        scroll = updScrollState, onClose = updClose,
                     ) { infoCtrl.updateAct(it) }
                 }
                 "dl" -> UpdateDialog(
                     "正在下载 ${m?.versionName ?: ""}",
                     "下载完会校验 sha256，再尝试安装；如系统需要确认，会打开安装器。",
                     u.pct, listOf("取消"), 0,
-                    scroll = updScrollState,
+                    scroll = updScrollState, onClose = updClose,
                 ) { infoCtrl.updateAct(0) }
                 "latest" -> UpdateDialog(
                     "已是最新版本",
                     "当前 $curName（$curCode），服务端 ${m?.versionName ?: "同版本"}。",
                     null, listOf("关闭"), u.sel,
-                    scroll = updScrollState,
+                    scroll = updScrollState, onClose = updClose,
                 ) { infoCtrl.updateAct(it) }
                 "fail" -> {
                     // 校验失败 / 下载安装失败 / 检查清单失败分开给标题与下一步指引，不只丢 raw 错误。
@@ -999,13 +1004,13 @@ internal fun AppBoxOverlays(host: RenderHost) {
                                 append("请检查网络后点「重试」；连不上服务器时也可以到共享目录手动安装最新 APK。")
                         }
                     }
-                    UpdateDialog(title, body, null, listOf("重试", "关闭"), u.sel, scroll = updScrollState) { infoCtrl.updateAct(it) }
+                    UpdateDialog(title, body, null, listOf("重试", "关闭"), u.sel, scroll = updScrollState, onClose = updClose) { infoCtrl.updateAct(it) }
                 }
                 "perm" -> UpdateDialog(
                     "需要安装权限",
                     "请在系统设置里允许本应用安装未知应用，然后回来重试更新。",
                     null, listOf("去设置", "关闭"), u.sel,
-                    scroll = updScrollState,
+                    scroll = updScrollState, onClose = updClose,
                 ) { infoCtrl.updateAct(it) }
             }
         }
@@ -1141,6 +1146,48 @@ internal fun AppTopOverlays(host: RenderHost) {
         NoticeOverlay(title = m.title, message = m.text, onClose = { modal = null })
     }
 
+    (modal as? OverlayState.ActionPicker)?.let { m ->
+        val count = app.droidhand.launcher.data.ShortcutActions.entries.size + 1
+        val idx = m.index.coerceIn(0, count - 1)
+        ActionPickerOverlay(
+            slot = m.slot,
+            index = idx,
+            onPick = { i -> settingsCtrl.applyActionPick(m.slot, i) },
+            onClose = { modal = null },
+        )
+    }
+
+    (modal as? OverlayState.KeyMap)?.let { m ->
+        val slots = app.droidhand.launcher.data.ShortcutSlots.backSlots
+        val ki = m.keyIdx.coerceIn(0, slots.lastIndex)
+        KeyMapOverlay(
+            keyIdx = ki,
+            pane = m.pane,
+            actionIdx = m.actionIdx,
+            actionOf = { slot -> settings.shortcutAction(slot) },
+            onSelectKey = { i ->
+                val slot = slots[i.coerceIn(0, slots.lastIndex)]
+                val ai = app.droidhand.launcher.data.ShortcutActions.actionIndex(settings.shortcutAction(slot))
+                modal = m.copy(keyIdx = i, pane = 0, actionIdx = ai)
+            },
+            onPickAction = { i ->
+                settingsCtrl.applyKeyMap(ki, i)
+                modal = m.copy(keyIdx = ki, pane = 1, actionIdx = i)
+            },
+            onClose = { modal = null },
+        )
+    }
+
+    (modal as? OverlayState.WallpaperPick)?.let { m ->
+        val count = app.droidhand.launcher.data.Wallpaper.builtins.size + 2
+        val idx = m.index.coerceIn(0, count - 1)
+        WallpaperPickOverlay(
+            index = idx,
+            onPick = { i -> settingsCtrl.applyWallpaperPick(i) },
+            onClose = { modal = null },
+        )
+    }
+
     (modal as? OverlayState.QuickLayout)?.let { m ->
         val order = QuickRowConfig.normalizeOrder(settings.quickRowOrder)
         val hidden = QuickRowConfig.normalizeHidden(settings.quickRowHidden)
@@ -1179,6 +1226,7 @@ internal fun AppTopOverlays(host: RenderHost) {
             is SwitchTarget.Game -> "启动「${target.name}」"
             is SwitchTarget.App -> "打开「${target.name}」（${target.kindLabel}）"
             is SwitchTarget.Stream -> "启动「${target.name}」串流"
+            is SwitchTarget.AppShortcut -> "打开「${target.name}」的快捷方式「${target.shortcutName}」"
         }
         ConfirmOverlay(
             title = "正在运行其他游戏",

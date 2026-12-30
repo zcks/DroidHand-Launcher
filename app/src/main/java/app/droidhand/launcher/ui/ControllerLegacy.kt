@@ -120,13 +120,13 @@ private fun paletteOf(c: DroidHandColors): Rp6Palette {
         deviceEdge = if (dark) Color(0xFF3B4048) else Color(0xFFC8CDD4),
         screen = if (dark) Color(0xFF0A0C0F) else Color(0xFF181B20),
         screenEdge = if (dark) Color(0xFF30343A) else Color(0xFF2E333A),
-        screenText = Color.White.copy(alpha = if (dark) 0.34f else 0.36f),
+        screenText = c.mediaOn.copy(alpha = if (dark) 0.34f else 0.36f),
         ctrl = if (dark) Color(0xFF30343B) else Color(0xFFF3F5F8),
         ctrlEdge = if (dark) Color(0xFF4A5059) else Color(0xFFC2C8D0),
         ctrlCap = if (dark) Color(0xFF3D424A) else Color(0xFFE6E9EE),
         ctrlText = if (dark) Color(0xFFEEF1F5) else Color(0xFF1D2126),
-        accent = if (dark) Color(0xFF3AA3FF) else Color(0xFF1F7AE0),
-        onAccent = Color(0xFF06121F),
+        accent = c.name,
+        onAccent = c.onAccent,
         exitBorder = if (dark) Color(0xFF4A5059) else Color(0xFFC2C8D0),
     )
 }
@@ -203,9 +203,9 @@ fun ControllerLegacy(
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(DRadius.m))
                     .background(p.surface)
-                    .border(2.dp, p.exitBorder, RoundedCornerShape(12.dp))
+                    .border(2.dp, p.exitBorder, RoundedCornerShape(DRadius.m))
                     .clickable { onExit() }
                     .padding(horizontal = 24.dp, vertical = 10.dp)
             ) {
@@ -236,7 +236,7 @@ fun ControllerLegacy(
             Text("DroidHand · 手柄按键测试", color = p.sub, fontSize = 21.sp)
             Spacer(Modifier.weight(1f))
             FootKey("−", p)
-            Text("+", color = p.sub, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 8.dp))
+            Text("+", color = p.sub, fontSize = DType.caption, modifier = Modifier.padding(horizontal = 8.dp))
             FootKey("＋", p)
             Spacer(Modifier.width(10.dp))
             Text("同时按住退出测试（SELECT + START）", color = p.sub, fontSize = 21.sp)
@@ -250,14 +250,14 @@ private fun FootKey(label: String, p: Rp6Palette) {
         Modifier.size(32.dp).clip(CircleShape).border(2.dp, p.sub, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = p.headerText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = p.headerText, fontSize = DType.caption, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun Rp6Legend(p: Rp6Palette) {
     Column(Modifier.width(1140.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("按键说明", color = p.sub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("按键说明", color = p.sub, fontSize = DType.micro, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(2.dp))
         Row(
             Modifier.fillMaxWidth(),
@@ -275,7 +275,7 @@ private fun Rp6Legend(p: Rp6Palette) {
                 Text(
                     "SELECT − · START ＋ · 同时按住退出测试\n测试页内 M1/M2/HOME 不触发全局功能",
                     color = p.sub,
-                    fontSize = 13.sp,
+                    fontSize = DType.micro,
                     lineHeight = 19.sp,
                     textAlign = TextAlign.Center
                 )
@@ -295,7 +295,7 @@ private fun LegendItem(title: String, sub: String, p: Rp6Palette) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(title, color = p.headerText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Text(sub, color = p.sub, fontSize = 13.sp, textAlign = TextAlign.Center)
+        Text(sub, color = p.sub, fontSize = DType.micro, textAlign = TextAlign.Center)
     }
 }
 
@@ -341,9 +341,14 @@ private fun DrawScope.drawRp6Device(pressed: Set<Int>, tm: TextMeasurer, p: Rp6P
         codes: List<Int>, analog: Float, text: String, sizeSp: Float,
     ) {
         val digital = lit(codes)
-        val v = maxOf(analog.coerceIn(0f, 1f), if (digital) 1f else 0f)
+        val rawAnalog = analog.coerceIn(0f, 1f)
+        // 有模拟轴数据时只用 analog 显示，不再被合成的 L2/R2 数字键顶成 100%；
+        // 只有设备只报数字键（无模拟量）时才退回 0/100%。
+        val v = if (rawAnalog > 0.03f) rawAnalog else if (digital) 1f else 0f
         val on = v > 0.04f
-        val fill = if (digital) p.accent else p.ctrl
+        // 取色也跟线性量走：只有真的满行程（或纯数字键）才满色，半按只亮边和进度条。
+        val full = v >= 0.99f || (digital && rawAnalog <= 0.03f)
+        val fill = if (full) p.accent else p.ctrl
         val edge = if (on) p.accent else p.ctrlEdge
         drawRoundRect(fill, Offset(x, y), Size(w, h), CornerRadius(r, r))
         val pad = 10f
@@ -364,7 +369,7 @@ private fun DrawScope.drawRp6Device(pressed: Set<Int>, tm: TextMeasurer, p: Rp6P
             )
         }
         drawRoundRect(edge, Offset(x, y), Size(w, h), CornerRadius(r, r), style = Stroke(2.5f))
-        label("$text ${(v * 100).toInt()}%", x + w / 2f, y + h / 2f - 4f, if (digital) p.onAccent else p.ctrlText, sizeSp)
+        label("$text ${(v * 100).toInt()}%", x + w / 2f, y + h / 2f - 4f, if (full) p.onAccent else p.ctrlText, sizeSp)
     }
 
     fun circleBtn(cx: Float, cy: Float, r: Float, codes: List<Int>, fillBase: Color = p.ctrl) {

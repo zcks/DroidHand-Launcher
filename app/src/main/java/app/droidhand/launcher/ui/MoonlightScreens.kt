@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,21 +58,9 @@ data class MoonlightAction(
     val enabled: Boolean = true,
 )
 
-private val MlGreen = Color(0xFF2DBE60)
-private val MlAmber = Color(0xFFD97706)
-private val MlRed = Color(0xFFD9534F)
-
 @Composable
 private fun Tag(text: String, color: Color, bg: Color) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(bg)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = color, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
+    DhTag(text = text, fg = color, bg = bg, fontSize = DType.caption)
 }
 
 @Composable
@@ -80,7 +69,8 @@ private fun BackHeader(title: String, subtitle: String, onBack: () -> Unit) {
     // 页眉基准 127dp；放大字体时标题/副标题变高，按字号倍率长高避免挤到下方内容。
     val fs = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val headerH = 127.dp * fs.coerceAtLeast(1f)
-    Box(Modifier.fillMaxWidth().height(headerH)) {
+    // 至少 127dp，字体放大时按内容自然长高，标题与副标题不重叠。
+    Box(Modifier.fillMaxWidth().heightIn(min = headerH)) {
         Box(
             Modifier
                 .padding(start = 70.dp, top = 52.dp)
@@ -93,42 +83,9 @@ private fun BackHeader(title: String, subtitle: String, onBack: () -> Unit) {
             Text("‹", color = c.text, fontSize = 44.sp, fontWeight = FontWeight.Light)
         }
         Column(Modifier.padding(start = 190.dp, top = 48.dp)) {
-            Text(title, color = c.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = c.text, fontSize = DType.display, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text(subtitle, color = c.sub, fontSize = 21.sp)
-        }
-    }
-}
-
-@Composable
-private fun HintBar(left: String, hints: List<Pair<String, String>>) {
-    val c = LocalDroidHand.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(88.dp)
-            .padding(horizontal = 80.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(left, color = c.sub, fontSize = 20.sp, modifier = Modifier.weight(1f), maxLines = 1)
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            for ((k, label) in hints) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(c.surface)
-                            .border(1.5.dp, c.divider, RoundedCornerShape(9.dp))
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(k, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(label, color = c.sub, fontSize = 20.sp, maxLines = 1)
-                }
-            }
         }
     }
 }
@@ -151,7 +108,11 @@ fun MoonlightHostsScreen(
     onBack: () -> Unit,
 ) {
     val c = LocalDroidHand.current
+    val angle = sweepAngle()
     val blue = c.name
+    val MlGreen = c.success
+    val MlAmber = c.warning
+    val MlRed = c.danger
     val ctx = LocalContext.current
     // 页面存活期间做 mDNS 发现（离开页面自动停），并观察前台是不是 Moonlight 串流页。
     DisposableEffect(Unit) {
@@ -206,12 +167,12 @@ fun MoonlightHostsScreen(
                     if (hosts.isEmpty()) {
                         item {
                             Box(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface).padding(24.dp)
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(DRadius.xl)).background(c.surface).padding(24.dp)
                             ) {
                                 Column {
                                     Text(
                                         if (!installed) "未安装 Moonlight（原版 / 衍生版）" else "还没有已配对主机",
-                                        color = c.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
+                                        color = c.text, fontSize = DType.body, fontWeight = FontWeight.SemiBold,
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Text(
@@ -225,13 +186,12 @@ fun MoonlightHostsScreen(
                     }
                     itemsIndexed(hosts) { i, h ->
                         val selected = i == selectedHost
-                        val border = if (selected) Modifier.border(3.dp, blue, RoundedCornerShape(22.dp)) else Modifier
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(DRadius.xl))
                                 .background(c.surface)
-                                .then(border)
+                                .dhSweepBorder(selected, angle, radius = 22.dp, stroke = 3.dp, inset = 1.dp)
                                 .clickable { onSelectHost(i) }
                                 .padding(horizontal = 22.dp, vertical = 16.dp)
                         ) {
@@ -252,7 +212,7 @@ fun MoonlightHostsScreen(
                             }
                             Spacer(Modifier.height(6.dp))
                             val addr = h.primaryAddress() + (h.rttMs?.let { " · ${it} ms" } ?: "")
-                            Text(addr, color = c.sub, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(addr, color = c.sub, fontSize = DType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(8.dp))
                             val line = when {
                                 h.waking -> "正在唤醒，等待主机上线…"
@@ -260,15 +220,19 @@ fun MoonlightHostsScreen(
                                 h.desktopAppId != null -> "Desktop 已识别 · 主页磁贴可直接串流"
                                 else -> "尚未识别 Desktop 应用"
                             }
-                            Text(line, color = if (h.waking || h.desktopAppId == null) MlAmber else c.text, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(line, color = if (h.waking || h.desktopAppId == null) MlAmber else c.text, fontSize = DType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (h.waking && h.wakeDeadline > 0L) {
                                 Spacer(Modifier.height(8.dp))
                                 val left = ((h.wakeDeadline - now).coerceAtLeast(0L) / 1000L).toInt()
                                 val leftMs = (h.wakeDeadline - now).coerceIn(0L, 90_000L)
                                 val progress = (1f - leftMs / 90_000f).coerceIn(0f, 1f)
-                                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(c.divider)) {
-                                    Box(Modifier.fillMaxWidth(progress).height(7.dp).background(MlAmber))
-                                }
+                                DhProgress(
+                                    progress = progress,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    height = 7.dp,
+                                    color = MlAmber,
+                                    trackColor = c.divider,
+                                )
                                 Spacer(Modifier.height(4.dp))
                                 Text("剩余 %02d:%02d".format(left / 60, left % 60), color = MlAmber, fontSize = 16.sp)
                             }
@@ -298,7 +262,7 @@ fun MoonlightHostsScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Text(d.address, color = c.sub, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.height(4.dp))
-                                Text("在 Moonlight 里配对后回到这里刷新", color = c.sub, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("在 Moonlight 里配对后回到这里刷新", color = c.sub, fontSize = DType.hint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -340,17 +304,17 @@ fun MoonlightHostsScreen(
                                 Spacer(Modifier.width(16.dp))
                                 when {
                                     host.waking -> Tag("唤醒中", MlAmber, MlAmber.copy(alpha = 0.14f))
-                                    host.online -> Tag("在线 · ${host.rttMs ?: 0} ms", Color(0xFF16803D), Color(0xFFE3F7EA))
+                                    host.online -> Tag("在线 · ${host.rttMs ?: 0} ms", c.success, c.success.copy(alpha = 0.14f))
                                     else -> Tag("离线", c.sub, c.divider.copy(alpha = 0.55f))
                                 }
                                 Spacer(Modifier.weight(1f))
-                                if (host.desktopAppId != null) Tag("Desktop 已识别", Color(0xFF16803D), Color(0xFFE3F7EA))
+                                if (host.desktopAppId != null) Tag("Desktop 已识别", c.success, c.success.copy(alpha = 0.14f))
                                 else if (host.online) Tag("Desktop 未识别", MlAmber, MlAmber.copy(alpha = 0.12f))
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 "UUID ${host.uuid} · ${host.primaryAddress()}",
-                                color = c.sub, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = c.sub, fontSize = DType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(22.dp))
 
@@ -384,15 +348,15 @@ fun MoonlightHostsScreen(
                             if (host.waking) {
                                 val left = ((host.wakeDeadline - now).coerceAtLeast(0L) / 1000L).toInt()
                                 Column(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(DRadius.xl))
                                         .background(MlAmber.copy(alpha = 0.10f))
-                                        .border(2.dp, MlAmber.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                                        .border(2.dp, MlAmber.copy(alpha = 0.45f), RoundedCornerShape(DRadius.xl))
                                         .padding(22.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("正在唤醒 ${host.label}", color = Color(0xFFB45C00), fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                                        Text("正在唤醒 ${host.label}", color = MlAmber, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                                         Spacer(Modifier.weight(1f))
-                                        Text("%02d:%02d".format(left / 60, left % 60), color = Color(0xFFB45C00), fontSize = 46.sp, fontWeight = FontWeight.Bold)
+                                        Text("%02d:%02d".format(left / 60, left % 60), color = MlAmber, fontSize = 46.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Spacer(Modifier.height(8.dp))
                                     Text("✓ 已发送 Wake-on-LAN 魔术包", color = c.text, fontSize = 20.sp)
@@ -408,12 +372,12 @@ fun MoonlightHostsScreen(
                                 }
                             } else if (host.online && host.desktopAppId == null) {
                                 Column(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(DRadius.xl))
                                         .background(blue.copy(alpha = 0.07f))
-                                        .border(2.dp, blue.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+                                        .border(2.dp, blue.copy(alpha = 0.35f), RoundedCornerShape(DRadius.xl))
                                         .padding(22.dp)
                                 ) {
-                                    Text("尚未识别 Desktop 应用", color = c.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                                    Text("尚未识别 Desktop 应用", color = c.text, fontSize = DType.titleSm, fontWeight = FontWeight.Bold)
                                     Spacer(Modifier.height(8.dp))
                                     Text(
                                         "设备磁贴需要从 Sunshine 的 /applist 里解析 Desktop AppId。点「刷新串流信息」可通过已配对证书直接同步；也可以打开 Moonlight 应用列表，让 Moonlight 拉取一次主机库后返回。",
@@ -427,9 +391,9 @@ fun MoonlightHostsScreen(
                                 }
                             } else if (!host.online) {
                                 Column(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(DRadius.xl))
                                         .background(c.bg.copy(alpha = 0.45f))
-                                        .border(2.dp, c.divider, RoundedCornerShape(22.dp))
+                                        .border(2.dp, c.divider, RoundedCornerShape(DRadius.xl))
                                         .padding(22.dp)
                                 ) {
                                     Text("主机离线", color = c.text, fontSize = 27.sp, fontWeight = FontWeight.Bold)
@@ -451,7 +415,7 @@ fun MoonlightHostsScreen(
                             }
                             if (loadError != null) {
                                 Spacer(Modifier.height(8.dp))
-                                Text("⚠ $loadError", color = MlRed, fontSize = 18.sp)
+                                Text("⚠ $loadError", color = MlRed, fontSize = DType.caption)
                             }
                             Spacer(Modifier.height(18.dp))
                             Text("操作", color = c.text, fontSize = 23.sp, fontWeight = FontWeight.SemiBold)
@@ -465,7 +429,7 @@ fun MoonlightHostsScreen(
                 }
             }
         }
-        HintBar("DroidHand · Moonlight 主机", listOf("A" to "选择 / 确认", "B" to "返回"))
+        HintBar(hints = listOf(HintAction("A", "选择 / 确认"), HintAction("B", "返回")), trailing = "DroidHand · Moonlight 主机")
     }
 }
 
@@ -476,7 +440,7 @@ private fun StatBox(title: String, value: String, sub: String, c: DroidHandColor
     ) {
         Text(title, color = c.sub, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(6.dp))
-        Text(value, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, color = c.text, fontSize = DType.bodySm, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(3.dp))
         Text(sub, color = c.sub, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -484,17 +448,14 @@ private fun StatBox(title: String, value: String, sub: String, c: DroidHandColor
 
 @Composable
 private fun MlButton(label: String, primary: Boolean, c: DroidHandColors, blue: Color, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (primary) blue else c.bg.copy(alpha = 0.55f))
-            .border(if (primary) 0.dp else 1.5.dp, if (primary) Color.Transparent else c.divider, RoundedCornerShape(14.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (primary) Color.White else c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
+    DhButton(
+        label = label,
+        onClick = onClick,
+        kind = if (primary) DhButtonKind.Primary else DhButtonKind.Secondary,
+        fontSize = 20.sp,
+        horizontalPadding = 20.dp,
+        verticalPadding = 12.dp,
+    )
 }
 
 @Composable
@@ -513,32 +474,25 @@ private fun ActionList(
             listState.animateScrollToItem(actionIndex.coerceIn(0, actions.lastIndex))
         }
     }
+    val angle = sweepAngle()
     LazyColumn(modifier = modifier, state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(actions) { i, a ->
             val on = focused && i == actionIndex
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(if (on) blue.copy(alpha = 0.12f) else Color.Transparent)
-                    .then(if (on) Modifier.border(2.dp, blue, RoundedCornerShape(13.dp)) else Modifier)
-                    .clickable(enabled = a.enabled) { onAction(a.id) }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    a.label,
-                    color = if (!a.enabled) c.sub.copy(alpha = 0.5f) else if (on) blue else c.text,
-                    fontSize = 21.sp,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (a.value != null) {
-                    Text(a.value, color = if (a.enabled) c.sub else c.sub.copy(alpha = 0.5f), fontSize = 19.sp, maxLines = 1)
-                }
-            }
+            DhRow(
+                label = a.label,
+                value = a.value,
+                selected = on,
+                angle = angle,
+                enabled = a.enabled,
+                height = 52.dp,
+                labelSize = 21.sp,
+                valueSize = 19.sp,
+                selectedBg = c.selectFill,
+                labelColor = if (!a.enabled) c.sub.copy(alpha = 0.5f) else if (on) c.name else null,
+                valueColor = if (a.enabled) null else c.sub.copy(alpha = 0.5f),
+                horizontalPadding = 14.dp,
+                onClick = { onAction(a.id) },
+            )
         }
     }
 }
@@ -559,7 +513,9 @@ fun HostsHubScreen(
     onBack: () -> Unit,
 ) {
     val c = LocalDroidHand.current
+    val angle = sweepAngle()
     val blue = c.name
+    val MlAmber = c.warning
     val wakingCount = moonHosts.count { it.waking }
     val onlineCount = moonHosts.count { !it.waking && it.online }
     val offlineCount = moonHosts.count { !it.waking && !it.online }
@@ -586,7 +542,7 @@ fun HostsHubScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
                     .background(c.surface)
-                    .then(if (mlSel) Modifier.border(3.dp, blue, RoundedCornerShape(26.dp)) else Modifier)
+                    .dhSweepBorder(mlSel, angle, radius = 26.dp, stroke = 3.dp, inset = 1.dp)
                     .clickable { onSelect(0); onOpenMoonlight() }
                     .padding(horizontal = 30.dp, vertical = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -616,7 +572,7 @@ fun HostsHubScreen(
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (moonHosts.isNotEmpty()) {
-                            Tag("$onlineCount 台在线", Color(0xFF16803D), Color(0xFFE3F7EA))
+                            Tag("$onlineCount 台在线", c.success, c.success.copy(alpha = 0.14f))
                             if (wakingCount > 0) Tag("$wakingCount 台唤醒中", MlAmber, MlAmber.copy(alpha = 0.14f))
                             if (offlineCount > 0) Tag("$offlineCount 台离线", c.sub, c.divider.copy(alpha = 0.5f))
                         }
@@ -625,9 +581,9 @@ fun HostsHubScreen(
                 }
                 Spacer(Modifier.width(20.dp))
                 Box(
-                    Modifier.clip(RoundedCornerShape(16.dp)).background(blue).padding(horizontal = 24.dp, vertical = 15.dp)
+                    Modifier.clip(RoundedCornerShape(DRadius.l)).background(blue).padding(horizontal = 24.dp, vertical = 15.dp)
                 ) {
-                    Text("进入主机管理 →", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("进入主机管理 →", color = c.onAccent, fontSize = DType.bodySm, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
 
@@ -657,15 +613,15 @@ fun HostsHubScreen(
                                 Modifier
                                     .weight(1f)
                                     .height(118.dp)
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(RoundedCornerShape(DRadius.xl))
                                     .background(c.surface)
-                                    .then(if (sel) Modifier.border(3.dp, blue, RoundedCornerShape(22.dp)) else Modifier)
+                                    .dhSweepBorder(sel, angle, radius = 22.dp, stroke = 3.dp, inset = 1.dp)
                                     .clickable { onSelect(idx); onOpenLocal(h) }
                                     .padding(horizontal = 22.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
-                                    Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(c.bg.copy(alpha = 0.6f)),
+                                    Modifier.size(64.dp).clip(RoundedCornerShape(DRadius.l)).background(c.bg.copy(alpha = 0.6f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(h.short, color = blue, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -676,7 +632,7 @@ fun HostsHubScreen(
                                     Spacer(Modifier.height(5.dp))
                                     Text("已安装 · ${h.pkg}", color = c.sub, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Tag("已安装", Color(0xFF16803D), Color(0xFFE3F7EA))
+                                Tag("已安装", c.success, c.success.copy(alpha = 0.14f))
                             }
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -690,10 +646,10 @@ fun HostsHubScreen(
             ) {
                 Text("Dock 手柄图标  ›  宿主总览  ›  Moonlight 主机管理", color = c.sub, fontSize = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.weight(1f))
-                Text("手柄测试：设置 → 增强与设备 → 通用手柄测试", color = c.sub, fontSize = 18.sp, maxLines = 1)
+                Text("手柄测试：设置 → 增强与设备 → 通用手柄测试", color = c.sub, fontSize = DType.caption, maxLines = 1)
             }
             Spacer(Modifier.height(12.dp))
         }
-        HintBar("DroidHand · 宿主总览", listOf("A" to "进入二级管理", "B" to "返回主页"))
+        HintBar(hints = listOf(HintAction("A", "进入二级管理"), HintAction("B", "返回主页")), trailing = "DroidHand · 宿主总览")
     }
 }

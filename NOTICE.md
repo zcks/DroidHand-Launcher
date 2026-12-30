@@ -50,7 +50,6 @@
   并保留版权声明与协议全文；未对字体进行改编或再分发为独立字体产品。用户可在设置里自选其它字体覆盖。
   该字体按其自身许可协议随 App 使用，不适用本项目的 GPL-3.0 许可。
 
-
 ### 前端插帧（Peanuts 进程内 Vulkan hook + Hexagon NPU）
 
 - 实现：`data/FrameGenManager.kt` 在启动 Peanuts 游戏前通过增强功能把 `libdh_fghook.so`、`libthorflow_skel.so`、着色器缓存与 `Lossless.dll` 放到 `/data/local/tmp/dhfg`，设置 `wrap.<pkg>` / `wrap.<pkg>:game` 的 `LD_PRELOAD` 属性并 force-stop 宿主，使 hook 在宿主自己的 `:game` 进程内运行；返回桌面/熄屏/关闭开关时清理属性。不改宿主 APK/代码，不使用抓屏或悬浮层。
@@ -71,7 +70,7 @@
 
 - 内置音效 `app/src/main/res/raw/sfx_*.wav`（柔和）、`sfx_clear_*.wav`（清透）、`sfx_retro_*.wav`（复古）、`sfx_minimal_*.wav`（极简）、`sfx_electronic_*.wav`（电子）五套方案均由 `tools/make_sfx_own.py` 纯波形/包络合成，为本项目原创（GPL-3.0）；不采样、不复刻任何主机或系统原版音频。
 - 底栏 7 个图标（全部游戏 / 商店 / 启动器更新 / 相册 / 手柄 / 设置 / 电源）、锁屏图标、12 张预置头像
-  （`res/drawable-nodpi/dh_avatar_*.png`）、串流设备磁贴树屋白天/夜晚封面（`res/drawable-nodpi/stream_cover_treehouse_*.png`）
+  （`res/drawable-nodpi/dh_avatar_*.png`）、主题壁纸 4 张原创抽象壁纸（`res/drawable-nodpi/dh_wallpaper_*.webp`，Python 程序化生成）、串流设备磁贴树屋白天/夜晚封面（`res/drawable-nodpi/stream_cover_treehouse_*.png`）
   与手柄页 `DROIDHAND` 字标均为本项目自绘（GPL-3.0）。
 - 界面字体默认使用内置 MiSans；无开机动画；用户可在设置里给移动 / 确认 / 返回三个槽位导入本地音频或音效包。
 

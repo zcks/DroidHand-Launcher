@@ -894,6 +894,107 @@ internal class AppKeyHandler(
             }
             return true
         }
+        // 快捷按键动作选择弹层：上下选，A 确定，B 关闭。
+        if (modal is OverlayState.ActionPicker) {
+            val m = modal as OverlayState.ActionPicker
+            val count = app.droidhand.launcher.data.ShortcutActions.entries.size + 1
+            val cur = m.index.coerceIn(0, count - 1)
+            when {
+                up -> {
+                    if (cur > 0) { sfx.play(Slot.MOVE); modal = m.copy(index = cur - 1) }
+                }
+                down -> {
+                    if (cur < count - 1) { sfx.play(Slot.MOVE); modal = m.copy(index = cur + 1) }
+                }
+                okKey -> settingsCtrl.applyActionPick(m.slot, cur)
+                backKey || xKey || yKey -> {
+                    sfx.play(Slot.BACK)
+                    modal = null
+                }
+                else -> Unit
+            }
+            return true
+        }
+        // 背键映射弹层：左右切换「映射键 / 映射目标」栏位，上下选择，A 确定/应用，B 关闭。
+        if (modal is OverlayState.KeyMap) {
+            val m = modal as OverlayState.KeyMap
+            val slots = app.droidhand.launcher.data.ShortcutSlots.backSlots
+            val actionCount = app.droidhand.launcher.data.ShortcutActions.entries.size + 1
+            val ki = m.keyIdx.coerceIn(0, slots.lastIndex)
+            val ai = m.actionIdx.coerceIn(0, actionCount - 1)
+            fun bindingIndex(k: Int): Int =
+                app.droidhand.launcher.data.ShortcutActions.actionIndex(Store.state.value.shortcutAction(slots[k]))
+            when {
+                left -> if (m.pane == 1) {
+                    sfx.play(Slot.MOVE)
+                    modal = m.copy(pane = 0, keyIdx = ki, actionIdx = ai)
+                }
+                right -> if (m.pane == 0) {
+                    sfx.play(Slot.MOVE)
+                    modal = m.copy(pane = 1, keyIdx = ki, actionIdx = bindingIndex(ki))
+                }
+                up -> if (m.pane == 0) {
+                    if (ki > 0) {
+                        sfx.play(Slot.MOVE)
+                        modal = m.copy(keyIdx = ki - 1, actionIdx = bindingIndex(ki - 1))
+                    }
+                } else if (ai > 0) {
+                    sfx.play(Slot.MOVE)
+                    modal = m.copy(actionIdx = ai - 1)
+                }
+                down -> if (m.pane == 0) {
+                    if (ki < slots.lastIndex) {
+                        sfx.play(Slot.MOVE)
+                        modal = m.copy(keyIdx = ki + 1, actionIdx = bindingIndex(ki + 1))
+                    }
+                } else if (ai < actionCount - 1) {
+                    sfx.play(Slot.MOVE)
+                    modal = m.copy(actionIdx = ai + 1)
+                }
+                okKey -> if (m.pane == 0) {
+                    modal = m.copy(pane = 1, keyIdx = ki, actionIdx = bindingIndex(ki))
+                } else {
+                    settingsCtrl.applyKeyMap(ki, ai)
+                }
+                backKey || xKey || yKey -> {
+                    sfx.play(Slot.BACK)
+                    modal = null
+                }
+                else -> Unit
+            }
+            return true
+        }
+
+        // 主题壁纸选择弹层：2 列网格；方向键选，A 确定，B 关闭。
+        if (modal is OverlayState.WallpaperPick) {
+            val m = modal as OverlayState.WallpaperPick
+            val count = app.droidhand.launcher.data.Wallpaper.builtins.size + 2
+            val cols = 2
+            val cur = m.index.coerceIn(0, count - 1)
+            when {
+                up -> {
+                    val n = cur - cols
+                    if (n >= 0) { sfx.play(Slot.MOVE); modal = m.copy(index = n) }
+                }
+                down -> {
+                    val n = cur + cols
+                    if (n < count) { sfx.play(Slot.MOVE); modal = m.copy(index = n) }
+                }
+                left -> {
+                    if (cur % cols != 0) { sfx.play(Slot.MOVE); modal = m.copy(index = cur - 1) }
+                }
+                right -> {
+                    if (cur % cols != cols - 1 && cur + 1 < count) { sfx.play(Slot.MOVE); modal = m.copy(index = cur + 1) }
+                }
+                okKey -> settingsCtrl.applyWallpaperPick(cur)
+                backKey || xKey || yKey -> {
+                    sfx.play(Slot.BACK)
+                    modal = null
+                }
+                else -> Unit
+            }
+            return true
+        }
         // 快速设置项目配置：选行 / 显示隐藏 / 上下移动 / X 恢复默认 / B 返回。
         if (modal is OverlayState.QuickLayout) {
             val m = modal as OverlayState.QuickLayout
@@ -1193,7 +1294,8 @@ internal class AppKeyHandler(
                     padPressed.clear()
                     lastPadKey = null
                     PadAxes.reset()
-                    page = Page.HOME
+                    // 退出测试页回到上级设置页（保留原分类/选中行）。
+                    page = Page.SETTINGS
                 } else if (ev.nativeKeyEvent.repeatCount == 0) {
                     buzz(ctx)
                 }

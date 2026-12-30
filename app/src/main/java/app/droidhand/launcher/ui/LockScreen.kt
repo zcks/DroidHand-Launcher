@@ -60,11 +60,11 @@ fun LockScreen(
         label = "lockfade",
     )
     val c = LocalDroidHand.current
-    // 锁屏跟随主题：浅色维持白底；深色用不透明深底 + 浅色文字，避免深色模式下一页白底刺眼。
-    val bg = if (c.dark) c.bg else Color.White
-    val ink = if (c.dark) c.text else Color(0xFF3C3C46)
-    val dotGrey = if (c.dark) c.sub else Color(0xFF9AA0A6)
-    val sleepBg = if (c.dark) c.surface else Color.White.copy(alpha = 0.75f)
+    // 锁屏跟随主题：页面底色统一用 bg，文字 text/sub，休眠按钮用 surface 胶囊。
+    val bg = c.bg
+    val ink = c.text
+    val dotGrey = c.sub
+    val sleepBg = c.surface
     val tapsNow = taps.coerceIn(2, 5)
 
     Box(
@@ -140,15 +140,15 @@ fun LockScreen(
             Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 60.dp, bottom = 66.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(2.dp, ink.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(DRadius.m))
+                .border(2.dp, ink.copy(alpha = 0.55f), RoundedCornerShape(DRadius.m))
                 .background(sleepBg)
                 .clickable(interactionSource = noRipple, indication = null) {
                     if (!fadingNow.value) sleepNow.value()
                 }
                 .padding(horizontal = 22.dp, vertical = 10.dp)
         ) {
-            Text("休眠", color = ink, fontSize = 28.sp)
+            Text("休眠", color = ink, fontSize = DType.titleSm)
         }
 
         // 底部：提示文字 + 进度点（数量跟随解锁次数设置）

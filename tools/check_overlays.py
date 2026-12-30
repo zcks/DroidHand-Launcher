@@ -60,6 +60,9 @@ SEALED_OVERLAYS = [
     "AlbumViewing",
     "AlbumMenu",
     "QuickLayout",
+    "WallpaperPick",
+    "ActionPicker",
+    "KeyMap",
     "InfoGame",
     "InfoApp",
 ]

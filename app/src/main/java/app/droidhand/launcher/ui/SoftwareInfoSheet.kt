@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
 import app.droidhand.launcher.data.AppInfo
+import app.droidhand.launcher.data.AppShortcuts
 import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.FrontendExport
 import app.droidhand.launcher.data.GameEntry
@@ -164,7 +165,9 @@ private val Ink: Color @Composable get() = LocalDroidHand.current.text
 private val SubInk: Color @Composable get() = LocalDroidHand.current.sub
 private val Line: Color @Composable get() = LocalDroidHand.current.divider
 private val Sheet: Color @Composable get() = LocalDroidHand.current.surface
-private val Card: Color @Composable get() = LocalDroidHand.current.surface
+private val Card: Color @Composable get() = LocalDroidHand.current.bg
+private val Placeholder: Color @Composable get() = LocalDroidHand.current.placeholder
+private val StrongLine: Color @Composable get() = LocalDroidHand.current.dividerStrong
 private val Blue: Color @Composable get() = LocalDroidHand.current.name
 
 /**
@@ -202,17 +205,8 @@ fun SoftwareInfoSheet(
         }
     }
 
-    Box(
-        Modifier.fillMaxSize().background(Color(0x99000000)).blockTouches(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            Modifier
-                .width(1640.dp)
-                .height(940.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Sheet)
-        ) {
+    DialogShell(width = DWidth.picker, contentPadding = PaddingValues(0.dp)) {
+        Column(Modifier.fillMaxWidth().height(940.dp)) {
             // ---- header -------------------------------------------------
             Row(
                 Modifier.fillMaxWidth().height(128.dp).padding(horizontal = 48.dp),
@@ -220,7 +214,7 @@ fun SoftwareInfoSheet(
             ) {
                 val file = cover?.let { File(it) }
                 Box(
-                    Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE2E2E2)),
+                    Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)).background(Placeholder),
                     contentAlignment = Alignment.Center
                 ) {
                     if (file != null && file.isFile) {
@@ -274,21 +268,12 @@ fun SoftwareInfoSheet(
                             Modifier
                                 .fillMaxWidth()
                                 .height(82.dp)
-                                .drawBehind {
-                                    if (on && level == 0) {
-                                        drawRoundRect(card, cornerRadius = CornerRadius(12.dp.toPx()))
-                                        drawRoundRect(
-                                            brush = sweepBrush(size.width, size.height, angle),
-                                            cornerRadius = CornerRadius(12.dp.toPx()),
-                                            style = Stroke(4.dp.toPx())
-                                        )
-                                    }
-                                }
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(DRadius.m))
                                 .background(if (on) Card else Color.Transparent)
+                                .dhSweepBorder(on && level == 0, angle, radius = 12.dp, stroke = 4.dp)
                                 .then(
                                     if (on && level == 1) Modifier.border(
-                                        2.dp, Color(0xFFB9B9B9), RoundedCornerShape(12.dp)
+                                        2.dp, StrongLine, RoundedCornerShape(DRadius.m)
                                     ) else Modifier
                                 )
                                 .clickable { onMenu(i) }
@@ -362,49 +347,22 @@ fun SoftwareInfoSheet(
                             Column {
                                 val card = Card
                                 Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(84.dp)
-                                        .drawBehind {
-                                            if (focused) {
-                                                drawRoundRect(card, cornerRadius = CornerRadius(12.dp.toPx()))
-                                                drawRoundRect(
-                                                    brush = sweepBrush(size.width, size.height, angle),
-                                                    cornerRadius = CornerRadius(12.dp.toPx()),
-                                                    style = Stroke(4.dp.toPx())
-                                                )
-                                            }
-                                        }
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (focused) Card else Color.Transparent)
-                                        .clickable { onRow(i) }
-                                        .padding(horizontal = 22.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            r.label,
-                                            color = if (r.off) SubInk.copy(alpha = 0.45f) else Ink,
-                                            fontSize = 25.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (r.value != null) {
-                                            Spacer(Modifier.width(20.dp))
-                                            Text(
-                                                r.value,
-                                                color = if (r.off) SubInk.copy(alpha = 0.45f) else SubInk,
-                                                fontSize = 20.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.End,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-                                }
+                                DhRow(
+                                    label = r.label,
+                                    value = r.value,
+                                    selected = focused,
+                                    angle = angle,
+                                    enabled = !r.off,
+                                    height = 84.dp,
+                                    labelSize = 25.sp,
+                                    valueSize = 20.sp,
+                                    valueFill = true,
+                                    selectedBg = Card,
+                                    labelColor = if (r.off) SubInk.copy(alpha = 0.45f) else Ink,
+                                    valueColor = if (r.off) SubInk.copy(alpha = 0.45f) else SubInk,
+                                    horizontalPadding = 22.dp,
+                                    onClick = { onRow(i) },
+                                )
                             }
                         }
                         item { Box(Modifier.fillMaxWidth().height(1.dp).background(Line)) }
@@ -422,15 +380,15 @@ fun SoftwareInfoSheet(
                     color = SubInk,
                     fontSize = 20.sp,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(DRadius.s))
                         .clickable { onClose() }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
                 Spacer(Modifier.weight(1f))
-                SheetKeyHint("B", "返回", onClick = onBack)
+                KeyHint("B", "返回", gap = 0.dp, compact = true, onClick = onBack)
                 Spacer(Modifier.width(30.dp))
-                SheetKeyHint(
-                    "A", "确定",
+                KeyHint(
+                    "A", "确定", gap = 0.dp, compact = true,
                     onClick = {
                         if (level == 0) {
                             onMenu(menuIndex)
@@ -458,37 +416,6 @@ private fun localInfo(g: GameEntry, hostLabel: String): String = buildString {
     append("。联网没有搜到可用的介绍，以上是本机文件信息；选中「重新搜刮介绍」可重试。")
 }
 
-@Composable
-private fun SheetKeyHint(
-    button: String,
-    text: String,
-    onClick: (() -> Unit)? = null,
-    enabled: Boolean = true,
-) {
-    Row(
-        modifier = Modifier
-            .then(
-                if (onClick != null) {
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = enabled, onClick = onClick)
-                        .alpha(if (enabled) 1f else 0.38f)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                } else Modifier
-            ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(38.dp).clip(CircleShape).border(2.dp, Ink, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(button, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Medium)
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(text, color = Ink, fontSize = 21.sp)
-    }
-}
-
 /**
  * 输入弹层：标题在左上，草稿居中带底线；使用系统输入法直接输入，输入法「完成」键保存。
  * 触屏底部有「取消 / 保存」按钮，并做空名与长度校验（键盘确认同样受 valid 约束）。
@@ -509,22 +436,23 @@ fun RenameDialog(
     /** 触屏可见的「取消」按钮回调；为空则不画取消按钮。 */
     onCancel: (() -> Unit)? = null,
 ) {
+    val c = LocalDroidHand.current
     val valid = (allowEmpty || draft.isNotBlank()) && (maxLen == null || draft.length <= maxLen)
     Box(
-        Modifier.fillMaxSize().background(Color(0xD9000000)).blockTouches(),
+        Modifier.fillMaxSize().background(c.bg.copy(alpha = 0.97f)).blockTouches(),
         contentAlignment = Alignment.BottomCenter
     ) {
         // 系统输入法弹出时把内容整体顶到键盘上方，输入框不再被键盘盖住。
         Column(Modifier.fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 48.dp)) {
                 Spacer(Modifier.height(52.dp))
-                Text(title, color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Medium)
+                Text(title, color = c.text, fontSize = 52.sp, fontWeight = FontWeight.Medium)
                 if (subtitle.isNotBlank()) {
                     Spacer(Modifier.height(14.dp))
                     Text(
                         subtitle,
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 24.sp,
+                        color = c.sub,
+                        fontSize = DType.body,
                         lineHeight = 32.sp,
                     )
                 }
@@ -535,48 +463,21 @@ fun RenameDialog(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
 
-                    // 系统输入法模式：TextField 拿焦点弹拼音键盘，中文直接打进草稿
-                    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
-                    androidx.compose.runtime.LaunchedEffect(Unit) {
-                        try {
-                            fr.requestFocus()
-                        } catch (e: Exception) {
-                        }
-                    }
-                    androidx.compose.foundation.text.BasicTextField(
+                    // 统一输入框：大字号 + 下划线 + 蓝色光标；系统输入法「完成」保存。
+                    DhTextField(
                         value = draft,
-                        onValueChange = { v ->
-                            onDraft(if (maxLen != null) v.take(maxLen) else v)
-                        },
-                        singleLine = true,
-                        visualTransformation = if (mask) {
-                            androidx.compose.ui.text.input.PasswordVisualTransformation()
-                        } else {
-                            androidx.compose.ui.text.input.VisualTransformation.None
-                        },
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
-                        ),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                            onDone = { if (valid) onSave?.invoke() }
-                        ),
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color.White,
-                            fontSize = 52.sp,
-                            fontFamily = androidx.compose.material3.LocalTextStyle.current.fontFamily,
-                        ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF1E6FD9)),
-                        modifier = Modifier
-                            .width(830.dp)
-                            .focusRequester(fr)
+                        onValueChange = { v -> onDraft(if (maxLen != null) v.take(maxLen) else v) },
+                        modifier = Modifier.width(830.dp),
+                        mask = mask,
+                        valid = valid,
+                        fontSize = 52.sp,
+                        onDone = { if (valid) onSave?.invoke() },
                     )
-                    Spacer(Modifier.height(14.dp))
-                    Box(Modifier.width(830.dp).height(3.dp).background(Color.White.copy(alpha = 0.9f)))
                     maxLen?.let { m ->
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "${draft.length}/$m",
-                            color = Color.White.copy(alpha = 0.65f),
+                            color = c.sub,
                             fontSize = 36.sp,
                             modifier = Modifier.width(830.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.End
@@ -590,40 +491,32 @@ fun RenameDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (onCancel != null) {
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.White.copy(alpha = 0.14f))
-                                    .clickable { onCancel() }
-                                    .padding(horizontal = 34.dp, vertical = 16.dp)
-                            ) {
-                                Text("取消", color = Color.White, fontSize = 28.sp)
-                            }
+                            DhButton(
+                                label = "取消",
+                                onClick = onCancel,
+                                kind = DhButtonKind.Secondary,
+                                fontSize = DType.titleSm,
+                                horizontalPadding = 34.dp,
+                                verticalPadding = 16.dp,
+                            )
                             Spacer(Modifier.width(20.dp))
                         }
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (valid) Color(0xFF1E6FD9) else Color.White.copy(alpha = 0.22f)
-                                )
-                                .clickable(enabled = valid) { onSave?.invoke() }
-                                .padding(horizontal = 40.dp, vertical = 16.dp)
-                        ) {
-                            Text(
-                                "保存",
-                                color = if (valid) Color.White else Color.White.copy(alpha = 0.5f),
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
+                        DhButton(
+                            label = "保存",
+                            onClick = { onSave?.invoke() },
+                            kind = DhButtonKind.Primary,
+                            enabled = valid,
+                            fontSize = DType.titleSm,
+                            horizontalPadding = 40.dp,
+                            verticalPadding = 16.dp,
+                        )
                     }
                     if (!valid && !allowEmpty && draft.isBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             "名称不能为空",
-                            color = Color(0xFFFFB4A8),
-                            fontSize = 22.sp,
+                            color = c.danger,
+                            fontSize = DType.bodySm,
                             modifier = Modifier.width(830.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Start,
                         )
@@ -732,6 +625,14 @@ fun appInfoRows(
             if (hasCover) add(InfoRow("cover_clear", "恢复应用图标"))
             add(kindMoveRow(LibItem.App(a), settings))
             add(InfoRow("pin", "加入主页 / 主页管理", if (onHome) "已加入主页" else "未加入主页"))
+            // 应用快捷方式（Android App Shortcuts）：默认桌面下读取该应用的静态/动态快捷方式。
+            if (AppShortcuts.hasPermission(ctx)) {
+                AppShortcuts.list(ctx, a.pkg).forEach { sc ->
+                    add(InfoRow("shortcut:${sc.id}", sc.label, "快捷方式"))
+                }
+            } else {
+                add(InfoRow("shortcut_denied", "应用快捷方式", "设为默认桌面后可用", off = true))
+            }
         }
         else -> emptyList()
     }
@@ -767,24 +668,15 @@ fun AppSoftwareSheet(
         }
     }
 
-    Box(
-        Modifier.fillMaxSize().background(Color(0x99000000)).blockTouches(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            Modifier
-                .width(1640.dp)
-                .height(940.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Sheet)
-        ) {
+    DialogShell(width = DWidth.picker, contentPadding = PaddingValues(0.dp)) {
+        Column(Modifier.fillMaxWidth().height(940.dp)) {
             // ---- header -------------------------------------------------
             Row(
                 Modifier.fillMaxWidth().height(128.dp).padding(horizontal = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE2E2E2)),
+                    Modifier.size(88.dp).clip(RoundedCornerShape(10.dp)).background(Placeholder),
                     contentAlignment = Alignment.Center
                 ) {
                     val icon = try {
@@ -860,21 +752,12 @@ fun AppSoftwareSheet(
                             Modifier
                                 .fillMaxWidth()
                                 .height(82.dp)
-                                .drawBehind {
-                                    if (on && level == 0) {
-                                        drawRoundRect(card, cornerRadius = CornerRadius(12.dp.toPx()))
-                                        drawRoundRect(
-                                            brush = sweepBrush(size.width, size.height, angle),
-                                            cornerRadius = CornerRadius(12.dp.toPx()),
-                                            style = Stroke(4.dp.toPx())
-                                        )
-                                    }
-                                }
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(DRadius.m))
                                 .background(if (on) Card else Color.Transparent)
+                                .dhSweepBorder(on && level == 0, angle, radius = 12.dp, stroke = 4.dp)
                                 .then(
                                     if (on && level == 1) Modifier.border(
-                                        2.dp, Color(0xFFB9B9B9), RoundedCornerShape(12.dp)
+                                        2.dp, StrongLine, RoundedCornerShape(DRadius.m)
                                     ) else Modifier
                                 )
                                 .clickable { onMenu(i) }
@@ -959,49 +842,22 @@ fun AppSoftwareSheet(
                             Column {
                                 val card = Card
                                 Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(84.dp)
-                                        .drawBehind {
-                                            if (focused) {
-                                                drawRoundRect(card, cornerRadius = CornerRadius(12.dp.toPx()))
-                                                drawRoundRect(
-                                                    brush = sweepBrush(size.width, size.height, angle),
-                                                    cornerRadius = CornerRadius(12.dp.toPx()),
-                                                    style = Stroke(4.dp.toPx())
-                                                )
-                                            }
-                                        }
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (focused) Card else Color.Transparent)
-                                        .clickable { onRow(i) }
-                                        .padding(horizontal = 22.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            r.label,
-                                            color = if (r.off) SubInk.copy(alpha = 0.45f) else Ink,
-                                            fontSize = 25.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (r.value != null) {
-                                            Spacer(Modifier.width(20.dp))
-                                            Text(
-                                                r.value,
-                                                color = if (r.off) SubInk.copy(alpha = 0.45f) else SubInk,
-                                                fontSize = 20.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.End,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
-                                    }
-                                }
+                                DhRow(
+                                    label = r.label,
+                                    value = r.value,
+                                    selected = focused,
+                                    angle = angle,
+                                    enabled = !r.off,
+                                    height = 84.dp,
+                                    labelSize = 25.sp,
+                                    valueSize = 20.sp,
+                                    valueFill = true,
+                                    selectedBg = Card,
+                                    labelColor = if (r.off) SubInk.copy(alpha = 0.45f) else Ink,
+                                    valueColor = if (r.off) SubInk.copy(alpha = 0.45f) else SubInk,
+                                    horizontalPadding = 22.dp,
+                                    onClick = { onRow(i) },
+                                )
                             }
                         }
                         item { Box(Modifier.fillMaxWidth().height(1.dp).background(Line)) }
@@ -1019,15 +875,15 @@ fun AppSoftwareSheet(
                     color = SubInk,
                     fontSize = 20.sp,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(DRadius.s))
                         .clickable { onClose() }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
                 Spacer(Modifier.weight(1f))
-                SheetKeyHint("B", "返回", onClick = onBack)
+                KeyHint("B", "返回", gap = 0.dp, compact = true, onClick = onBack)
                 Spacer(Modifier.width(30.dp))
-                SheetKeyHint(
-                    "A", "确定",
+                KeyHint(
+                    "A", "确定", gap = 0.dp, compact = true,
                     onClick = {
                         if (level == 0) {
                             onMenu(menuIndex)

@@ -60,9 +60,112 @@ internal class SettingsController(
     var scrapeIntro: (GameEntry, Boolean) -> Unit = { _, _ -> }
     /** 设置 → 增强与设备 → 远程唤醒：跳到 Moonlight 主机管理（设置里只放入口，不重复配置）。 */
     var openMoonlight: () -> Unit = {}
+    /** 由组合层提供：拉起系统相册选择壁纸图片。 */
+    var pickWallpaper: () -> Unit = {}
+
+    /** 壁纸选择弹层的结果：0 无 / 1..N 内置 / N+1 相册。 */
+    fun applyWallpaperPick(i: Int) {
+        val builtins = app.droidhand.launcher.data.Wallpaper.builtins
+        sfx.play(Slot.CONFIRM)
+        when {
+            i <= 0 -> {
+                Store.update { it.copy(wallpaperKind = 0, wallpaperId = null, wallpaperPath = null) }
+                overlays.modal.value = null
+                toast(ctx, "已关闭主题壁纸")
+            }
+            i <= builtins.size -> {
+                val b = builtins[i - 1]
+                Store.update { it.copy(wallpaperKind = 1, wallpaperId = b.id, wallpaperPath = null) }
+                overlays.modal.value = null
+                toast(ctx, "主题壁纸：${b.label}")
+            }
+            else -> {
+                overlays.modal.value = null
+                pickWallpaper()
+            }
+        }
+    }
+
+    /** 从设置页打开壁纸选择弹层，焦点落在当前选项。 */
+    fun openWallpaperPick() {
+        val s = Store.state.value
+        val builtins = app.droidhand.launcher.data.Wallpaper.builtins
+        val idx = when (s.wallpaperKind) {
+            1 -> (builtins.indexOfFirst { it.id == s.wallpaperId } + 1).coerceAtLeast(1)
+            2 -> builtins.size + 1
+            else -> 0
+        }
+        overlays.modal.value = OverlayState.WallpaperPick(index = idx)
+    }
+
+    /** 打开动作选择弹层（组合键槽位）。 */
+    fun openActionPicker(slot: String) {
+        val cur = Store.state.value.shortcutAction(slot)
+        val idx = app.droidhand.launcher.data.ShortcutActions.actionIndex(cur)
+        overlays.modal.value = OverlayState.ActionPicker(slot, idx)
+    }
+
+    /** 绑定槽位当前动作对应的列表下标（0 = 未设置，其余 1..entries.size）。 */
+    fun actionIndexForSlot(slot: String): Int =
+        app.droidhand.launcher.data.ShortcutActions.actionIndex(Store.state.value.shortcutAction(slot))
+
+    /** 打开背键映射弹层（M1/M2 槽位，默认落在第一个已设置的键上）。 */
+    fun openKeyMap() {
+        val s = Store.state.value
+        val slots = app.droidhand.launcher.data.ShortcutSlots.backSlots
+        val idx = slots.indexOfFirst {
+            s.shortcutAction(it) != app.droidhand.launcher.data.ShortcutActions.NONE
+        }.takeIf { it >= 0 } ?: 0
+        overlays.modal.value = OverlayState.KeyMap(
+            keyIdx = idx,
+            pane = 0,
+            actionIdx = actionIndexForSlot(slots[idx]),
+        )
+    }
+
+    private fun saveBinding(slot: String, index: Int): app.droidhand.launcher.data.ShortcutActions.Entry? {
+        val e = app.droidhand.launcher.data.ShortcutActions.entries.getOrNull(index - 1)
+        Store.update { s ->
+            val m = s.shortcutBindings.toMutableMap()
+            if (e == null) m.remove(slot) else m[slot] = e.id.toString()
+            s.copy(shortcutBindings = m)
+        }
+        return e
+    }
+
+    /** 动作选择结果：0 = 未设置（透传），否则 entries[index-1]。 */
+    fun applyActionPick(slot: String, index: Int) {
+        val e = saveBinding(slot, index)
+        sfx.play(Slot.CONFIRM)
+        overlays.modal.value = null
+        val title = app.droidhand.launcher.data.ShortcutSlots.label(slot)
+        toast(ctx, if (e == null) "$title：未设置（透传）" else "$title：${e.label}")
+    }
+
+    /** 背键映射弹层里应用某个 M 槽位的动作（弹层保持打开，方便连续改多个键）。 */
+    fun applyKeyMap(keyIdx: Int, index: Int) {
+        val slots = app.droidhand.launcher.data.ShortcutSlots.backSlots
+        val slot = slots.getOrNull(keyIdx.coerceIn(0, slots.lastIndex)) ?: return
+        val e = saveBinding(slot, index)
+        sfx.play(Slot.CONFIRM)
+        val title = app.droidhand.launcher.data.ShortcutSlots.label(slot)
+        toast(ctx, if (e == null) "$title：未设置（透传）" else "$title：${e.label}")
+    }
 
     fun activateSetting(row: SettingRow) {
         when {
+            row.action == "shortcut_keymap" -> {
+                openKeyMap()
+                return
+            }
+            row.action.startsWith("shortcut_") -> {
+                openActionPicker(row.action.removePrefix("shortcut_"))
+                return
+            }
+            row.action == "frame_gen_dll" -> {
+                openPick("frame_dll")
+                return
+            }
             row.action == "export_cfg" -> {
                 openPick("export_cfg")
                 return
@@ -231,9 +334,14 @@ internal class SettingsController(
             "frame_gen" -> {
                 val next = ((s.frameGenMode.coerceIn(0, 2)) + 1) % 3
                 Store.update { it.copy(frameGenMode = next) }
-                if (next == 0) FrameGenManager.stop("toggle-off", ctx)
                 val label = when (next) { 1 -> "补帧到 60"; 2 -> "2x"; else -> "关闭" }
-                toast(ctx, "前端插帧（NPU）：$label（下次启动游戏生效）")
+                val live = FrameGenManager.canLiveUpdate(ctx)
+                if (next == 0 && !live) {
+                    FrameGenManager.stop("toggle-off", ctx)
+                } else if (live) {
+                    scope.launch(Dispatchers.IO) { FrameGenManager.applyLiveConfig(ctx) }
+                }
+                toast(ctx, "前端插帧（NPU）：$label" + if (live) "（局内立即生效）" else "（下次启动游戏生效）")
             }
             "frame_gen_preset" -> {
                 val next = ((s.frameGenPreset.coerceIn(0, 3)) + 1) % FrameGenManager.PRESET_COUNT
@@ -246,7 +354,13 @@ internal class SettingsController(
             "frame_gen_engine" -> {
                 val next = ((s.frameGenEngine.coerceIn(0, 1)) + 1) % FrameGenManager.ENGINE_COUNT
                 Store.update { it.copy(frameGenEngine = next) }
-                toast(ctx, "插帧引擎：${FrameGenManager.engineLabel(next)}（下次启动游戏生效）")
+                val live = FrameGenManager.canLiveUpdate(ctx)
+                if (live) scope.launch(Dispatchers.IO) { FrameGenManager.applyLiveConfig(ctx) }
+                toast(
+                    ctx,
+                    "插帧引擎：${FrameGenManager.engineLabel(next)}" +
+                        if (live) "（局内立即切换，可能有短暂重建）" else "（下次启动游戏生效）"
+                )
             }
             "net_intro" -> {
                 val on = !s.netIntro
@@ -260,6 +374,7 @@ internal class SettingsController(
             "quick_layout" -> {
                 overlays.modal.value = OverlayState.QuickLayout()
             }
+            "wallpaper" -> openWallpaperPick()
             "remote_wake" -> openMoonlight()
             "quick_combo" -> {
                 overlays.modal.value = OverlayState.ComboCapture(
@@ -271,6 +386,18 @@ internal class SettingsController(
                 overlays.modal.value = OverlayState.ComboCapture(
                     target = QuickCombo.TARGET_STEAM,
                     keys = s.steamComboKeys,
+                )
+            }
+            "combo1_keys" -> {
+                overlays.modal.value = OverlayState.ComboCapture(
+                    target = app.droidhand.launcher.data.ShortcutSlots.COMBO1,
+                    keys = s.comboKeys1,
+                )
+            }
+            "combo2_keys" -> {
+                overlays.modal.value = OverlayState.ComboCapture(
+                    target = app.droidhand.launcher.data.ShortcutSlots.COMBO2,
+                    keys = s.comboKeys2,
                 )
             }
             "storage" -> {
@@ -552,28 +679,50 @@ internal class SettingsController(
             return
         }
         val s = Store.state.value
-        val other = if (cur.target == QuickCombo.TARGET_QUICK) s.steamComboKeys else s.quickComboKeys
-        if (QuickCombo.sameSet(keys, other)) {
+        val c1 = app.droidhand.launcher.data.ShortcutSlots.COMBO1
+        val c2 = app.droidhand.launcher.data.ShortcutSlots.COMBO2
+        val other = when (cur.target) {
+            c1 -> s.comboKeys2
+            c2 -> s.comboKeys1
+            QuickCombo.TARGET_QUICK -> s.comboKeys1 + s.comboKeys2
+            else -> s.comboKeys1 + s.comboKeys2
+        }
+        if (other.isNotEmpty() && QuickCombo.sameSet(keys, other)) {
             toast(ctx, "与另一项的自定义组合键相同，请换一组")
             return
         }
         sfx.play(Slot.CONFIRM)
         Store.update {
-            if (cur.target == QuickCombo.TARGET_QUICK) it.copy(quickComboKeys = keys)
-            else it.copy(steamComboKeys = keys)
+            when (cur.target) {
+                c1 -> it.copy(comboKeys1 = keys)
+                c2 -> it.copy(comboKeys2 = keys)
+                QuickCombo.TARGET_QUICK -> it.copy(quickComboKeys = keys)
+                else -> it.copy(steamComboKeys = keys)
+            }
         }
         overlays.modal.value = null
-        val what = if (cur.target == QuickCombo.TARGET_QUICK) "呼出快速设置" else "呼出 Steam 菜单"
+        val what = when (cur.target) {
+            c1 -> "组合键 1"
+            c2 -> "组合键 2"
+            QuickCombo.TARGET_QUICK -> "呼出快速设置"
+            else -> "呼出 Steam 菜单"
+        }
         toast(ctx, "已保存「$what」组合键：${QuickCombo.format(keys)}")
     }
 
-    /** 清除当前项的自定义组合键（回到仅用机型自带背键 / 预设）。 */
+    /** 清除当前项的自定义组合键。 */
     fun clearComboCapture() {
         val cur = overlays.modal.value as? OverlayState.ComboCapture ?: return
+        val c1 = app.droidhand.launcher.data.ShortcutSlots.COMBO1
+        val c2 = app.droidhand.launcher.data.ShortcutSlots.COMBO2
         sfx.play(Slot.CONFIRM)
         Store.update {
-            if (cur.target == QuickCombo.TARGET_QUICK) it.copy(quickComboKeys = emptyList())
-            else it.copy(steamComboKeys = emptyList())
+            when (cur.target) {
+                c1 -> it.copy(comboKeys1 = emptyList())
+                c2 -> it.copy(comboKeys2 = emptyList())
+                QuickCombo.TARGET_QUICK -> it.copy(quickComboKeys = emptyList())
+                else -> it.copy(steamComboKeys = emptyList())
+            }
         }
         overlays.modal.value = null
         toast(ctx, "已清除自定义组合键")

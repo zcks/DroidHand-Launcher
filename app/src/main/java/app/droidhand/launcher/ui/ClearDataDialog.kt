@@ -2,16 +2,13 @@ package app.droidhand.launcher.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,11 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,91 +37,58 @@ fun ClearDataDialog(
 ) {
     val angle = sweepAngle()
     val c = LocalDroidHand.current
-    val shell = c.surface
-    val ink = c.text
-    val sub = c.sub
-    val warn = Color(0xFFC43B3B)
-    val line = c.divider
-    val blue = c.name
-
-    Box(
-        Modifier.fillMaxSize().background(Color(0x99000000)).blockTouches(),
-        contentAlignment = Alignment.Center
+    DialogShell(
+        width = DWidth.dialog,
+        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 36.dp),
     ) {
-        Column(
-            Modifier
-                .width(1080.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(shell)
-        ) {
-            Row(
-                Modifier.fillMaxWidth().height(350.dp).padding(horizontal = 56.dp, vertical = 44.dp),
-                verticalAlignment = Alignment.CenterVertically
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(236.dp).clip(RoundedCornerShape(14.dp)).background(c.placeholder),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    Modifier.size(236.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFE0E0E0)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val icon = try {
-                        app?.icon?.toBitmap(236, 236)?.asImageBitmap()
-                    } catch (e: Exception) {
-                        null
-                    }
-                    if (icon != null) {
-                        Image(icon, contentDescription = app?.label, modifier = Modifier.size(236.dp))
-                    } else {
-                        Text(app?.label?.take(1) ?: "▼", color = Color(0xFF8A8A8A), fontSize = 76.sp)
-                    }
+                val icon = try {
+                    app?.icon?.toBitmap(236, 236)?.asImageBitmap()
+                } catch (e: Exception) {
+                    null
                 }
-                Spacer(Modifier.width(48.dp))
-                Column {
-                    Text("注意：将清除本软件的设置与登录状态。", color = warn, fontSize = 30.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "「${app?.label ?: "此软件"}」的设置和登录状态会被清除；清除前会尽力备份并还原文件名匹配 *save* 的存档，但不保证全部存档都能保留。此操作无法恢复。",
-                        color = sub,
-                        fontSize = 25.sp,
-                        lineHeight = 36.sp
-                    )
+                if (icon != null) {
+                    Image(icon, contentDescription = app?.label, modifier = Modifier.size(236.dp))
+                } else {
+                    Text(app?.label?.take(1) ?: "▼", color = c.sub, fontSize = 76.sp)
                 }
             }
-
-            Box(Modifier.fillMaxWidth().height(1.dp).background(line))
-
-            Row(Modifier.fillMaxWidth().height(112.dp)) {
-                ConfirmButton("取消", index == 0, angle, blue) { onPick(0) }
-                Box(Modifier.width(1.dp).height(112.dp).background(line))
-                ConfirmButton("清除数据", index == 1, angle, warn) { onPick(1) }
+            Spacer(Modifier.width(48.dp))
+            Column(Modifier.weight(1f)) {
+                Text("注意：将清除本软件的设置与登录状态。", color = c.danger, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "「${app?.label ?: "此软件"}」的设置和登录状态会被清除；清除前会尽力备份并还原文件名匹配 *save* 的存档，但不保证全部存档都能保留。此操作无法恢复。",
+                    color = c.sub,
+                    fontSize = 25.sp,
+                    lineHeight = 36.sp
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun RowScope.ConfirmButton(
-    label: String,
-    focused: Boolean,
-    angle: Float,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .weight(1f)
-            .height(112.dp)
-            .drawBehind {
-                if (focused) {
-                    drawRoundRect(
-                        brush = sweepBrush(size.width, size.height, angle),
-                        cornerRadius = CornerRadius(10.dp.toPx()),
-                        style = Stroke(5.dp.toPx())
-                    )
-                }
-            }
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = tint, fontSize = 28.sp)
+        Spacer(Modifier.height(28.dp))
+        DhDivider()
+        Spacer(Modifier.height(24.dp))
+        DialogButtons(
+            labels = listOf("取消", "清除数据"),
+            selected = index,
+            angle = angle,
+            primaryIndex = 1,
+            dangerIndex = 1,
+            onPick = onPick,
+        )
+        Spacer(Modifier.height(16.dp))
+        HintRow(
+            hints = listOf(
+                HintAction("◀▶", "选择"),
+                HintAction("A", "确定", onClick = { onPick(index) }),
+                HintAction("B", "取消", onClick = { onPick(0) }),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+            gap = 26.dp,
+        )
     }
 }

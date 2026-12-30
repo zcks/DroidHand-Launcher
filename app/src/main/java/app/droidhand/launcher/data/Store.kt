@@ -79,10 +79,19 @@ data class Settings(
     val lockOnWake: Boolean = true,
     /** 双击 BACK 全局截图（无障碍服务/启动器前台）：关闭后 BACK 直接透传给游戏/宿主。 */
     val backShot: Boolean = true,
-    /** 自定义呼出快速设置的组合键（空 = 未设置，仅用机型自带 M2/背键）。 */
+    /** 快捷按键绑定：槽位名（ShortcutSlots.*）→ 动作 id（ShortcutActions）；默认全部未绑定。 */
+    val shortcutBindings: Map<String, String> = emptyMap(),
+    /** 自定义组合键 1 / 2 录制的键码（空 = 未设置）。 */
+    val comboKeys1: List<Int> = emptyList(),
+    val comboKeys2: List<Int> = emptyList(),
+    /** 旧版预设组合键（保留字段兼容，不再用于默认行为）。 */
     val quickComboKeys: List<Int> = emptyList(),
-    /** 自定义呼出串流 Steam 菜单的组合键（空 = 未设置，仅用机型自带 M1/背键）。 */
+    /** 旧版预设组合键（保留字段兼容，不再用于默认行为）。 */
     val steamComboKeys: List<Int> = emptyList(),
+    /** 主题壁纸（仅主页）：0 无 / 1 内置原创 / 2 相册自选。 */
+    val wallpaperKind: Int = 0,
+    val wallpaperId: String? = null,
+    val wallpaperPath: String? = null,
     /** 锁屏解锁需要按同一按键 / 点击空白处的次数（2–5）。 */
     val unlockTaps: Int = 3,
     /** 无操作多少秒后直接熄屏（默认 5 分钟；档位见 SLEEP_TIMER_STEPS：15 秒 ~ 10 分钟）。 */
@@ -159,6 +168,9 @@ data class Settings(
 
     /** The user's renamed title wins over whatever the file name (or the dump) said. */
     fun displayName(entry: GameEntry): String = gameNames[entry.key]?.takeIf { it.isNotBlank() } ?: entry.name
+
+    fun shortcutAction(slot: String): Int =
+        shortcutBindings[slot]?.trim()?.toIntOrNull() ?: ShortcutActions.NONE
 }
 
 /**
@@ -362,6 +374,9 @@ object Store {
             uiScale = sp.getFloat("uiScale", 1f),
             fontScale = sp.getFloat("fontScale", 1f),
             glassOn = sp.getBoolean("glassOn", true),
+            shortcutBindings = readMap("shortcutBindings"),
+            comboKeys1 = readList("comboKeys1").mapNotNull { it.toIntOrNull() },
+            comboKeys2 = readList("comboKeys2").mapNotNull { it.toIntOrNull() },
             quickComboKeys = readList("quickComboKeys").mapNotNull { it.toIntOrNull() },
             steamComboKeys = readList("steamComboKeys").mapNotNull { it.toIntOrNull() },
             firstRunSeen = sp.getBoolean("firstRunSeen", false),
@@ -399,6 +414,9 @@ object Store {
             },
             recentDir = sp.getString("recentDir", null),
             homeFx = sp.getBoolean("homeFx", true),
+            wallpaperKind = sp.getInt("wallpaperKind", 0).coerceIn(0, 2),
+            wallpaperId = sp.getString("wallpaperId", null),
+            wallpaperPath = sp.getString("wallpaperPath", null),
             fontPath = sp.getString("fontPath", null),
             sfxMove = sp.getString("sfxMove", null),
             sfxConfirm = sp.getString("sfxConfirm", null),
@@ -486,6 +504,9 @@ object Store {
                 .putBoolean("albumRailCollapsed", next.albumRailCollapsed)
                 .putString("recentDir", next.recentDir)
                 .putBoolean("homeFx", next.homeFx)
+                .putInt("wallpaperKind", next.wallpaperKind.coerceIn(0, 2))
+                .putString("wallpaperId", next.wallpaperId)
+                .putString("wallpaperPath", next.wallpaperPath)
                 .putString("fontPath", next.fontPath)
                 .putString("sfxMove", next.sfxMove)
                 .putString("sfxConfirm", next.sfxConfirm)
@@ -514,6 +535,9 @@ object Store {
                 .putInt("libSort", next.libSort)
                 .putString("userName", next.userName)
                 .putString("userAvatar", next.userAvatar)
+            putMap(ed, "shortcutBindings", next.shortcutBindings)
+            putList(ed, "comboKeys1", next.comboKeys1.map { it.toString() })
+            putList(ed, "comboKeys2", next.comboKeys2.map { it.toString() })
             putList(ed, "quickComboKeys", next.quickComboKeys.map { it.toString() })
             putList(ed, "steamComboKeys", next.steamComboKeys.map { it.toString() })
             putList(ed, "roots", next.roots)
@@ -706,6 +730,36 @@ object Store {
         } else bmp
         val out = File(dir(folder), key + ".jpg")
         out.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        out.absolutePath
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Copies a picked wallpaper image into app storage, downscaled to 1920 px on its long edge. */
+    fun importWallpaper(ctx: Context, uri: Uri): String? = try {
+        val resolver = ctx.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val long = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+        var sample = 1
+        while (long / (sample * 2) >= 1920) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: return null
+        val scaled = if (maxOf(bmp.width, bmp.height) > 1920) {
+            val f = 1920f / maxOf(bmp.width, bmp.height)
+            Bitmap.createScaledBitmap(
+                bmp,
+                (bmp.width * f).toInt().coerceAtLeast(1),
+                (bmp.height * f).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else bmp
+        val dir = dir("wallpapers")
+        val out = File(dir, "wall_${System.currentTimeMillis()}.jpg")
+        out.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        dir.listFiles()?.filter { it.isFile && it.name != out.name && it.name.startsWith("wall_") }
+            ?.forEach { it.delete() }
         out.absolutePath
     } catch (e: Exception) {
         null

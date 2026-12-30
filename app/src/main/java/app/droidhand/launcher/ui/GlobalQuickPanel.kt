@@ -47,7 +47,9 @@ import app.droidhand.launcher.MainActivity
 import app.droidhand.launcher.PerfHudService
 import app.droidhand.launcher.QuickPanelActivity
 import app.droidhand.launcher.isPanelKey
+import app.droidhand.launcher.ScreenshotAccessibilityService
 import app.droidhand.launcher.data.HudConfig
+import app.droidhand.launcher.data.ShortcutActions
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.PowerCtl
 import app.droidhand.launcher.data.QuickRowConfig
@@ -111,7 +113,9 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         sfx.reload(settings)
     }
 
-    var index by remember { mutableStateOf(if (openHud) QuickItems.HUD else 0) }
+    var index by remember {
+        mutableStateOf(if (openHud) QuickItems.HUD else (quickRows.firstOrNull()?.id ?: QuickItems.BRIGHT))
+    }
     // streaming 切换会改变一级行列表，把焦点收敛到当前可见行。
     // 首次组合不重置，保留从设置页「性能监控 HUD」入口指定的初始行。
     var prevStreaming by remember { mutableStateOf(streaming) }
@@ -391,6 +395,8 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         when (item) {
             QuickItems.PERF_MODE -> setPerfMode(((perfMode + dir) % 3 + 3) % 3)
             QuickItems.FAN_MODE -> setFanMode(((fanMode + dir) % 5 + 5) % 5)
+            QuickItems.FRAME_GEN_MODE -> ShortcutActions.cycleFrameGenMode(ctx, dir)
+            QuickItems.FRAME_GEN_ENGINE -> ShortcutActions.cycleFrameGenEngine(ctx, dir)
         }
     }
 
@@ -565,6 +571,17 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
                     SteamGuide.sendSteamMenuKey()
                 }
             }
+            QuickItems.BACK -> {
+                activity.closePanel()
+                persistScope.launch {
+                    delay(150)
+                    if (!ScreenshotAccessibilityService.performBack()) {
+                        CapsuleNotify.show(ctx, "返回失败：请开启无障碍服务")
+                    }
+                }
+            }
+            QuickItems.FRAME_GEN_MODE -> ShortcutActions.cycleFrameGenMode(ctx, 1)
+            QuickItems.FRAME_GEN_ENGINE -> ShortcutActions.cycleFrameGenEngine(ctx, 1)
         }
     }
 
@@ -808,6 +825,8 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             hudLayout = settings.perfHudLayout,
             perfMode = perfMode,
             fanMode = fanMode,
+            frameGenMode = app.droidhand.launcher.data.FrameGenManager.currentMode(settings, ctx),
+            frameGenEngine = app.droidhand.launcher.data.FrameGenManager.currentEngine(settings, ctx),
             wifiDetail = wifiDetail,
             bleDetail = bleDetail,
         ),
@@ -873,46 +892,21 @@ private fun QuickConfirmDialog(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0x99000000))
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { /* 拦截背景点击 */ },
-        contentAlignment = Alignment.Center,
+    val c = LocalDroidHand.current
+    DialogShell(
+        width = DWidth.dialog,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 34.dp, vertical = 28.dp),
     ) {
-        Column(
-            Modifier
-                .width(720.dp)
-                .clip(shape)
-                .background(Color(0xF20D0D0D))
-                .border(1.5.dp, Color(0x33FFFFFF), shape)
-                .padding(horizontal = 34.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(title, color = Color(0xFFEDEDED), fontSize = 32.sp, fontWeight = FontWeight.Medium)
-            Text(message, color = Color(0xFFB8B8BC), fontSize = 24.sp)
-            Spacer(Modifier.width(1.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x1AFFFFFF))
-                        .clickable { onCancel() }
-                        .padding(horizontal = 26.dp, vertical = 12.dp),
-                ) { Text("取消 (B)", color = Color(0xFFEDEDED), fontSize = 24.sp) }
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF59B4FF))
-                        .clickable { onConfirm() }
-                        .padding(horizontal = 26.dp, vertical = 12.dp),
-                ) { Text(confirmLabel + " (A)", color = Color(0xFF001018), fontSize = 24.sp, fontWeight = FontWeight.Medium) }
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(title, color = c.text, fontSize = DType.title, fontWeight = FontWeight.Medium)
+            Text(message, color = c.sub, fontSize = DType.body)
+            DialogButtons(
+                labels = listOf("取消 (B)", confirmLabel + " (A)"),
+                selected = 1,
+                angle = 0f,
+                primaryIndex = 1,
+                onPick = { i -> if (i == 1) onConfirm() else onCancel() },
+            )
         }
     }
 }

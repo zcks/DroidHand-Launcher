@@ -72,6 +72,9 @@ import androidx.core.graphics.drawable.toBitmap
 import app.droidhand.launcher.R
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.GameEntry
+import app.droidhand.launcher.data.Wallpaper
+import coil.compose.AsyncImage
+import java.io.File
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.QuickSys
 import app.droidhand.launcher.data.Settings
@@ -108,14 +111,15 @@ sealed class HomeTile {
  * (更新与 DLC / 联机 / 投屏) were removed so the bar only shows what actually works.
  * 「启动器更新」只做启动器 APK 自检（检查更新/静默安装），不检查游戏本体/更新包/DLC。
  */
+// 底栏 7 键：默认跟随主题 Token（未选中墨灰 / 选中主题蓝 / 电源 danger），不再使用固定七彩。
 val HOME_BAR: List<BarItem> = listOf(
-    BarItem(Glyph.CHAT, "全部游戏", tint = Color(0xFF3FA96B)),
-    BarItem(Glyph.STORE, "商店", tint = Color(0xFFD9A03C)),
-    BarItem(Glyph.BAG, "启动器更新", tint = Color(0xFFE2544C)),
-    BarItem(Glyph.ALBUM, "相册", tint = Color(0xFF3468E6)),
-    BarItem(Glyph.CONTROLLER, "手柄", tint = Color(0xFFE8873C)),
-    BarItem(Glyph.SUN, "设置", tint = Color(0xFF35B0AE)),
-    BarItem(Glyph.POWER, "电源", tint = Color(0xFF8B6CE6)),
+    BarItem(Glyph.CHAT, "全部游戏"),
+    BarItem(Glyph.STORE, "商店"),
+    BarItem(Glyph.BAG, "启动器更新"),
+    BarItem(Glyph.ALBUM, "相册"),
+    BarItem(Glyph.CONTROLLER, "手柄"),
+    BarItem(Glyph.SUN, "设置"),
+    BarItem(Glyph.POWER, "电源", danger = true),
 )
 
 @Composable
@@ -233,6 +237,32 @@ fun HomeScreen(
     // The reference screenshot is 1280x720 and this design space is 1920x1080: exactly 1.5x, so
     // every position below is a coordinate read off that screenshot, multiplied by 1.5.
     Box(Modifier.fillMaxSize()) {
+        // 主题壁纸：只铺主页；AMOLED 纯黑开启时不显示，保持纯黑。
+        if (settings.wallpaperKind != Wallpaper.KIND_NONE && !settings.pureBlack) {
+            when (settings.wallpaperKind) {
+                Wallpaper.KIND_BUILTIN -> Wallpaper.builtin(settings.wallpaperId)?.let { w ->
+                    Image(
+                        painter = painterResource(w.res),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+                Wallpaper.KIND_CUSTOM -> settings.wallpaperPath?.let { path ->
+                    AsyncImage(
+                        model = File(path),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(if (c.dark) c.shade.copy(alpha = 0.38f) else c.mediaOn.copy(alpha = 0.50f))
+            )
+        }
         Row(
             Modifier.align(Alignment.TopEnd).padding(top = 88.dp, end = 74.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -256,7 +286,7 @@ fun HomeScreen(
                 Spacer(Modifier.width(4.dp))
                 // 电池外框内高只有 ~12dp，数字塞不进去；放在图标右侧，24sp 与时钟同色
                 Text(
-                    "$battery%", color = c.text, fontSize = 24.sp,
+                    "$battery%", color = c.text, fontSize = DType.body,
                     fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp
                 )
                 // 充电标识：数字右侧的绿色闪电，电池本体保持普通填充不变绿（无电池设备整组隐藏）
@@ -331,7 +361,7 @@ fun HomeScreen(
                     .align(Alignment.CenterStart)
                     .size(34.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF2FA3D8)),
+                    .background(c.name),
                 contentAlignment = Alignment.Center
             ) {
                 // 软件卡片上的向下箭头
@@ -347,7 +377,7 @@ fun HomeScreen(
                                 lineTo(w * 0.88f, h * 0.34f)
                                 close()
                             }
-                            drawPath(p, Color.White)
+                            drawPath(p, c.onAccent)
                         }
                 )
             }
@@ -361,7 +391,7 @@ fun HomeScreen(
             ) {
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(DRadius.s))
                         .background(c.surface)
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
@@ -376,7 +406,7 @@ fun HomeScreen(
             ) {
                 Box(
                     Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(DRadius.s))
                         .background(c.surface)
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
@@ -390,14 +420,14 @@ fun HomeScreen(
                 Text(
                     if (loading) "扫描中…" else "还没有找到游戏",
                     color = c.text,
-                    fontSize = 32.sp,
+                    fontSize = DType.title,
                     fontWeight = FontWeight.Medium
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
                     "把游戏放进共享目录 DroidHand（如 DroidHand/Peanuts，也可自建子目录），会自动显示",
                     color = c.sub,
-                    fontSize = 24.sp
+                    fontSize = DType.body
                 )
             }
         } else {
@@ -475,7 +505,7 @@ fun HomeScreen(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 330.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(DRadius.m))
                     .background(c.surface)
                     .clickable { onGrant() }
                     .padding(horizontal = 22.dp, vertical = 10.dp),
@@ -583,14 +613,14 @@ private fun HomeStreamTile(
         else -> "离线 · 按 A 唤醒"
     }
     val dotColor = when {
-        host.waking -> Color(0xFFF59E0B)
-        host.online -> Color(0xFF2DBE60)
-        else -> Color(0xFF9CA3AF)
+        host.waking -> c.warning
+        host.online -> c.success
+        else -> c.sub
     }
     val pillTextColor = when {
-        host.waking -> Color(0xFFFFE7B8)
-        host.online -> Color(0xFFE7FFEF)
-        else -> Color(0xFFE8ECFF)
+        host.waking -> c.warning
+        host.online -> c.success
+        else -> c.sub
     }
     Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
         Box(Modifier.requiredSize(box), contentAlignment = Alignment.Center) {
@@ -632,7 +662,7 @@ private fun HomeStreamTile(
                                 Brush.verticalGradient(
                                     0f to Color.Transparent,
                                     0.56f to Color.Transparent,
-                                    1f to Color(0xA0000000),
+                                    1f to c.shade.copy(alpha = 0.63f),
                                 )
                             )
                     )
@@ -643,16 +673,16 @@ private fun HomeStreamTile(
                     ) {
                         Text(
                             host.label,
-                            color = Color.White,
-                            fontSize = 32.sp,
+                            color = c.mediaOn,
+                            fontSize = DType.title,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             if (host.online) host.connectionKind ?: "ONLINE" else "TREEHOUSE",
-                            color = Color.White.copy(alpha = 0.82f),
-                            fontSize = 13.sp,
+                            color = c.mediaOn.copy(alpha = 0.82f),
+                            fontSize = DType.micro,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 2.4.sp,
                             modifier = Modifier.padding(top = 4.dp),
@@ -663,14 +693,14 @@ private fun HomeStreamTile(
                             .align(Alignment.BottomEnd)
                             .padding(end = 18.dp, bottom = 18.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (host.waking) Color(0xB03A2A10) else Color(0x9A050910))
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                            .background(if (host.waking) c.warning.copy(alpha = 0.30f) else c.mediaScrim)
+                            .border(1.dp, c.mediaOn.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
                         Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
-                        Text(statusText, color = pillTextColor, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(statusText, color = pillTextColor, fontSize = DType.hint, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     if (host.waking && host.wakeDeadline > 0L) {
                         val leftMs = (host.wakeDeadline - now).coerceIn(0L, 90_000L)
@@ -679,13 +709,13 @@ private fun HomeStreamTile(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .background(Color(0x55000000))
+                                .background(c.mediaScrim)
                         ) {
                             Box(
                                 Modifier
                                     .fillMaxWidth((1f - leftMs / 90_000f).coerceIn(0.02f, 1f))
                                     .height(6.dp)
-                                    .background(Color(0xFFF59E0B))
+                                    .background(c.warning)
                             )
                         }
                     }

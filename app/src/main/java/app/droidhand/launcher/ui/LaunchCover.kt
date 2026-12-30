@@ -28,8 +28,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import androidx.core.content.res.ResourcesCompat
-import app.droidhand.launcher.R
+import androidx.compose.ui.graphics.toArgb
+import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.ScanLog
 import app.droidhand.launcher.data.FirstFrameProbe
 import app.droidhand.launcher.data.PrivilegeKind
@@ -467,25 +467,17 @@ private class LaunchCoverView(
     private val spec: LaunchCoverSpec,
     private val onCancel: () -> Unit,
 ) : View(ctx) {
-    private val bgColor = when {
-        spec.pureBlack -> 0xFF000000.toInt()
-        spec.dark -> 0xFF1A1A1A.toInt()
-        else -> 0xFFECECEC.toInt()
-    }
-    private val surfaceColor = when {
-        spec.pureBlack -> 0xFF0D0D0D.toInt()
-        spec.dark -> 0xFF2C2C2C.toInt()
-        else -> 0xFFFFFFFF.toInt()
-    }
-    private val textColor = if (spec.dark) 0xFFEDEDED.toInt() else 0xFF1B1B1B.toInt()
-    private val subColor = if (spec.dark) 0xFF9C9C9C.toInt() else 0xFF6B6B6B.toInt()
-    private val titleColor = if (spec.dark) 0xFF56C4DE.toInt() else 0xFF1B1B1B.toInt()
+    private val dhColors = droidHandColors(spec.dark, spec.pureBlack)
+    private val bgColor = dhColors.bg.toArgb()
+    private val surfaceColor = dhColors.surface.toArgb()
+    private val textColor = dhColors.text.toArgb()
+    private val subColor = dhColors.sub.toArgb()
+    private val titleColor = dhColors.title.toArgb()
+    private val fontPath: String? = Store.state.value.fontPath
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val mediumTypeface = runCatching { ResourcesCompat.getFont(ctx, R.font.misans_medium) }
-        .getOrNull() ?: Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-    private val demiboldTypeface = runCatching { ResourcesCompat.getFont(ctx, R.font.misans_demibold) }
-        .getOrNull() ?: mediumTypeface
+    private val mediumTypeface = loadDroidHandTypeface(ctx, fontPath, bold = false)
+    private val demiboldTypeface = loadDroidHandTypeface(ctx, fontPath, bold = true)
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = mediumTypeface
     }

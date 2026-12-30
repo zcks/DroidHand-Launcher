@@ -61,35 +61,20 @@ import app.droidhand.launcher.data.FrameGenManager
 import app.droidhand.launcher.data.statsFor
 
 
-private val DhBlue = Color(0xFF0266D8)  // 界面主题蓝色
-/** 深色主题下这个蓝压在 #1A1A1A 上太暗，换亮一档，保持同样的"蓝色强调"观感。 */
-private val DhBlueDark = Color(0xFF59B4FF)
+private fun blue(c: DroidHandColors) = c.name
 
-private fun blue(c: DroidHandColors) = if (c.dark) DhBlueDark else DhBlue
-
-/** 危险项：深色下 c.accent 是近白色，红字要单独给。 */
-private fun danger(c: DroidHandColors) = if (c.dark) Color(0xFFFF5A52) else Color(0xFFD9534F)
+private fun danger(c: DroidHandColors) = c.danger
 
 /** 缩放比例显示：1.05f * 100 是 104.99999，直接 toInt 会显示 104%。 */
 private fun pct(v: Float) = "${Math.round(v * 100)}%"
 
 // ---------------------------------------------------------------------------
 // 设置页布局常量（1920×1080 设计空间，1dp = 1px，闭区间像素坐标）
-// 这里只放"页面骨架"级别的常量，行内的字号/边距直接写在调用处。
+// 颜色统一从 DroidHandColors token 派生。
 // ---------------------------------------------------------------------------
-private val PAGE_BG = Color(0xFFEBEBEB)          // 页面背景
-private val RULE = Color(0xFFA2A2A2)             // 页眉横线 / 行分隔线
-private val NAV_SEL_BAR = Color(0xFF1166DD)      // 左栏选中蓝竖条 x162..167
-private val NAV_SEL_TEXT = Color(0xFF1766DD)     // 左栏选中蓝字
-private val TOGGLE_ON = Color(0xFF1266DA)        // 开关 ON (18,102,218)
-private val TOGGLE_OFF = Color(0xFFC0C0C0)       // 开关 OFF ≈(192,192,192)
-// 选中卡片 6px 渐变描边：左粉紫 → 上偏粉 → 右下偏蓝
-private val CARD_EDGE = listOf(Color(0xFFBC90E7), Color(0xFFE3A5CE), Color(0xFF609BFF))
-
-/** 深色主题下 #A2A2A2 压在黑底上太亮，沿用主题自己的分隔线色。 */
-private fun dhRule(c: DroidHandColors) = if (c.dark) c.divider else RULE
-private fun dhPageBg(c: DroidHandColors) = if (c.dark) c.bg else PAGE_BG
-private fun dhToggleOff(c: DroidHandColors) = if (c.dark) c.divider else TOGGLE_OFF
+private fun dhRule(c: DroidHandColors) = c.dividerStrong
+private fun dhPageBg(c: DroidHandColors) = c.bg
+private fun dhToggleOff(c: DroidHandColors) = c.controlOff
 
 /** Header 高 127 + 横线 1；底部提示条 线 1 + 111 = 112。 */
 private val HEADER_H = 127.dp
@@ -108,32 +93,36 @@ private val NAV_BAR_H = 81.dp
 private val ROW_PAD_START = 39.dp  // 690 + 39 = 729
 private val ROW_PAD_END = 39.dp    // 1742 - 39 = 1703
 private val ROW_H = 100.dp         // 普通行
-private val ROW_H_HINT = 146.dp    // 带说明小字的行：76 主行 + 最多两行说明（32sp 行高）
+private val ROW_H_HINT = 154.dp    // 带说明小字的行：76 主行 + 最多两行说明（32sp 行高）+ 上下留白
 private val ROW_MAIN_H_HINT = 76.dp
 /** 分区块标题（6×35 竖条 + 28sp 标题 + 上下留白）的估算高度，辅助屏外跳转。 */
 private val SECTION_H = 54.dp
-private val CARD_INSET = 3.dp      // 选中卡片上下各留 3，压在行线上
-private val CARD_BORDER = 5.dp
+private val CARD_INSET = 2.dp      // 选中卡片上下各留 2，压在行线上
+private val CARD_BORDER = 4.dp
 private val CARD_RADIUS = 13.dp
 private val TOGGLE_W = 74.dp
 private val TOGGLE_H = 41.dp
 
-/** 说明文字 24sp、行宽约 974 → 一行约 38 个汉字；超过就按两行估算行高。 */
-private fun hintLines(hint: String?): Int =
-    when {
-        hint == null -> 0
-        hint.length > 38 -> 2
-        else -> 1
-    }
+/**
+ * 说明文字 24sp、行宽约 974dp → 一行约 38 个全角字符；英文/数字按约半宽折算。
+ * 不设上限：长说明完整换行显示，行高按估算行数同步撑开。
+ */
+private fun hintLines(hint: String?, fontScale: Float = 1f): Int {
+    if (hint.isNullOrEmpty()) return 0
+    var units = 0f
+    for (ch in hint) units += if (ch.code > 0x2E7F) 1f else 0.55f
+    val perLine = (38f / fontScale.coerceAtLeast(0.5f)).coerceAtLeast(8f)
+    return kotlin.math.ceil(units / perLine).toInt().coerceAtLeast(1)
+}
 
 private fun rowHeight(r: SettingRow, fontScale: Float = 1f): androidx.compose.ui.unit.Dp =
     if (r.hint == null) ROW_H
-    else ROW_MAIN_H_HINT + (32f * fontScale * hintLines(r.hint)).dp + 6.dp
+    else ROW_MAIN_H_HINT + (32f * fontScale * hintLines(r.hint, fontScale)).dp + 14.dp
 
 data class SettingRow(
     val id: String, val label: String, val value: String? = null, val action: String,
     val danger: Boolean = false,
-    /** 右栏标签下的简短说明，扫一眼就知道这行是干嘛的（最多显示两行）。 */
+    /** 右栏标签下的说明：长文本完整换行显示（行高按实际行数撑开）。 */
     val hint: String? = null,
     /** 栏目标题，同组里第一次出现时画一条。 */
     val section: String? = null,
@@ -169,11 +158,17 @@ fun settingsGroups(
                     "pure_black", "AMOLED 纯黑", if (s.pureBlack) "开" else "关", "pure_black", isSwitch = true,
                     hint = "深色主题下背景改为纯黑（OLED 像素不发光）；开启会自动切到深色主题",
                 ))
+                add(SettingRow(
+                    "wallpaper", "主题壁纸",
+                    app.droidhand.launcher.data.Wallpaper.label(s.wallpaperKind, s.wallpaperId),
+                    "wallpaper",
+                    hint = "仅主页显示；内置原创壁纸或从相册自选；AMOLED 纯黑开启时不显示壁纸",
+                ))
                 add(SettingRow("glass_on", "Dock 玻璃效果", if (s.glassOn) "开" else "关", "glass_on", isSwitch = true, hint = "主页底部 Dock 药丸的液态玻璃材质；关闭后为实色"))
                 add(SettingRow("home_fx", "主页动效", if (s.homeFx) "新动效" else "经典", "home_fx", hint = "切换卡片选中动画"))
                 add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
                 add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
-                add(SettingRow("font", "界面字体", s.fontPath?.let { java.io.File(it).name } ?: "内置 MiSans", "font", hint = "默认内置 MiSans，也可自选 .ttf/.otf/.ttc"))
+                add(SettingRow("font", "界面字体", s.fontPath?.let { java.io.File(it).name } ?: "内置 MiSans", "font", hint = "默认内置 MiSans（未修改的官方静态字重），也可自选 .ttf/.otf/.ttc"))
                 if (s.fontPath != null) {
                     add(SettingRow("font_clear", "恢复内置字体", null, "font_clear", danger = true))
                 }
@@ -360,7 +355,7 @@ fun settingsGroups(
                     "frame_gen", "前端插帧（NPU）",
                     when (s.frameGenMode) { 1 -> "补帧到 60"; 2 -> "2x"; else -> "关闭" },
                     "frame_gen",
-                    hint = "关闭 / 补帧到 60 / 2x（按 A 切换）；补帧到 60 按源帧率自动补齐（如 45→60），2x 为固定倍率（按面板刷新率封顶）；在 Peanuts 进程内 hook Vulkan，Hexagon NPU 生成中间帧；需增强功能 + 自备 Lossless.dll；仅 Peanuts Native 0.2.3+；返回桌面/熄屏自动停",
+                    hint = "关闭 / 补帧到 60 / 2x（按 A 切换）；补帧到 60 按源帧率自动补齐（如 45→60），2x 为固定倍率（按面板刷新率封顶）；在 Peanuts 进程内 hook Vulkan，Hexagon NPU 生成中间帧；需增强功能 + 自备 Lossless.dll；仅 Peanuts Native 0.2.3+；游戏内快速设置切换立即生效（全局开启时关闭态也会预加载 hook 透传）；返回桌面/熄屏自动停",
                     section = "前端插帧（NPU）",
                 ))
                 add(SettingRow(
@@ -373,12 +368,13 @@ fun settingsGroups(
                     "frame_gen_engine", "插帧引擎",
                     FrameGenManager.engineLabel(s.frameGenEngine),
                     "frame_gen_engine",
-                    hint = "${FrameGenManager.engineDesc(s.frameGenEngine)}；按 A 切换（LSFG 3.1 / 4.0）；需增强功能 + 自备 Lossless.dll；下次启动游戏生效",
+                    hint = "${FrameGenManager.engineDesc(s.frameGenEngine)}；按 A 切换（LSFG 3.1 / 4.0）；需增强功能 + 自备 Lossless.dll；游戏内立即切换（有短暂重建），也可在快速设置里切换；游戏外修改下次启动生效",
                 ))
                 add(SettingRow(
-                    "perf_hud", "性能监控 HUD", "打开快速设置面板", "perf_hud",
-                    hint = "开关、透明度、栏位与布局；也可随时按右背键 M2",
-                    section = "快捷入口",
+                    "frame_gen_dll", "插帧文件 Lossless.dll",
+                    FrameGenManager.losslessStatusLabel(),
+                    "frame_gen_dll",
+                    hint = "不内置、需自备（版权文件）：按 A 从设备选择 .dll，自动复制到 DroidHand/Lossless.dll（也识别 Download/Lossless.dll）；LSFG 3.1 必需，LSFG 4.0 需支持 LSFG4 的版本；替换后下次启动游戏生效",
                 ))
                 val quickVisibleBase = QuickRowConfig.normalizeOrder(s.quickRowOrder)
                     .count { it !in s.quickRowHidden && it !in QuickRowConfig.STREAM_ONLY_IDS }
@@ -388,19 +384,52 @@ fun settingsGroups(
                     "quick_layout", "快速设置项目",
                     "显示 $quickVisibleBase 项" + (if (quickVisibleStream > quickVisibleBase) " · 串流 $quickVisibleStream 项" else "") + " · 可拖动排序",
                     "quick_layout",
-                    hint = "选择快速设置里显示哪些行（飞行模式 / 性能模式 / 风扇模式 / HUD 开关 / 截屏 / 串流操作），并调整顺序",
+                    hint = "选择快速设置里显示哪些行（返回 / 截屏 / 前端插帧 / 飞行模式 / 性能模式 / 风扇模式 / HUD 开关 / 串流操作），并调整顺序",
+                    section = "快捷入口",
                 ))
-                val quickCustom = if (s.quickComboKeys.isEmpty()) "自定义未设置"
-                else "自定义：${QuickCombo.format(s.quickComboKeys)}"
                 add(SettingRow(
-                    "quick_combo", "呼出快速设置", "M2 · $quickCustom", "quick_combo",
-                    hint = "同时按自定义组合键可呼出快速设置面板（需开启无障碍服务）；设置后 M2 恢复原键值；按 A 录制 / 修改",
+                    "perf_hud", "性能监控 HUD", "打开快速设置面板", "perf_hud",
+                    hint = "开关、透明度、栏位与布局；也可随时按右背键 M2",
                 ))
-                val steamCustom = if (s.steamComboKeys.isEmpty()) "自定义未设置"
-                else "自定义：${QuickCombo.format(s.steamComboKeys)}"
+                val backSlots = app.droidhand.launcher.data.ShortcutSlots.backSlots
+                val boundBack = backSlots.count {
+                    s.shortcutAction(it) != app.droidhand.launcher.data.ShortcutActions.NONE
+                }
                 add(SettingRow(
-                    "steam_combo", "呼出 Steam 菜单", "M1 · $steamCustom", "steam_combo",
-                    hint = "仅 Moonlight 串流中生效；设置后 M1 恢复原键值；按 A 录制 / 修改",
+                    "shortcut_keymap", "背键映射",
+                    if (boundBack == 0) "未设置（透传）" else "已设置 $boundBack / ${backSlots.size}",
+                    "shortcut_keymap",
+                    hint = "按 A 打开背键映射：左侧选映射键/手势（M1 短按/双击/长按、M2 双击/长按），右侧选映射目标动作；未设置时按键透传给游戏/宿主；M2 单击固定打开快速设置",
+                    section = "快捷按键",
+                ))
+                add(SettingRow(
+                    "combo1_keys", "组合键 1 按键",
+                    if (s.comboKeys1.isEmpty()) "未录制" else QuickCombo.format(s.comboKeys1),
+                    "combo1_keys",
+                    hint = "按 A 录制 2~3 个键作为自定义组合键（默认未设置）",
+                    section = "自定义组合键",
+                ))
+                val a1 = s.shortcutAction(app.droidhand.launcher.data.ShortcutSlots.COMBO1)
+                add(SettingRow(
+                    "shortcut_combo1", "组合键 1 动作",
+                    if (a1 == app.droidhand.launcher.data.ShortcutActions.NONE) "未设置"
+                    else app.droidhand.launcher.data.ShortcutActions.label(a1),
+                    "shortcut_combo1",
+                    hint = "按 A 选择组合键 1 触发的动作",
+                ))
+                add(SettingRow(
+                    "combo2_keys", "组合键 2 按键",
+                    if (s.comboKeys2.isEmpty()) "未录制" else QuickCombo.format(s.comboKeys2),
+                    "combo2_keys",
+                    hint = "按 A 录制 2~3 个键作为自定义组合键（默认未设置）",
+                ))
+                val a2 = s.shortcutAction(app.droidhand.launcher.data.ShortcutSlots.COMBO2)
+                add(SettingRow(
+                    "shortcut_combo2", "组合键 2 动作",
+                    if (a2 == app.droidhand.launcher.data.ShortcutActions.NONE) "未设置"
+                    else app.droidhand.launcher.data.ShortcutActions.label(a2),
+                    "shortcut_combo2",
+                    hint = "按 A 选择组合键 2 触发的动作",
                 ))
                 add(SettingRow(
                     "back_shot", "双击 BACK 截图", if (s.backShot) "开" else "关", "back_shot",
@@ -453,14 +482,8 @@ fun SettingsScreen(
     val state = rememberLazyListState()
     val rule = dhRule(c)
     val pageBg = dhPageBg(c)
-    // 选中卡片的描边是静态渐变（左粉紫 / 上偏粉 / 右下偏蓝），不是主页那种转圈扫光。
-    val cardEdge = remember(c.dark) {
-        Brush.linearGradient(
-            colors = if (c.dark) listOf(Color(0xFF9E7BD6), Color(0xFFC28FB4), Color(0xFF4E86E8)) else CARD_EDGE,
-            start = Offset(0f, 100f * 1.26f),
-            end = Offset(1052f, 20f),
-        )
-    }
+    // 选中卡片描边：统一使用全局焦点扫光渐变（蓝 → 紫），与其它弹层/列表焦点一致。
+    val cardEdge = remember { Brush.linearGradient(colors = DFocus.sweep, start = Offset(0f, 100f * 1.26f), end = Offset(1052f, 20f)) }
     // 底部提示条固定 112 高（线 1 + 内容 111），字号 32sp 在 1080 屏上约合墨迹 30。
     val hints = if (level == 0) {
         listOf(
@@ -518,7 +541,7 @@ fun SettingsScreen(
             ) {
                 Glyph(Glyph.GEAR, c.text, 47.dp)
                 Spacer(Modifier.width(17.dp))
-                Text("系统设置", color = c.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                Text("系统设置", color = c.text, fontSize = DType.display, fontWeight = FontWeight.Bold)
             }
             if (level == 1) {
                 // 触摸入口：手柄按 B 回分类，这里给触摸用户一个等价按钮。
@@ -532,7 +555,7 @@ fun SettingsScreen(
                         .clickable { onBackToGroups() }
                         .padding(horizontal = 24.dp, vertical = 8.dp)
                 ) {
-                    Text("‹ 返回分类", color = c.text, fontSize = 24.sp)
+                    Text("‹ 返回分类", color = c.text, fontSize = DType.body)
                 }
             }
         }
@@ -566,7 +589,7 @@ fun SettingsScreen(
                             if (on) {
                                 Box(
                                     Modifier.width(NAV_BAR_W).height(NAV_BAR_H)
-                                        .clip(RoundedCornerShape(3.dp)).background(NAV_SEL_BAR)
+                                        .clip(RoundedCornerShape(3.dp)).background(c.name)
                                 )
                                 Spacer(Modifier.width(NAV_TEXT_X - NAV_BAR_X - NAV_BAR_W))
                             } else {
@@ -575,7 +598,7 @@ fun SettingsScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     g.title,
-                                    color = if (on) NAV_SEL_TEXT else c.text,
+                                    color = if (on) c.name else c.text,
                                     fontSize = 31.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -583,7 +606,7 @@ fun SettingsScreen(
                                 if (g.subtitle.isNotBlank()) {
                                     Text(
                                         g.subtitle,
-                                        color = if (on) NAV_SEL_TEXT.copy(alpha = 0.78f) else c.sub,
+                                        color = if (on) c.name.copy(alpha = 0.78f) else c.sub,
                                         fontSize = 19.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -611,7 +634,11 @@ fun SettingsScreen(
                 )
             ) {
                 items(rows.size) { i ->
-                    val r = rows[i]
+                    val raw = rows[i]
+                    // Lossless.dll 状态实时读取，导入后立即刷新（不依赖设置分组缓存）。
+                    val r = if (raw.action == "frame_gen_dll") {
+                        raw.copy(value = FrameGenManager.losslessStatusLabel())
+                    } else raw
                     val isSel = i == rowIndex && level == 1
                     val rowH = rowHeight(r, density.fontScale)
                     Column(Modifier.fillMaxWidth()) {
@@ -623,13 +650,13 @@ fun SettingsScreen(
                             ) {
                                 Box(Modifier.width(6.dp).height(30.dp).background(c.text))
                                 Spacer(Modifier.width(14.dp))
-                                Text(r.section, color = c.text, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+                                Text(r.section, color = c.text, fontSize = DType.titleSm, fontWeight = FontWeight.Medium)
                             }
                         }
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(rowH)
+                                .then(if (r.hint == null) Modifier.height(rowH) else Modifier.heightIn(min = rowH))
                                 .drawBehind {
                                     // 先画行线（选中行会被卡片盖住），再画选中卡片：
                                     // 卡片包住整行（含说明），上下各留 3 压住相邻行线；
@@ -673,31 +700,15 @@ fun SettingsScreen(
                                     Text(
                                         r.label,
                                         color = if (r.danger) danger(c) else c.text,
-                                        fontSize = 32.sp,
+                                        fontSize = DType.title,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Spacer(Modifier.width(18.dp))
                                     if (r.isSwitch && (r.value == "开" || r.value == "关")) {
-                                        // 开关 74×41：开 = 蓝底白钮在右，关 = 灰底白钮在左
-                                        val on = r.value == "开"
-                                        Box(
-                                            Modifier
-                                                .width(TOGGLE_W)
-                                                .height(TOGGLE_H)
-                                                .clip(RoundedCornerShape(TOGGLE_H / 2))
-                                                .background(if (on) if (c.dark) DhBlueDark else TOGGLE_ON else dhToggleOff(c)),
-                                            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart
-                                        ) {
-                                            Box(
-                                                Modifier
-                                                    .padding(horizontal = 4.dp)
-                                                    .size(33.dp)
-                                                    .clip(RoundedCornerShape(17.dp))
-                                                    .background(Color.White)
-                                            )
-                                        }
+                                        // 统一开关 DhSwitch（74×41，33dp 圆钮）。
+                                        DhSwitch(on = r.value == "开", width = TOGGLE_W, height = TOGGLE_H)
                                     } else if (r.value != null || !r.info) {
                                         if (r.value != null) {
                                             Text(
@@ -730,13 +741,11 @@ fun SettingsScreen(
                                     Text(
                                         r.hint,
                                         color = c.sub,
-                                        fontSize = 24.sp,
+                                        fontSize = DType.body,
                                         lineHeight = 32.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .padding(start = ROW_PAD_START, end = ROW_PAD_END)
-                                            .padding(top = 2.dp, bottom = 4.dp)
+                                            .padding(top = 2.dp, bottom = 12.dp)
                                     )
                                 }
                             }
@@ -808,4 +817,6 @@ private suspend fun revealSelectedRow(
         }
         state.animateScrollBy(delta.toFloat())
     }
+    // 从测试页等页面返回时选中行可能离原位置很远，3 次小步估算不足以追上，直接滚到该行。
+    state.animateScrollToItem(target)
 }

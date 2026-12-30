@@ -52,10 +52,9 @@ import java.io.File
 private val Ink: Color @Composable get() = LocalDroidHand.current.text
 private val SubInk: Color @Composable get() = LocalDroidHand.current.sub
 private val Line: Color @Composable get() = LocalDroidHand.current.divider
-private val PageBg: Color @Composable get() = LocalDroidHand.current.surface
+private val PageBg: Color @Composable get() = LocalDroidHand.current.bg
 private val Card: Color @Composable get() = LocalDroidHand.current.surface
-private val Highlight: Color @Composable get() =
-    if (LocalDroidHand.current.dark) Color(0xFF2A3B52) else Color(0xFFDCEBFB)
+private val Highlight: Color @Composable get() = LocalDroidHand.current.selectFill
 private val Chevron: Color @Composable get() = LocalDroidHand.current.sub
 
 /** The two rows, top to bottom: add/remove home, open 软件信息. */
@@ -87,7 +86,7 @@ fun PinToHomeScreen(
                 Text(
                     item.name,
                     color = Ink,
-                    fontSize = 40.sp,
+                    fontSize = DType.display,
                     fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -142,28 +141,29 @@ fun PinToHomeScreen(
             }
         }
 
-        // Bottom-right key hints, drawn in this page's own ink colours.
-        Row(
-            Modifier.align(Alignment.BottomEnd).padding(end = 75.dp, bottom = 36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(36.dp)
-        ) {
-            PadKey("B", "返回", onClick = onBack)
-            PadKey("A", "确定", onClick = onConfirm)
-        }
+        // 统一底部键位提示（KeyHint/HintRow）。
+        HintRow(
+            hints = listOf(
+                HintAction("B", "返回", onClick = onBack),
+                HintAction("A", "确定", onClick = onConfirm),
+            ),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 75.dp, bottom = 36.dp),
+            gap = 36.dp,
+        )
     }
 }
 
 /** 尚未加入主页时显示的虚线方块占位图标。 */
 @Composable
 private fun DashedTileIcon() {
+    val chevron = Chevron
     Box(
         Modifier
             .size(40.dp)
             .drawBehind {
                 val stroke = 2.5f
                 drawRoundRect(
-                    color = Color(0xFF9A9A9A),
+                    color = chevron,
                     topLeft = Offset(stroke, stroke),
                     size = Size(size.width - stroke * 2, size.height - stroke * 2),
                     cornerRadius = CornerRadius(10.dp.toPx()),
@@ -283,30 +283,5 @@ private fun SoftwareCard(item: LibItem, cover: String? = null) {
                 )
             }
         }
-    }
-}
-
-/** 带字母的深色圆形按键 + 文字说明。 */
-@Composable
-private fun PadKey(letter: String, label: String, onClick: (() -> Unit)? = null) {
-    Row(
-        modifier = Modifier.then(
-            if (onClick != null) {
-                Modifier
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            } else Modifier
-        ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(46.dp).clip(CircleShape).background(Ink),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(letter, color = Card, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(label, color = Ink, fontSize = 26.sp)
     }
 }

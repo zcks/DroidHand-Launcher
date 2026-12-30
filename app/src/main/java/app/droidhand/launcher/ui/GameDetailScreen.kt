@@ -52,6 +52,7 @@ fun GameDetailScreen(
     hostLabel: String = entry.host.label,
 ) {
     val c = LocalDroidHand.current
+    val angle = sweepAngle()
     val state = rememberLazyListState()
     LaunchedEffect(selected, parts.size) {
         if (parts.isNotEmpty()) {
@@ -90,7 +91,7 @@ fun GameDetailScreen(
                 Text(
                     entry.name,
                     color = c.text,
-                    fontSize = 40.sp,
+                    fontSize = DType.display,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -109,7 +110,7 @@ fun GameDetailScreen(
                     sizeText(entry.sizeBytes),
                 )
                 for (f in facts) {
-                    Text(f, color = c.sub, fontSize = 22.sp)
+                    Text(f, color = c.sub, fontSize = DType.bodySm)
                     Spacer(Modifier.height(6.dp))
                 }
             }
@@ -118,23 +119,22 @@ fun GameDetailScreen(
         Text(
             "这个游戏有 ${parts.size} 个包（含容器内与零散文件）",
             color = c.sub,
-            fontSize = 22.sp,
+            fontSize = DType.bodySm,
             modifier = Modifier.padding(start = 64.dp, bottom = 8.dp)
         )
 
         if (parts.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text(
-                    when {
-                        scanning -> "正在读取包信息…"
-                        entry.path.lowercase().endsWith(".nsp") ->
-                            "零售 .nsp：包表在加密区里，本地读不出来（游戏能玩，只是列不出更新和 DLC）"
-                        else -> "读不出包信息"
-                    },
-                    color = c.sub,
-                    fontSize = 24.sp
-                )
-            }
+            DhEmptyState(
+                title = when {
+                    scanning -> "正在读取包信息…"
+                    entry.path.lowercase().endsWith(".nsp") -> "零售 .nsp：包表读不出来"
+                    else -> "读不出包信息"
+                },
+                message = if (!scanning && entry.path.lowercase().endsWith(".nsp"))
+                    "包表在加密区里，本地读不出来（游戏能玩，只是列不出更新和 DLC）" else null,
+                glyph = Glyph.BAG,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
         } else {
         LazyColumn(
             state = state,
@@ -148,8 +148,9 @@ fun GameDetailScreen(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(DRadius.m))
                         .background(if (isSel) c.surface else androidx.compose.ui.graphics.Color.Transparent)
+                        .dhSweepBorder(isSel, angle, radius = 12.dp, stroke = 3.dp, inset = 1.dp)
                         .clickable { onSelect(i) }
                         .padding(horizontal = 24.dp, vertical = 12.dp)
                 ) {
@@ -157,7 +158,7 @@ fun GameDetailScreen(
                         Box(
                             Modifier
                                 .width(150.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(DRadius.s))
                                 .background(c.surface)
                                 .padding(vertical = 6.dp),
                             contentAlignment = Alignment.Center
@@ -172,13 +173,13 @@ fun GameDetailScreen(
                         )
                         if (part.standalone) {
                             Spacer(Modifier.width(12.dp))
-                            Text("可独立启动", color = c.sub, fontSize = 18.sp)
+                            Text("可独立启动", color = c.sub, fontSize = DType.caption)
                         }
                         Spacer(Modifier.weight(1f))
                         Text(
                             part.versionText?.let { "v$it" } ?: "—",
                             color = c.text,
-                            fontSize = 22.sp
+                            fontSize = DType.bodySm
                         )
                         Spacer(Modifier.width(40.dp))
                         Text(sizeText(part.size), color = c.sub, fontSize = 20.sp)

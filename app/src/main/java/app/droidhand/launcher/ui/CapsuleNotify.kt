@@ -18,7 +18,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.graphics.toArgb
 import app.droidhand.launcher.R
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.UiIdle
@@ -26,7 +26,7 @@ import kotlin.math.ceil
 import kotlin.math.min
 
 /**
- * DroidHand 的统一轻提示：白色自适应胶囊（替代系统 Toast / 截图通知）。
+ * DroidHand 的统一轻提示：跟随深 / 浅主题与 AMOLED 纯黑的自适应胶囊（替代系统 Toast / 截图通知）。
  *
  * - 宽度随文案自适应：短文案收紧，长文案变长；最大 1200（设计像素），超过自动换两行不截断。
  * - 位置（方案 B，分场景）：
@@ -83,8 +83,8 @@ object CapsuleNotify {
             val iconSz = 34f * s
             val gap = 12f * s
             val maxTextW = MAX_W * s - pad * 2 - iconSz - gap
-            val tf = runCatching { ResourcesCompat.getFont(app, R.font.misans_medium) }
-                .getOrNull() ?: Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            val dh = droidHandColors(st.dark, st.pureBlack)
+            val tf = loadDroidHandTypeface(app, st.fontPath, bold = false)
             val paint36 = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = 36f * s * st.fontScale
                 typeface = tf
@@ -119,8 +119,8 @@ object CapsuleNotify {
                 setPadding(pad.toInt(), 0, pad.toInt(), 0)
                 background = GradientDrawable().apply {
                     cornerRadius = radius
-                    setColor(Color.WHITE)
-                    setStroke((1.5f * s).toInt().coerceAtLeast(1), Color.parseColor("#E3E5E8"))
+                    setColor(dh.surface.toArgb())
+                    setStroke((1.5f * s).toInt().coerceAtLeast(1), dh.divider.toArgb())
                 }
                 elevation = 8f * s
             }
@@ -131,7 +131,7 @@ object CapsuleNotify {
             val tv = TextView(app).apply {
                 text = lines.joinToString("\n")
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, tp)
-                setTextColor(Color.rgb(40, 40, 40))
+                setTextColor(dh.text.toArgb())
                 typeface = tf
                 includeFontPadding = false
                 maxLines = lineCount

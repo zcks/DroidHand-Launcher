@@ -28,6 +28,8 @@ import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.ui.DroidHandDensity
 import app.droidhand.launcher.ui.DroidHandTheme
 import app.droidhand.launcher.ui.GlobalQuickPanel
+import app.droidhand.launcher.ui.VolumeHud
+import app.droidhand.launcher.ui.VolumeKeys
 import java.io.File
 
 /** 全局面板自己处理的按键范围（Activity 兜底与 GlobalQuickPanel 共用）。 */
@@ -193,12 +195,16 @@ class QuickPanelActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        VolumeKeys.cancelRepeat()
         UiIdle.setQuickPanelVisible(false)
         super.onPause()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         UiIdle.poke()
+        if (VolumeKeys.isVolumeKey(event.keyCode)) {
+            if (VolumeKeys.handle(this, event)) return true
+        }
         // 背键呼出面板时按键还按着，系统随后生成的重复 DOWN 不能当成新的按键：
         // 否则面板刚 onCreate 就被重复的 BACK 关掉（表现为「呼出闪退」）。
         // 滑条按住调节由面板自己的 ticker 驱动，也不依赖系统重复事件。
@@ -245,6 +251,8 @@ class QuickPanelActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        VolumeKeys.cancelRepeat()
+        VolumeHud.dismissOwnedBy(this)
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         screenReceiver = null
         UiIdle.setQuickPanelVisible(false)

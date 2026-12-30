@@ -38,7 +38,6 @@ private val CARD_H = 118.dp       // 118 + 6dp 描边居中 → 外沿 124
 private val CARD_INSET = 3.dp     // 描边一半，使外沿与菜单左右齐平
 private val CARD_RADIUS = 19.dp
 private val HINT_H = 49.dp
-private val RULE = Color(0xFF909090)
 
 /**
  * 电源菜单。Level 0 提供 休眠 / 电源选项 / 取消；选择 电源选项 后展开
@@ -48,6 +47,8 @@ private val RULE = Color(0xFF909090)
 @Composable
 fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Unit) {
     val angle = sweepAngle()
+    val c = LocalDroidHand.current
+    val rule = c.dividerStrong
     val rows = if (level == 0) {
         listOf(
             PowerRow("sleep", "休眠"),
@@ -66,7 +67,7 @@ fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Uni
 
     Box(
         // 遮罩四角 RGB(27,24,27)：0xE6050505 (alpha .9) 叠在 235 背景上 ≈ 27
-        Modifier.fillMaxSize().background(Color(0xE6050505)).blockTouches(),
+        Modifier.fillMaxSize().background(c.bg.copy(alpha = 0.96f)).blockTouches(),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -74,7 +75,7 @@ fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Uni
                 .width(MENU_W)
                 // 菜单最上一条分隔线
                 .drawBehind {
-                    drawLine(RULE, Offset(0f, 0.5f), Offset(size.width, 0.5f), 1.dp.toPx())
+                    drawLine(rule, Offset(0f, 0.5f), Offset(size.width, 0.5f), 1.dp.toPx())
                 }
         ) {
             rows.forEachIndexed { i, r ->
@@ -90,7 +91,7 @@ fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Uni
                                 val cardW = size.width - 2 * inset
                                 val top = (size.height - cardH) / 2f
                                 drawRoundRect(
-                                    Color(0xFF0A0A0A),
+                                    c.surface,
                                     topLeft = Offset(inset, top),
                                     size = Size(cardW, cardH),
                                     cornerRadius = CornerRadius(CARD_RADIUS.toPx())
@@ -105,7 +106,7 @@ fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Uni
                             }
                             // 行间分隔线：1px #909090，通栏
                             drawLine(
-                                RULE,
+                                rule,
                                 Offset(0f, size.height - 0.5f),
                                 Offset(size.width, size.height - 0.5f),
                                 1.dp.toPx()
@@ -121,12 +122,12 @@ fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Uni
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (r.id == "sleep") {
-                            Glyph(Glyph.POWER, Color.White, 36.dp) // 电源图标 bbox 36×39
+                            Glyph(Glyph.POWER, c.text, 36.dp) // 电源图标 bbox 36×39
                             Spacer(Modifier.width(22.dp))
                         }
                         Text(
                             r.label,
-                            color = Color.White,
+                            color = c.text,
                             fontSize = 34.sp,
                             fontWeight = FontWeight.Normal
                         )
@@ -141,10 +142,10 @@ fun PowerMenu(level: Int, index: Int, onPick: (Int) -> Unit, onCancel: () -> Uni
                             .padding(horizontal = 31.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        Text(r.hint, color = LocalDroidHand.current.sub, fontSize = 24.sp)
+                        Text(r.hint, color = c.sub, fontSize = DType.body)
                     }
                     // 该带的底部分隔线
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(RULE))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(rule))
                 }
             }
         }

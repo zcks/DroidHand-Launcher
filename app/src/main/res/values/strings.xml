@@ -2,5 +2,5 @@
 <resources>
     <!-- 正式版显示名 -->
     <string name="app_name">DroidHand</string>
-    <string name="accessibility_desc">DroidHand 背键（M1/M2）与串流状态识别服务</string>
+    <string name="accessibility_desc">DroidHand 背键（M1/M2）、全局按键（返回 / 截图 / 音量 HUD）与串流状态识别服务</string>
 </resources>

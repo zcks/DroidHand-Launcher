@@ -5,9 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,8 +33,7 @@ import app.droidhand.launcher.data.StorageUsage
  *
  * 纯展示、不处理硬件按键：▲▼ 选行 / A 清理 / B 关闭由 App.kt 的 dispatchKey 处理；
  * 本组件只把点按/确认回调 [onPick]、关闭回调 [onClose] 交给调用方，
- * 是否可清、清哪一项由调用方决定。视觉与 InfoOverlays 里的弹层一致：
- * 全屏 0xCC000000 遮罩 + blockTouches() + 居中圆角卡片（1240 宽、22 圆角、24 内边距）。
+ * 是否可清、清哪一项由调用方决定。
  */
 @Composable
 fun StorageSheet(
@@ -57,10 +55,14 @@ fun StorageSheet(
         0f
     }
 
-    SheetShell {
+    DialogShell(
+        width = DWidth.sheet,
+        outerPadding = 70.dp,
+        contentPadding = PaddingValues(24.dp),
+    ) {
         // 标题 + 右侧内部存储摘要。
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text("存储与数据", color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium)
+            Text("存储与数据", color = c.text, fontSize = DType.title, fontWeight = FontWeight.Medium)
             Spacer(Modifier.weight(1f))
             Text("内部存储", color = c.sub, fontSize = 20.sp)
             Spacer(Modifier.width(12.dp))
@@ -73,23 +75,13 @@ fun StorageSheet(
         }
         Spacer(Modifier.height(14.dp))
 
-        // 已用占比条：高 8dp、圆角 4dp，轨道 divider、填充 name。
-        Box(
-            Modifier.fillMaxWidth().height(8.dp)
-                .clip(RoundedCornerShape(4.dp)).background(c.divider),
-        ) {
-            if (usedFrac > 0f) {
-                Box(
-                    Modifier.fillMaxWidth(usedFrac).height(8.dp)
-                        .clip(RoundedCornerShape(4.dp)).background(c.name),
-                )
-            }
-        }
+        // 已用占比条。
+        DhProgress(progress = usedFrac, modifier = Modifier.fillMaxWidth(), height = 8.dp)
         Spacer(Modifier.height(8.dp))
         Text(
             "整机已用含系统和其他应用；游戏文件占 ${StorageUsage.fmtBytes(report.romBytes)}（${report.romCount} 款），下方为启动器自身数据与缓存",
             color = c.sub,
-            fontSize = 18.sp,
+            fontSize = DType.caption,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -124,27 +116,6 @@ fun StorageSheet(
     }
 }
 
-/** 本文件的弹层外壳：与 InfoOverlays.OverlayCard 同款（那个是 private，不能跨文件调用）。 */
-@Composable
-private fun SheetShell(content: @Composable () -> Unit) {
-    val c = LocalDroidHand.current
-    Box(
-        Modifier.fillMaxSize().background(Color(0xCC000000)).blockTouches().padding(70.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier
-                .width(1240.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(c.bg)
-                .border(1.dp, c.divider, RoundedCornerShape(22.dp))
-                .padding(24.dp),
-        ) {
-            content()
-        }
-    }
-}
-
 /** 一行：左标题 25sp Medium + 下方 detail 18sp sub；右大小 26sp Medium + 胶囊标签。 */
 @Composable
 private fun StorageRow(
@@ -153,49 +124,36 @@ private fun StorageRow(
     onClick: () -> Unit,
 ) {
     val c = LocalDroidHand.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            // 58dp 是基准行高；字体缩放拉大时按内容长高，仍能一屏放下。
-            .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(c.surface)
-            .then(if (selected) Modifier.background(c.name.copy(alpha = 0.12f)) else Modifier)
-            .then(if (selected) Modifier.border(2.dp, c.name, RoundedCornerShape(12.dp)) else Modifier)
-            .clickable { onClick() }
-            .padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                item.title,
-                color = c.text,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                item.detail,
-                color = c.sub,
-                fontSize = 18.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(16.dp))
-        Text(
-            StorageUsage.fmtBytes(item.bytes),
-            color = c.text,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            modifier = Modifier.width(150.dp),
-        )
-        Spacer(Modifier.width(14.dp))
-        StorageTag(clearable = item.clearable)
-    }
+    // 58dp 是基准行高；字体缩放拉大时按内容长高，仍能一屏放下。
+    DhRow(
+        label = item.title,
+        subtitle = item.detail,
+        selected = selected,
+        angle = 0f,
+        height = null,
+        labelSize = 25.sp,
+        valueSize = 26.sp,
+        selectedBg = c.selectFill,
+        rowBg = c.bg,
+        horizontalPadding = 18.dp,
+        modifier = Modifier.heightIn(min = 58.dp),
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    StorageUsage.fmtBytes(item.bytes),
+                    color = c.text,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    modifier = Modifier.width(150.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                StorageTag(clearable = item.clearable)
+            }
+        },
+        onClick = onClick,
+    )
 }
 
 /** 行尾标签：可清理 = 蓝色胶囊「可清理」；不可清理 = 灰色「仅统计」，宽度一致让大小列对齐。 */
@@ -203,28 +161,18 @@ private fun StorageRow(
 private fun StorageTag(clearable: Boolean) {
     val c = LocalDroidHand.current
     if (clearable) {
-        Box(
-            Modifier.height(30.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(c.name.copy(alpha = 0.14f))
-                .border(1.dp, c.name.copy(alpha = 0.6f), RoundedCornerShape(15.dp))
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "可清理",
-                color = c.name,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
+        DhTag(
+            text = "可清理",
+            fg = c.name,
+            bg = c.name.copy(alpha = 0.14f),
+            fontSize = 17.sp,
+        )
     } else {
-        Box(
-            Modifier.height(30.dp).padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("仅统计", color = c.sub, fontSize = 17.sp, maxLines = 1)
-        }
+        DhTag(
+            text = "仅统计",
+            fg = c.sub,
+            bg = c.chipBg,
+            fontSize = 17.sp,
+        )
     }
 }

@@ -2,8 +2,6 @@ package app.droidhand.launcher.data
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.os.Build
 import android.os.SystemClock
 import app.droidhand.launcher.MainActivity
 import app.droidhand.launcher.SessionConflictActivity
@@ -51,23 +49,28 @@ object SessionConflict {
     fun isHostPackage(pkg: String): Boolean =
         Host.ALL.any { pkg in it.packages } || SteamList.isHostPackage(pkg) || MoonlightList.isHostPackage(pkg)
 
-    private fun isGameLikePackage(ctx: Context, pkg: String): Boolean {
-        if (isHostPackage(pkg)) return true
-        return try {
-            val ai = ctx.packageManager.getApplicationInfo(pkg, 0)
-            (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
-                (Build.VERSION.SDK_INT >= 26 && ai.category == ApplicationInfo.CATEGORY_GAME)
-        } catch (_: Exception) {
-            false
-        }
-    }
-
     private fun appLabel(ctx: Context, pkg: String): String = try {
         val pm = ctx.packageManager
         val ai = pm.getApplicationInfo(pkg, 0)
         pm.getApplicationLabel(ai).toString().ifBlank { pkg }
     } catch (_: Exception) {
         pkg
+    }
+
+    /**
+     * 当前有效的「正在游玩」记录：只有宿主 / 模拟器包（Peanuts / Banana / Eden / DroidDeck / Moonlight）
+     * 才算占着一局。普通安卓应用和普通安卓游戏（如 UU 加速器这类后台辅助工具）不参与单局限制，
+     * 旧记录里误记的也直接清掉，避免打开宿主时误弹冲突提示。
+     */
+    fun activeRunning(ctx: Context): Running? {
+        val run = Store.runningOrNull() ?: return null
+        if (run.pkgs.none { isHostPackage(it) }) {
+            Store.clearRunning()
+            Liveness.observed.value = false
+            KeyLog.write("session stale non-host run cleared: key=${run.key} pkgs=${run.pkgs}")
+            return null
+        }
+        return run
     }
 
     /** 无障碍服务收到前台窗口变化时调用（主线程）。 */
@@ -77,9 +80,9 @@ object SessionConflict {
         val now = SystemClock.elapsedRealtime()
         if (now < ownUntil && pkg in ownPkgs) return
         if (now - lastPromptAt < 1_500L) return
-        if (!isGameLikePackage(ctx, pkg)) return
+        if (!isHostPackage(pkg)) return
         Store.ensureInit(ctx)
-        val run = Store.runningOrNull() ?: return
+        val run = activeRunning(ctx) ?: return
         if (pkg in run.pkgs) return
         val oldName = run.label.ifBlank { "当前游戏" }
         val newName = appLabel(ctx, pkg)

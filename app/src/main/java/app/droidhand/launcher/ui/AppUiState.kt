@@ -144,13 +144,6 @@ internal class HostUiState(initialHosts: List<Host>) {
     val moonBackPage = mutableStateOf(Page.HOSTS)
 }
 
-/**
- * 顶层「叶子弹层」（确认框 / 通知 / 关于）的收敛状态。
- *
- * 同一时刻只有一个叶子弹层占最上层，所以收进 sealed 接口：5 张清单不再逐个核对
- * 布尔量，而是核对每个变体在 dispatchKey 有独占分支、slot 出现在 modalUpNow /
- * BackHandler / overlaysGone。其余弹层（软件信息、更新、设置类等）后续按层并入。
- */
 /** 单局拦截确认框的目标：游戏 / App（含 DroidDeck、Moonlight 串流、其他模拟器）/ Moonlight 主机串流。 */
 internal sealed interface SwitchTarget {
     val key: String
@@ -180,8 +173,26 @@ internal sealed interface SwitchTarget {
         override val name: String get() = host.label
         override val kindLabel: String get() = "Moonlight 串流"
     }
+
+    /** 安卓应用快捷方式（长按应用图标的打开项）：按应用 key 与单局归属判断。 */
+    data class AppShortcut(
+        val app: AppInfo,
+        val shortcutId: String,
+        val shortcutName: String,
+    ) : SwitchTarget {
+        override val key: String get() = app.key
+        override val name: String get() = app.label
+        override val kindLabel: String get() = "快捷方式 · $shortcutName"
+    }
 }
 
+/**
+ * 顶层「叶子弹层」（确认框 / 通知 / 关于）的收敛状态。
+ *
+ * 同一时刻只有一个叶子弹层占最上层，所以收进 sealed 接口：5 张清单不再逐个核对
+ * 布尔量，而是核对每个变体在 dispatchKey 有独占分支、slot 出现在 modalUpNow /
+ * BackHandler / overlaysGone。其余弹层（软件信息、更新、设置类等）后续按层并入。
+ */
 internal sealed interface OverlayState {
     /** 主页 → X：关闭正在运行软件的确认框。 */
     data class CloseConfirm(val index: Int = 1) : OverlayState
@@ -275,6 +286,16 @@ internal sealed interface OverlayState {
     ) : OverlayState
     /** 快速设置项目配置弹层（显示/隐藏 + 排序）。 */
     data class QuickLayout(val index: Int = 0) : OverlayState
+    /** 主题壁纸选择弹层：0 无 / 1..4 内置原创 / 5 从相册选择。 */
+    data class WallpaperPick(val index: Int = 0) : OverlayState
+    /** 快捷按键动作选择弹层（组合键用）：slot = combo1/combo2 等。 */
+    data class ActionPicker(val slot: String, val index: Int = 0) : OverlayState
+    /** 背键映射弹层：左侧选映射键（M1/M2 手势，keyIdx 对应 ShortcutSlots.backSlots），右侧选动作目标；pane 0=键 1=目标。 */
+    data class KeyMap(
+        val keyIdx: Int = 0,
+        val pane: Int = 0,
+        val actionIdx: Int = 0,
+    ) : OverlayState
     /** 相册大图预览。 */
     data class AlbumViewing(val index: Int, val pickAvatar: Boolean = false) : OverlayState
     /** 相册选项菜单（分享 / 删除 / 取消）；viewing 非空时表示底下保持大图预览，batch 表示多选批量菜单。 */

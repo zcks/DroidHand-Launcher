@@ -1,5 +1,5 @@
 // 版本号只改这一行：未发版期间保持「已发布版本 +1」，发版后才升到再下一个。versionCode 自动推导。
-val appVersion = "0.7.0"
+val appVersion = "0.7.1"
 
 plugins {
     id("com.android.application")
@@ -16,10 +16,10 @@ val appVersionCode: Int = run {
 // 正式 release 签名：沿用 0.4.0 起线上版本使用的同一张证书
 // （SHA-256 537e408373de72685b3a22e819d79701001ad14393b069c9c5bef0fc2bb782d7，CN=Android Debug）。
 // 该证书是已发布版本的升级身份：除全量迁移外不得更换，否则已安装用户无法覆盖升级。
-// 优先读取 ../signing/droidhand-release.keystore，旧目录仅保留 droidhand-debug.keystore 时仍兼容；
+// 优先读取 signing/droidhand-release.keystore（仓库根=工作区根），旧目录仅保留 droidhand-debug.keystore 时仍兼容；
 // 两者都不存在（如别人 clone 仓库）时 release 产出未签名包，debug 回退 Gradle 默认 debug 签名。
-val legacyDebugKeystore = rootProject.file("../signing/droidhand-debug.keystore")
-val releaseKeystore = rootProject.file("../signing/droidhand-release.keystore")
+val legacyDebugKeystore = rootProject.file("signing/droidhand-debug.keystore")
+val releaseKeystore = rootProject.file("signing/droidhand-release.keystore")
 val localSigningKeystore = when {
     releaseKeystore.isFile -> releaseKeystore
     legacyDebugKeystore.isFile -> legacyDebugKeystore

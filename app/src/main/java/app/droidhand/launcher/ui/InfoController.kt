@@ -195,12 +195,14 @@ internal class InfoController(
             if (next == null) m.remove(g.key) else m[g.key] = next.toString()
             s.copy(frameGenModeByGame = m)
         }
+        val live = FrameGenManager.activeGameKey(ctx) == g.key && FrameGenManager.canLiveUpdate(ctx)
+        if (live) scope.launch(Dispatchers.IO) { FrameGenManager.applyLiveConfig(ctx) }
         sfx.play(Slot.MOVE)
         if (next == null) {
             val now = Store.state.value
-            toast(ctx, "前端插帧：已恢复跟随全局（${FrameGenManager.modeLabel(now.frameGenMode)}）")
+            toast(ctx, "前端插帧：已恢复跟随全局（${FrameGenManager.modeLabel(now.frameGenMode)}）" + if (live) "（局内立即生效）" else "")
         } else {
-            toast(ctx, "前端插帧：${FrameGenManager.modeLabel(next)}（该游戏下次启动生效）")
+            toast(ctx, "前端插帧：${FrameGenManager.modeLabel(next)}" + if (live) "（局内立即生效）" else "（该游戏下次启动生效）")
         }
     }
 
@@ -243,10 +245,16 @@ internal class InfoController(
         val cur = overlays.modal.value as? OverlayState.InfoApp ?: return
         val a = cur.app
         sfx.play(Slot.CONFIRM)
-        when (appInfoRows(
+        val row = appInfoRows(
             cur.menu, a, libCtrl.isOnHome(LibItem.App(a)), ctx, Store.state.value, overlays.appSize.value,
             hasCover = Store.state.value.covers.containsKey(a.key)
-        ).getOrNull(index)?.id) {
+        ).getOrNull(index)
+        val rowId = row?.id
+        if (rowId != null && rowId.startsWith("shortcut:")) {
+            launchCtrl.launchAppShortcut(a, rowId.removePrefix("shortcut:"), row.label)
+            return
+        }
+        when (rowId) {
             "open" -> {
                 launchCtrl.launchApp(a)
             }
@@ -344,12 +352,14 @@ internal class InfoController(
             if (next == null) m.remove(g.key) else m[g.key] = next.toString()
             s.copy(frameGenEngineByGame = m)
         }
+        val live = FrameGenManager.activeGameKey(ctx) == g.key && FrameGenManager.canLiveUpdate(ctx)
+        if (live) scope.launch(Dispatchers.IO) { FrameGenManager.applyLiveConfig(ctx) }
         sfx.play(Slot.MOVE)
         if (next == null) {
             val now = Store.state.value
-            toast(ctx, "插帧引擎：已恢复跟随全局（${FrameGenManager.engineLabel(now.frameGenEngine)}）")
+            toast(ctx, "插帧引擎：已恢复跟随全局（${FrameGenManager.engineLabel(now.frameGenEngine)}）" + if (live) "（局内立即生效）" else "")
         } else {
-            toast(ctx, "插帧引擎：${FrameGenManager.engineLabel(next)}（该游戏下次启动生效）")
+            toast(ctx, "插帧引擎：${FrameGenManager.engineLabel(next)}" + if (live) "（局内立即生效）" else "（该游戏下次启动生效）")
         }
     }
 

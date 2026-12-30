@@ -151,7 +151,7 @@ fun LibraryScreen(
                 Text(
                     (if (q.isNotEmpty()) "搜索" else (letter ?: "全部")) + "　${shown.size} 个",
                     color = c.sub,
-                    fontSize = 22.sp
+                    fontSize = DType.bodySm
                 )
             }
             // 排序切换 / 多选模式入口 / 已隐藏项恢复：触屏直接点。
@@ -162,7 +162,7 @@ fun LibraryScreen(
                 HeaderPill("排序：${libSortLabel(settings.libSort)}", c) { onCycleSort() }
                 Spacer(Modifier.width(10.dp))
                 if (selectMode) {
-                    Text("已选 ${selectedKeys.size} 项", color = c.text, fontSize = 22.sp)
+                    Text("已选 ${selectedKeys.size} 项", color = c.text, fontSize = DType.bodySm)
                     Spacer(Modifier.width(12.dp))
                     HeaderPill("完成", c) { onExitSelect() }
                 } else {
@@ -180,19 +180,19 @@ fun LibraryScreen(
             ) {
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(DRadius.l))
                         .background(c.pill)
                         .clickable { onSearch() }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("搜索", color = c.sub, fontSize = 22.sp)
+                    Text("搜索", color = c.sub, fontSize = DType.bodySm)
                     if (q.isNotEmpty()) {
                         Spacer(Modifier.width(10.dp))
                         Text(
                             q,
                             color = c.text,
-                            fontSize = 22.sp,
+                            fontSize = DType.bodySm,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.widthIn(max = 260.dp)
@@ -204,12 +204,12 @@ fun LibraryScreen(
                     Box(
                         Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(DRadius.xl))
                             .background(c.pill)
                             .clickable { onClearSearch() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("×", color = c.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text("×", color = c.text, fontSize = DType.titleSm, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -228,7 +228,7 @@ fun LibraryScreen(
                         Modifier
                             .width(60.dp)
                             .height(LETTER_H)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(DRadius.s))
                             .background(if (active) c.accent else Color.Transparent)
                             .clickable { onLetter(l) },
                         contentAlignment = Alignment.Center
@@ -244,15 +244,15 @@ fun LibraryScreen(
             }
 
             if (shown.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (q.isNotEmpty()) "没有找到匹配「$q」的项目"
-                else if (letter == null) if (tab == LibTab.APPS) "没有可显示的安卓软件" else "这个列表是空的：把游戏放进共享目录 DroidHand（可自建子目录）。"
-                        else "这个字母下没有软件",
-                        color = c.sub,
-                        fontSize = 26.sp
-                    )
-                }
+                DhEmptyState(
+                    title = if (q.isNotEmpty()) "没有找到匹配「$q」的项目"
+                    else if (letter == null) if (tab == LibTab.APPS) "没有可显示的安卓软件" else "这个列表是空的"
+                    else "这个字母下没有软件",
+                    message = if (q.isEmpty() && letter == null && tab != LibTab.APPS)
+                        "把游戏放进共享目录 DroidHand（可自建子目录），放进去就会自动显示。" else null,
+                    glyph = if (tab == LibTab.APPS) Glyph.APP_GRID else Glyph.LIST,
+                    modifier = Modifier.fillMaxSize(),
+                )
             } else {
                 LazyVerticalGrid(
                     state = gridState,
@@ -279,7 +279,7 @@ fun LibraryScreen(
                         }
                         if (hasMoon) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
-                                LibrarySectionHeader("Moonlight 串流", moonCount, Color(0xFF2DBE60), c)
+                                LibrarySectionHeader("Moonlight 串流", moonCount, c.success, c)
                             }
                             items(moonCount) { j ->
                                 val i = localCount + j
@@ -368,7 +368,7 @@ private fun LibrarySectionHeader(title: String, count: Int, dot: Color, c: Droid
     ) {
         Box(Modifier.width(5.dp).height(24.dp).clip(RoundedCornerShape(3.dp)).background(dot))
         Spacer(Modifier.width(10.dp))
-        Text(title, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = c.text, fontSize = DType.body, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(8.dp))
         Text("· $count", color = c.sub, fontSize = 20.sp)
     }
@@ -390,18 +390,11 @@ private fun LibraryGridItem(
     onLongSelect: (LibItem) -> Unit,
     onInfo: (LibItem) -> Unit,
 ) {
+    val angle = sweepAngle()
     Column(
         Modifier
             .clip(RoundedCornerShape(GRID_RADIUS + 8.dp))
-            .border(
-                if (checked) 4.dp else if (selected) 3.dp else 0.dp,
-                when {
-                    checked -> c.accent
-                    selected -> c.ring
-                    else -> Color.Transparent
-                },
-                RoundedCornerShape(GRID_RADIUS + 8.dp)
-            )
+            .dhSweepBorder(selected || checked, angle, radius = GRID_RADIUS + 8.dp, stroke = if (checked) 4.dp else 3.dp, inset = 1.dp)
             .padding(10.dp)
     ) {
         when (item) {
@@ -442,10 +435,10 @@ private fun LibraryGridItem(
             Text(
                 "…",
                 color = c.sub,
-                fontSize = 24.sp,
+                fontSize = DType.body,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(DRadius.s))
                     .clickable { onSelect(index); onInfo(item) }
                     .padding(horizontal = 8.dp)
             )
@@ -521,14 +514,5 @@ private fun AppTile(
 
 @Composable
 private fun HeaderPill(text: String, c: DroidHandColors, onClick: () -> Unit) {
-    Text(
-        text,
-        color = c.text,
-        fontSize = 20.sp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(c.pill)
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    )
+    DhChip(text = text, selected = false, onClick = onClick, fontSize = 20.sp)
 }

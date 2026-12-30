@@ -24,6 +24,8 @@ import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.ui.ConfirmOverlay
 import app.droidhand.launcher.ui.DroidHandDensity
 import app.droidhand.launcher.ui.DroidHandTheme
+import app.droidhand.launcher.ui.VolumeHud
+import app.droidhand.launcher.ui.VolumeKeys
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.math.min
@@ -109,7 +111,7 @@ class SessionConflictActivity : ComponentActivity() {
                     val f = File(filesDir, "fonts/symbols.ttf")
                     if (f.isFile) f.absolutePath else null
                 }
-                DroidHandTheme(settings.dark, settings.fontPath, symbols) {
+                DroidHandTheme(settings.dark, settings.fontPath, symbols, pureBlack = settings.pureBlack) {
                     ConfirmOverlay(
                         title = "同一时间只能游玩一个游戏",
                         message = "正在游玩「$oldName」时打开了「$newName」。同一时间只能运行一个游戏；继续使用「$newName」会结束当前游戏，未保存的进度将丢失。",
@@ -139,6 +141,9 @@ class SessionConflictActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (VolumeKeys.isVolumeKey(event.keyCode)) {
+            if (VolumeKeys.handle(this, event)) return true
+        }
         if (busy.value) return true
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
         val k = event.keyCode
@@ -192,6 +197,8 @@ class SessionConflictActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        VolumeKeys.cancelRepeat()
+        VolumeHud.dismissOwnedBy(this)
         super.onStop()
         if (current === this && visible && !busy.value && !isFinishing && !isDestroyed) {
             KeyLog.write("conflict prompt stop -> finish")

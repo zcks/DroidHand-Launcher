@@ -70,11 +70,11 @@ fun QuickLayoutOverlay(
     var dragFrom by remember { mutableStateOf<Int?>(null) }
     var dragTo by remember { mutableStateOf<Int?>(null) }
     var dragDy by remember { mutableStateOf(0f) }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(DRadius.xl)
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color(0xB3000000))
+            .background(c.scrim)
             .blockTouches(),
         contentAlignment = Alignment.Center,
     ) {
@@ -82,7 +82,7 @@ fun QuickLayoutOverlay(
         // 上下多留 120dp：顶部给常驻的性能 HUD 横条让位（系统悬浮窗始终盖在应用之上）。
         val availH = (maxHeight - 120.dp).coerceAtLeast(240.dp)
         val availW = (maxWidth - 20.dp).coerceAtLeast(360.dp)
-        val panelW = if (availW < 1120.dp) availW else 1120.dp
+        val panelW = if (availW < DWidth.sheet) availW else DWidth.sheet
         Column(
             Modifier
                 .width(panelW)
@@ -104,7 +104,7 @@ fun QuickLayoutOverlay(
                 Text(
                     "恢复默认",
                     color = c.name,
-                    fontSize = 22.sp,
+                    fontSize = DType.bodySm,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onReset() }
@@ -158,7 +158,7 @@ fun QuickLayoutOverlay(
                         val visible = row.id !in hidden
                         val focused = dragFrom == null && index == pos
                         val dragging = dragFrom == pos
-                        val rowShape = RoundedCornerShape(12.dp)
+                        val rowShape = RoundedCornerShape(DRadius.m)
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -213,7 +213,7 @@ fun QuickLayoutOverlay(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (visible) {
-                                        Text("✓", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                        Text("✓", color = c.onAccent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -222,7 +222,7 @@ fun QuickLayoutOverlay(
                                 Text(
                                     row.title,
                                     color = if (visible) c.text else c.sub,
-                                    fontSize = 22.sp,
+                                    fontSize = DType.bodySm,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                 )
@@ -277,8 +277,8 @@ fun QuickLayoutOverlay(
                                 Box(
                                     Modifier
                                         .size(width = 38.dp, height = 30.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .border(1.5.dp, if (dragging) c.name else c.divider, RoundedCornerShape(8.dp)),
+                                        .clip(RoundedCornerShape(DRadius.s))
+                                        .border(1.5.dp, if (dragging) c.name else c.divider, RoundedCornerShape(DRadius.s)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
@@ -312,13 +312,15 @@ fun QuickLayoutOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                OverlayKeyHint("▲▼", "选行", c)
-                OverlayKeyHint("A", "显示/隐藏", c)
-                OverlayKeyHint("◀▶", "上移/下移", c)
-                OverlayKeyHint("X", "恢复默认", c)
-                OverlayKeyHint("B", "返回", c)
+                KeyHint("▲▼", "选行", gap = 18.dp, compact = true)
+                KeyHint("A", "显示/隐藏", gap = 18.dp, compact = true, onClick = {
+                    rows.getOrNull(index)?.let { onToggle(it.id) }
+                })
+                KeyHint("◀▶", "上移/下移", gap = 18.dp, compact = true)
+                KeyHint("X", "恢复默认", gap = 18.dp, compact = true, onClick = onReset)
+                KeyHint("B", "返回", gap = 0.dp, compact = true, onClick = onClose)
                 Spacer(Modifier.weight(1f))
-                Text("至少保留 1 项可见", color = c.sub, fontSize = 18.sp)
+                Text("至少保留 1 项可见", color = c.sub, fontSize = DType.caption)
             }
         }
     }
@@ -327,30 +329,11 @@ fun QuickLayoutOverlay(
 @Composable
 private fun LayoutTag(text: String, c: DroidHandColors, selected: Boolean) {
     val fg = if (selected) c.name else c.sub
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .border(1.dp, fg.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(text, color = fg, fontSize = 14.sp, maxLines = 1)
-    }
-}
-
-@Composable
-private fun OverlayKeyHint(key: String, label: String, c: DroidHandColors) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .height(28.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .border(1.5.dp, c.sub, RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(key, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        }
-        Spacer(Modifier.width(7.dp))
-        Text(label, color = c.sub, fontSize = 18.sp)
-    }
+    DhTag(
+        text = text,
+        fg = fg,
+        bg = fg.copy(alpha = 0.10f),
+        fontSize = 14.sp,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)),
+    )
 }

@@ -1208,7 +1208,7 @@ uint32_t NpuHost::frame(VkCommandBuffer cmd, VkImage source, uint64_t count, uin
     const bool stay = had && planned == 0 && warm && target;
     const bool keep = !stale && buffers && (stay || (asked && service));
     uint32_t shown = 0;
-    bool late = false, ok = true, skipGen = false;
+    bool late = false, ok = true;
     if (had) {
         lsfg_npu_answer a{};
         const double t0 = nowMs();
@@ -1216,31 +1216,10 @@ uint32_t NpuHost::frame(VkCommandBuffer cmd, VkImage source, uint64_t count, uin
         const double joinMs = nowMs() - t0;
         inside_ = false;
         const float mscore = motionScore_.load(std::memory_order_relaxed);
-        if (motionHavePrev_) {
-            // 需要连续多帧高/低才切换：30fps 内容在 60Hz 上会呈现「变化帧/重复帧」交替，
-            // 单帧的 0 分只是重复帧，不能让它立刻把高运动跳过关掉、下一帧又打开。
-            if (mscore >= kMotionSkipOn) {
-                if (motionHighStreak_ < 100) motionHighStreak_++;
-                motionLowStreak_ = 0;
-            } else if (mscore <= kMotionSkipOff) {
-                if (motionLowStreak_ < 100) motionLowStreak_++;
-                motionHighStreak_ = 0;
-            } else {
-                motionHighStreak_ = 0;
-                motionLowStreak_ = 0;
-            }
-            if (!motionSkip_ && motionHighStreak_ >= 3) motionSkip_ = true;
-            else if (motionSkip_ && motionLowStreak_ >= 4) motionSkip_ = false;
-        }
-        skipGen = motionSkip_;
-        if (skipGen != motionSkipLogged_) {
-            motionSkipLogged_ = skipGen;
-            NLOG("LSFG Native: high motion (score %.1f) - %s", mscore,
-                 skipGen ? "skipping generated frames" : "resuming generated frames");
-        }
+        // 高运动跳过已移除：补帧到 60 / 2x 都始终按模式生成帧，快速运动可能出现色块也接受。
         if ((motionLogCount_++ % 240) == 0)
-            NLOG("LSFG Native: motion score %.1f (skip=%d, planned=%u)", mscore, skipGen ? 1 : 0, planned);
-        uint32_t gn = ok && keep && insideAsked_ && a.sets > 0 && !skipGen ? (uint32_t)a.sets : 0;
+            NLOG("LSFG Native: motion score %.1f (skip=0, planned=%u)", mscore, planned);
+        uint32_t gn = ok && keep && insideAsked_ && a.sets > 0 ? (uint32_t)a.sets : 0;
         if (gn > capacity) gn = 0;
         const bool bacBlend = a.bac_ok && hudHold_ && bacVk_.nonQueueReady();
         for (uint32_t g = 0; g < gn; g++) {
@@ -1306,7 +1285,7 @@ uint32_t NpuHost::frame(VkCommandBuffer cmd, VkImage source, uint64_t count, uin
             NLOG("LSFG Native: BacterIA HUD hold resumed (frame %.1f ms, planned %u)",
                  frameIntervalMs_, planned);
         }
-        const bool bacOn = !skipGen && hudHold_ && bacBudget && bacFitsService() && ensureBacNonQueued();
+        const bool bacOn = hudHold_ && bacBudget && bacFitsService() && ensureBacNonQueued();
         if (bacOn) bacVk_.dispatchPackNonQueued(cmd, count, consecutive);
         x_.bac_on = bacOn ? 1 : 0;
         x_.bac_reset = (bacOn && (!bacWasOn_ || !consecutive)) ? 1 : 0;

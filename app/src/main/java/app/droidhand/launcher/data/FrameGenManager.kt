@@ -2,6 +2,7 @@ package app.droidhand.launcher.data
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Environment
 import android.os.Process
 import android.view.Display
 import kotlinx.coroutines.CoroutineScope
@@ -22,12 +23,33 @@ import java.util.Locale
  *  - 预生成 NPU 参数（按「插帧适配画面」预设选 flow 尺寸）；
  *  - 关闭 Peanuts 自带插帧（fg_choice=0）；
  *  - 设置 wrap.<pkg> 与 wrap.<pkg>:game 的 LD_PRELOAD 属性并 force-stop，随后正常启动游戏。
- * 返回桌面 / 熄屏 / 关闭开关时清理 wrap 属性。
+ * 全局开启插帧时，即使某游戏单独设为「关闭」也会预加载 hook（config 写 mult=1 透传），
+ * 让局内快速设置可以随时热切换到 补帧到 60 / 2x；返回桌面 / 熄屏 / 关闭开关时清理 wrap 属性。
  */
 object FrameGenManager {
     private const val TAG = "FrameGenManager"
     const val PEANUTS_PKG = "dev.nxnative.android.peanuts"
     private const val STAGE = "/data/local/tmp/dhfg"
+
+    /** 用户自备的 Lossless.dll 候选路径（与启动准备时的查找顺序一致）。 */
+    fun losslessCandidates(): List<File> = listOf(
+        "/sdcard/DroidHand/Lossless.dll",
+        File(Environment.getExternalStorageDirectory(), "DroidHand/Lossless.dll").absolutePath,
+        "/sdcard/Download/Lossless.dll",
+    ).distinctBy { File(it).absolutePath }.map { File(it) }
+
+    /** 设置里「导入 Lossless.dll」的落盘位置：DroidHand/Lossless.dll。 */
+    fun losslessTarget(): File =
+        File(Environment.getExternalStorageDirectory(), "DroidHand/Lossless.dll")
+
+    fun losslessFound(): File? = losslessCandidates().firstOrNull { it.isFile && it.length() > 0L }
+
+    fun losslessStatusLabel(): String {
+        val f = losslessFound() ?: return "未找到（点 A 导入）"
+        val mb = f.length() / 1048576.0
+        return if (mb >= 0.1) "已找到 · ${String.format(Locale.US, "%.1f", mb)} MB"
+        else "已找到 · ${(f.length() / 1024)} KB"
+    }
 
     /** 「插帧适配画面」预设：只改 flow 运动估算尺寸，不改游戏运行模式或画面分辨率。 */
     data class FlowPreset(val scale: Float, val flowW: Int, val flowH: Int)
@@ -121,8 +143,12 @@ object FrameGenManager {
         val flow = String.format(Locale.US, "flow=%.4f\n", presetFor(preset).scale)
         val model = if (engine == ENGINE_LSFG4) 4 else 3
         val refresh = refreshHz?.let { String.format(Locale.US, "refresh=%.2f\n", it) } ?: ""
-        return (if (mode == 1) "mode=target\ntarget=$TARGET_FPS\n" else "mode=fixed\nmult=2\n") +
-            flow + "model=$model\n" + refresh
+        val modeLine = when (mode) {
+            1 -> "mode=target\ntarget=$TARGET_FPS\n"
+            0 -> "mode=fixed\nmult=1\n"
+            else -> "mode=fixed\nmult=2\n"
+        }
+        return modeLine + flow + "model=$model\n" + refresh
     }
 
     /** 当前默认显示屏刷新率（Hz）；拿不到时退回 120。 */
@@ -188,6 +214,11 @@ object FrameGenManager {
     @Volatile private var multiplier = 2
     @Volatile private var prepared = false
     @Volatile private var appCtx: Context? = null
+    @Volatile private var lastGameKey: String? = null
+    @Volatile private var lastEffectivePreset = 0
+    @Volatile private var lastRefreshHz = 120f
+    @Volatile private var lastPresetKnown = false
+    @Volatile private var sessionActive = false
     /** 每次 prepare / 清理会话的代号：旧 stop 的异步清理不能清掉后一次 prepare 新设的 wrap。 */
     @Volatile private var sessionGen = 0L
     private val lock = Any()
@@ -231,14 +262,20 @@ object FrameGenManager {
     }
 
     /** 启动前在 IO 线程调用。返回是否已准备好注入。 */
+    /** 是否需要在本次启动预加载 hook：当前生效模式开启，或全局开启（游戏单独设了关闭也要预加载以便局内热切回开启）。 */
+    fun shouldPrepare(packages: List<String>, gameKey: String?, s: Settings = Store.state.value): Boolean {
+        if (!supports(packages)) return false
+        return resolveMode(s, gameKey) != 0 || s.frameGenMode.coerceIn(0, 2) != 0
+    }
+
     fun prepareForLaunch(ctx: Context, packages: List<String>, titleId: String?, gameKey: String? = null): Boolean {
         val s = Store.state.value
         val mode = resolveMode(s, gameKey)
         val engine = resolveEngine(s, gameKey)
-        if (mode == 0) return false
         if (!supports(packages)) return false
+        if (!shouldPrepare(packages, gameKey, s)) return false
         if (!RootEnhance.active()) {
-            KeyLog.write("fg skip: enhanced mode not active")
+            if (mode != 0) KeyLog.write("fg skip: enhanced mode not active")
             return false
         }
         val app = ctx.applicationContext
@@ -336,6 +373,13 @@ object FrameGenManager {
                 }.getOrDefault(false)
                 if (lsfg4Ready) {
                     KeyLog.write("fg engine=LSFG4 (GPU) preset=$preset flow=${flow.flowW}x${flow.flowH}, skip NPU prepare")
+                    // 仍准备 NPU 参数：局内从 4.0 切回 3.1 时直接可用。
+                    val liveNpuRc = runCatching {
+                        FrameGenNative.nativePrepareNpu(
+                            "$STAGE/npu", "$STAGE/npu/params", "$STAGE/Lossless.dll", flow.flowW, flow.flowH,
+                        )
+                    }.getOrDefault(-1)
+                    KeyLog.write("fg npu prepare for live switch rc=$liveNpuRc preset=$preset flow=${flow.flowW}x${flow.flowH}")
                 } else {
                     if (engine == ENGINE_LSFG4) {
                         KeyLog.write("fg engine=LSFG4 requested but cache has no LSFG4 shaders; preparing 3.1 NPU fallback")
@@ -381,12 +425,86 @@ object FrameGenManager {
                     8_000L,
                 )
                 prepared = true
+                lastGameKey = gameKey
+                lastEffectivePreset = preset
+                lastRefreshHz = refreshHz
+                lastPresetKnown = true
+                sessionActive = true
                 KeyLog.write("fg prepared mode=$mode preset=$preset engine=$engine flow=${flow.flowW}x${flow.flowH}")
                 return true
             } catch (t: Throwable) {
                 KeyLog.write("fg prepare error: ${t.message}")
                 return false
             }
+        }
+    }
+
+    /** 当前活跃的 Peanuts 游戏 key（即使该游戏帧生成设为关闭也算，便于快速设置显示/保存游戏单独设置）。 */
+    fun activeGameKey(ctx: Context? = null): String? {
+        if (sessionActive) return lastGameKey
+        val c = ctx?.applicationContext ?: appCtx ?: return null
+        val p = prefs(c)
+        if (!p.getBoolean("active", false)) return null
+        return p.getString("game", null)
+    }
+
+    /** 当前是否有可热更新的活跃帧生成会话（hook 已加载；进程重建后按 prefs + 启动时 hook 记录恢复）。 */
+    fun canLiveUpdate(ctx: Context? = null): Boolean {
+        if (prepared) return true
+        val c = ctx?.applicationContext ?: appCtx ?: return false
+        val p = prefs(c)
+        return p.getBoolean("active", false) && p.getBoolean("hook", false)
+    }
+
+    fun currentMode(s: Settings, ctx: Context? = null): Int = resolveMode(s, activeGameKey(ctx))
+
+    fun currentEngine(s: Settings, ctx: Context? = null): Int = resolveEngine(s, activeGameKey(ctx))
+
+    /** 局内热更新 config：快速设置/设置页切换模式或引擎时改 /data/local/tmp/dhfg/config，hook 会热重载。 */
+    /** 从现有 /data/local/tmp/dhfg/config 找回 flow 预设与刷新率（进程被重建后恢复用）。 */
+    private fun recoverPresetFromConfig() {
+        val txt = root("cat ${shq("$STAGE/config")}", 2_000L) ?: return
+        txt.lineSequence().firstOrNull { it.startsWith("flow=") }
+            ?.substringAfter("=")?.trim()?.toFloatOrNull()?.let { flow ->
+            if (flow > 0f) {
+                val best = PRESETS.indices.minByOrNull { kotlin.math.abs(PRESETS[it].scale - flow) }
+                if (best != null) lastEffectivePreset = best
+            }
+        }
+        txt.lineSequence().firstOrNull { it.startsWith("refresh=") }
+            ?.substringAfter("=")?.trim()?.toFloatOrNull()?.let { hz ->
+            if (hz in 30f..240f) lastRefreshHz = hz
+        }
+        lastPresetKnown = true
+    }
+
+    fun applyLiveConfig(ctx: Context) {
+        val app = ctx.applicationContext
+        val hp = prefs(app)
+        val hookLoaded = prepared || (hp.getBoolean("active", false) && hp.getBoolean("hook", false))
+        if (!hookLoaded) return
+        try {
+            val s = Store.state.value
+            val key = lastGameKey ?: hp.getString("game", null)
+            if (!key.isNullOrBlank()) lastGameKey = key
+            val mode = resolveMode(s, key)
+            val engine = resolveEngine(s, key)
+            if (!lastPresetKnown) recoverPresetFromConfig()
+            val preset = lastEffectivePreset
+            val cfg = configFor(mode, preset, engine, lastRefreshHz) + tuningSuffix()
+            val local = File(app.filesDir, "dhfg").apply { mkdirs() }.let { File(it, CONFIG_FILE) }
+            local.writeText(cfg)
+            val out = root(
+                "cp ${shq(local.absolutePath)} ${shq("$STAGE/config")} && chmod 644 ${shq("$STAGE/config")}",
+                5_000L,
+            )
+            if (out != null) {
+                multiplier = mode
+                _active.value = mode != 0
+            }
+            KeyLog.write("fg live config mode=$mode engine=$engine preset=$preset key=$key ok=${out != null}")
+        } catch (t: Throwable) {
+            KeyLog.write("fg live config error: ${t.message}")
         }
     }
 
@@ -397,20 +515,28 @@ object FrameGenManager {
         titleId: String? = null,
         resumed: Boolean = false,
         gameKey: String? = null,
+        /** 继续游戏时重新探测到的 hook 存活状态；null = 沿用 prepareForLaunch 的结果。 */
+        hookAlive: Boolean? = null,
     ) {
-        val mode = resolveMode(Store.state.value, gameKey)
-        if (mode == 0) return
         if (!supports(packages)) return
-        if (!prepared && !_active.value && !resumed) return
+        // Peanuts 游戏会话：即使该游戏帧生成为「关闭」也记录当前游戏，
+        // 快速设置才能显示/保存该游戏的单独设置；hook 已加载时局内切换立即生效。
+        sessionActive = true
+        if (!gameKey.isNullOrBlank()) lastGameKey = gameKey
+        if (hookAlive != null) prepared = hookAlive
+        val key = lastGameKey
+        val mode = resolveMode(Store.state.value, key)
         multiplier = mode
         appCtx = ctx.applicationContext
-        _active.value = true
+        _active.value = prepared || mode != 0
         prefs(ctx).edit()
             .putBoolean("active", true)
+            .putBoolean("hook", prepared)
+            .putString("game", key)
             .putLong("since", System.currentTimeMillis())
             .putInt("mult", multiplier)
             .commit()
-        KeyLog.write("fg active mult=$multiplier resumed=$resumed")
+        KeyLog.write("fg active mult=$multiplier mode=$mode hook=$prepared resumed=$resumed key=$key")
     }
 
     private fun clearWrapPropsLocked(): Boolean = runCatching {
@@ -421,12 +547,21 @@ object FrameGenManager {
     }.getOrDefault(false)
 
     private fun resetActiveState(c: Context?): Pair<Boolean, Long> {
-        val persisted = c?.let { prefs(it).getBoolean("active", false) } ?: false
+        val p = c?.let { prefs(it) }
+        val persisted = p?.getBoolean("active", false) ?: false
         val was = _active.value || prepared || persisted
         val gen = sessionGen
         _active.value = false
         prepared = false
-        if (c != null) prefs(c).edit().putBoolean("active", false).commit()
+        sessionActive = false
+        lastGameKey = null
+        if (p != null) {
+            p.edit()
+                .putBoolean("active", false)
+                .putBoolean("hook", false)
+                .remove("game")
+                .commit()
+        }
         return was to gen
     }
 
@@ -481,12 +616,12 @@ object FrameGenManager {
 
     fun decorateHud(ctx: Context, snap: PerfSnapshot): PerfSnapshot {
         val c = ctx.applicationContext
-        if (!isActive(c)) return snap
-        val total = snap.fps.trim().toIntOrNull() ?: return snap
+        if (!canLiveUpdate(c)) return snap
         val stats = readStats() ?: return snap
-        // 没有实际生成帧（例如补帧到 60 时源本身已 60fps，或高运动跳过）不要显示真实→总帧。
+        // 没有实际生成帧（例如补帧到 60 时源本身已 60fps）不要显示真实→总帧。
         if (stats.gen < 0.5f) return snap
-        val real = Math.round(stats.real).coerceIn(0, total)
+        val real = Math.round(stats.real).coerceAtLeast(0)
+        val total = Math.round(stats.real + stats.gen)
         if (total - real < 2) return snap
         return snap.copy(fps = "$real→$total")
     }
@@ -511,7 +646,15 @@ object FrameGenManager {
                 if (after > before || (before == 0L && after > 0L)) return true
             }
         }
-        return false
+        // 游戏退后台可能暂停渲染（stats 不刷新），但 hook 仍在进程里：查 /proc/<pid>/maps，
+        // 避免「继续游戏」把还在运行的游戏误判成无 hook 而结束重启。
+        return runCatching {
+            val out = root(
+                "grep -q dhfg/h.so /proc/\$(pidof $PEANUTS_PKG:game)/maps&&echo Y",
+                2_000L,
+            )
+            out?.trim() == "Y"
+        }.getOrDefault(false)
     }
 
     private fun disablePeanutsHostFrameGen(app: Context, titleId: String?) {

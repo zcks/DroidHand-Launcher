@@ -63,23 +63,14 @@ fun FilePickerOverlay(
     val chooseBlocked = error != null && !error.startsWith("这里没有子文件夹")
     val chooseAllowed = canChooseDir && !chooseBlocked
 
-    Box(
-        Modifier.fillMaxSize().background(Color(0xAA000000)).blockTouches(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            Modifier
-                .width(1380.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(c.surface)
-        ) {
+    DialogShell(width = DWidth.picker) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 52.dp, vertical = 30.dp)) {
-                Text(title, color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Medium)
+                Text(title, color = c.text, fontSize = DType.title, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(10.dp))
                 Text(
                     dir.absolutePath,
                     color = c.sub,
-                    fontSize = 22.sp,
+                    fontSize = DType.bodySm,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -91,6 +82,7 @@ fun FilePickerOverlay(
                         "font" -> "只显示 .ttf / .otf / .ttc 字体文件"
                         "cover", "avatar" -> "只显示图片文件（jpg / png / webp / bmp / gif）"
                         "import_cfg" -> "只显示 .zip 配置备份文件"
+                        "frame_dll" -> "只显示 .dll 文件（选择 Lossless.dll 后会复制到 DroidHand/Lossless.dll）"
                         "soundpack" -> "选择包含 move / confirm / back 音频的文件夹，点「$dirActionLabel」导入"
                         "sfx_move", "sfx_confirm", "sfx_back" -> "只显示音频文件（wav / ogg / mp3 / m4a / flac）"
                         else -> "点一下选中，再点一下打开 / 确定"
@@ -99,7 +91,7 @@ fun FilePickerOverlay(
                     fontSize = 21.sp
                 )
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+            DhDivider()
 
             LazyColumn(Modifier.fillMaxWidth().height(600.dp)) {
                 item {
@@ -118,7 +110,7 @@ fun FilePickerOverlay(
                         Modifier
                             .fillMaxWidth()
                             .height(70.dp)
-                            .background(if (focused) c.accent.copy(alpha = 0.12f) else Color.Transparent)
+                            .background(if (focused) c.selectFill else Color.Transparent)
                             .clickable { if (focused) onConfirm(f) else onPick(i) }
                             .padding(horizontal = 44.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -147,36 +139,35 @@ fun FilePickerOverlay(
                         ) {
                             Text(
                                 error ?: "这个目录是空的",
-                                color = if (chooseBlocked) Color(0xFFD9534F) else c.sub,
-                                fontSize = 24.sp
+                                color = if (chooseBlocked) c.danger else c.sub,
+                                fontSize = DType.body
                             )
                         }
                     }
                 }
             }
 
-            Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+            DhDivider()
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 44.dp, vertical = 22.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (canChooseDir) {
                     KeyHint(
-                        "+", dirActionLabel, gap = 10.dp,
+                        "+", dirActionLabel, gap = 10.dp, compact = true,
                         enabled = chooseAllowed,
                         onClick = { if (chooseAllowed) onChooseDir() },
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                KeyHint("A", "打开 / 确定", gap = 10.dp, onClick = {
+                KeyHint("A", "打开 / 确定", gap = 10.dp, compact = true, onClick = {
                     if (sel == -1) {
                         if (chooseAllowed) onChooseDir()
                     } else {
                         entries.getOrNull(sel)?.let { onConfirm(it) }
                     }
                 })
-                KeyHint("B", "关闭", gap = 0.dp, onClick = { onClose() })
+                KeyHint("B", "关闭", gap = 0.dp, compact = true, onClick = { onClose() })
             }
-        }
     }
 }

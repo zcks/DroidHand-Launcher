@@ -1,5 +1,6 @@
 package app.droidhand.launcher.ui
 
+import android.content.Context
 import android.graphics.Typeface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import app.droidhand.launcher.R
+import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -44,6 +46,31 @@ data class DroidHandColors(
     val title: Color,
     /** Blue used for the selected game's name and the dock's function caption. */
     val name: Color,
+    /** 主题蓝渐变终点（音量 HUD 滑条等）。 */
+    val nameEnd: Color,
+    /** 语义色：危险操作 / 成功 / 警告。 */
+    val danger: Color,
+    val success: Color,
+    val warning: Color,
+    /** 设置页等强分隔线（浅色下比 divider 更深一档）。 */
+    val dividerStrong: Color,
+    /** 开关关闭轨道。 */
+    val controlOff: Color,
+    /** 弹层 / 全屏菜单遮罩。 */
+    val scrim: Color,
+    /** 强调色（name / danger / success 按钮）上的文字色：深色主题蓝底用深墨，浅色主题用白。 */
+    val onAccent: Color,
+    /** 信息 / 状态蓝（与 name 同源，语义别名）。 */
+    val info: Color,
+    /** 封面 / 图标占位底色。 */
+    val placeholder: Color,
+    /** 中性标签 / 胶囊底色。 */
+    val chipBg: Color,
+    /** 照片 / 视频媒体层上的前景色与遮罩（恒定白 / 半透明黑，不随主题反色）。 */
+    val mediaOn: Color,
+    val mediaScrim: Color,
+    /** 媒体渐变用的纯黑。 */
+    val shade: Color,
     /** Which set of bar artwork to use. */
     val dark: Boolean,
     /** AMOLED 纯黑：深色主题下背景 #000000，卡片/药丸保留极暗层次。 */
@@ -62,6 +89,20 @@ private val Light = DroidHandColors(
     icon = Color(0xFF4A4A4A),
     title = Color(0xFF1B1B1B),
     name = Color(0xFF1E6FD9),
+    nameEnd = Color(0xFF4FB8E8),
+    danger = Color(0xFFD9534F),
+    success = Color(0xFF2DBE60),
+    warning = Color(0xFFD97706),
+    dividerStrong = Color(0xFFA2A2A2),
+    controlOff = Color(0xFFC0C0C0),
+    scrim = Color(0x99000000),
+    onAccent = Color.White,
+    info = Color(0xFF1E6FD9),
+    placeholder = Color(0xFFE0E0E0),
+    chipBg = Color(0xFFEFEFEF),
+    mediaOn = Color.White,
+    mediaScrim = Color(0x99000000),
+    shade = Color.Black,
     dark = false,
 )
 
@@ -77,6 +118,20 @@ private val Dark = DroidHandColors(
     icon = Color(0xFFD6D6D6),
     title = Color(0xFF56C4DE),
     name = Color(0xFF59B4FF),
+    nameEnd = Color(0xFF56C4DE),
+    danger = Color(0xFFFF5A52),
+    success = Color(0xFF30D158),
+    warning = Color(0xFFF59E0B),
+    dividerStrong = Color(0xFF323232),
+    controlOff = Color(0xFF3A3A3A),
+    scrim = Color(0x99000000),
+    onAccent = Color(0xFF06121F),
+    info = Color(0xFF59B4FF),
+    placeholder = Color(0xFF3A3A3A),
+    chipBg = Color(0xFF383838),
+    mediaOn = Color.White,
+    mediaScrim = Color(0x99000000),
+    shade = Color.Black,
     dark = true,
 )
 
@@ -93,9 +148,54 @@ private val PureBlack = DroidHandColors(
     icon = Color(0xFFD6D6D6),
     title = Color(0xFF56C4DE),
     name = Color(0xFF59B4FF),
+    nameEnd = Color(0xFF56C4DE),
+    danger = Color(0xFFFF5A52),
+    success = Color(0xFF30D158),
+    warning = Color(0xFFF59E0B),
+    dividerStrong = Color(0xFF1E1E1E),
+    controlOff = Color(0xFF2A2A2A),
+    scrim = Color(0x99000000),
+    onAccent = Color(0xFF06121F),
+    info = Color(0xFF59B4FF),
+    placeholder = Color(0xFF242424),
+    chipBg = Color(0xFF1C1C1C),
+    mediaOn = Color.White,
+    mediaScrim = Color(0x99000000),
+    shade = Color.Black,
     dark = true,
     pureBlack = true,
 )
+
+/** 非 Compose 自绘层（悬浮窗 / 无障碍 HUD）与 Compose 共用的唯一取色入口。 */
+fun droidHandColors(dark: Boolean, pureBlack: Boolean = false): DroidHandColors =
+    if (pureBlack) PureBlack else if (dark) Dark else Light
+
+/** 焦点环扫光渐变（蓝 → 紫）。全应用唯一焦点色，Settings/Avatar/Power/Info 等都复用它。 */
+object DFocus {
+    val sweep = listOf(Color(0xFF0266D8), Color(0xFF6A7BF0), Color(0xFFAA8CFE))
+}
+
+/** 选中行 / 选中项的统一底色（主题蓝 12%~16%）。 */
+val DroidHandColors.selectFill: Color
+    get() = name.copy(alpha = if (dark) 0.16f else 0.10f)
+
+/** 当前行/卡片的统一描边焦点色（静态蓝，用于轻量焦点）。 */
+val DroidHandColors.focusLine: Color
+    get() = name
+
+/**
+ * 自绘 View / Canvas 的统一字体入口：跟随用户的本地自定义字体；没设置或加载失败时回退
+ * 内置 MiSans 静态字重（原件未修改）。
+ */
+fun loadDroidHandTypeface(ctx: Context, fontPath: String?, bold: Boolean = false): Typeface {
+    val path = fontPath?.takeIf { java.io.File(it).isFile }
+    if (path != null) {
+        runCatching { Typeface.createFromFile(path) }.getOrNull()?.let { return it }
+    }
+    val res = if (bold) R.font.misans_bold else R.font.misans_medium
+    return runCatching { ResourcesCompat.getFont(ctx, res) }.getOrNull()
+        ?: Typeface.create("sans-serif-medium", if (bold) Typeface.BOLD else Typeface.NORMAL)
+}
 
 val LocalDroidHand = staticCompositionLocalOf { Light }
 
@@ -146,10 +246,76 @@ object D {
     val radiusM = 12.dp
 }
 
+/** 统一间距：4dp 网格。新组件与迁移后的页面优先使用这些 token。 */
+object DSpace {
+    val xs = 4.dp
+    val s = 8.dp
+    val m = 12.dp
+    val l = 16.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+}
+
+/** 统一圆角：S / M / L / XL / Pill。 */
+object DRadius {
+    val s = 8.dp
+    val m = 12.dp
+    val l = 16.dp
+    val xl = 22.dp
+    val pill = 999.dp
+}
+
+/** 统一字号阶梯；迁移页面与新建组件使用（不改既有页面的 1920 坐标布局）。 */
+object DType {
+    val display = 40.sp
+    val title = 32.sp
+    val titleSm = 28.sp
+    val body = 24.sp
+    val bodySm = 22.sp
+    val caption = 18.sp
+    val hint = 15.sp
+    val micro = 13.sp
+}
+
+/** 统一动效时长（毫秒）：fast / base / slow / exit。 */
+object DMotion {
+    const val fastMs = 100
+    const val baseMs = 180
+    const val slowMs = 340
+    const val exitMs = 450
+}
+
+/** 统一弹层宽度档位。 */
+object DWidth {
+    val dialog = 980.dp
+    val sheet = 1240.dp
+    val picker = 1380.dp
+}
+
 private val TILE_COLORS = listOf(
     Color(0xFF2F5D8A), Color(0xFF8A3A3A), Color(0xFF3A6B4F), Color(0xFF6B4A8A),
     Color(0xFF8A6A2F), Color(0xFF2F6B7A), Color(0xFF7A3A5E), Color(0xFF454F8A),
 )
+
+/**
+ * 画作 / 预览专用配色（不随主题反色，见 CLAUDE.md 例外清单）。
+ * 全部集中在这里，业务文件不得再手写颜色字面量（tools/check_styles.py 检查）。
+ */
+object DArt {
+    /** 「正在游玩」徽标粉底与字色。 */
+    val badgeFace = Color(0xFFEDB3C4)
+    val badgeInk = Color(0xFF6B4550)
+    /** ONLINE 占位徽标红底。 */
+    val onlineBadge = Color(0xFFD40318)
+    /** APP_GRID 占位图标蓝。 */
+    val appGridBlue = Color(0xFF3189E8)
+    /** 快速设置 HUD 预览背景 / 压暗与暗色预览底。 */
+    val qsPreviewBackdropDark = Color(0xFF7A8088)
+    val qsPreviewBackdropLight = Color(0xFF8A9099)
+    val qsPreviewDimDark = Color(0x6108080A)
+    val qsPreviewDimLight = Color(0x4D0F0F12)
+    val qsPreviewHudBg = Color(0xFF0C0E12)
+}
 
 fun tileColorFor(name: String): Color {
     var h = 0
@@ -202,7 +368,7 @@ fun DroidHandTheme(
     pureBlack: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (pureBlack) PureBlack else if (dark) Dark else Light
+    val colors = droidHandColors(dark, pureBlack)
     val scheme = if (pureBlack) schemePureBlack else if (dark) schemeDark else schemeLight
     // 默认使用内置 MiSans 静态字体；用户字体文件在 IO 线程加载，避免主线程组合时读字体卡顿。
     val bundled = remember { bundledMiSans() }

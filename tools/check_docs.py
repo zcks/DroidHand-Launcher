@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-WORKSPACE = REPO.parent
+WORKSPACE = REPO
 
 # 这些旧说法在 0.4.5 删除标题 ID 启动后不应再出现在用户文档里。
 FORBIDDEN = [

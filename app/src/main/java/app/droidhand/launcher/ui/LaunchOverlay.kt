@@ -125,7 +125,7 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
             Text(
                 state.name,
                 color = c.text,
-                fontSize = 40.sp,
+                fontSize = DType.display,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
@@ -135,7 +135,7 @@ private fun LaunchOverlay(state: LaunchOverlayState, onCancel: () -> Unit) {
             Text(
                 "正在启动 · ${state.hostLabel}",
                 color = c.sub,
-                fontSize = 22.sp,
+                fontSize = DType.bodySm,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

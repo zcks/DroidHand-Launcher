@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.content.ContextCompat
@@ -41,6 +42,8 @@ import app.droidhand.launcher.data.StreamState
 import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.ui.LaunchCover
 import app.droidhand.launcher.ui.DroidHandApp
+import app.droidhand.launcher.ui.VolumeHud
+import app.droidhand.launcher.ui.VolumeKeys
 import app.droidhand.launcher.ui.screenWakeTick
 
 
@@ -82,6 +85,14 @@ class MainActivity : ComponentActivity() {
             KeyRouter.pendingOpenSettings = true
         }
         Store.init(applicationContext)
+        // 启动窗口不用固定白色：按持久化主题先给窗口铺上 bg 色，避免深色 / 纯黑冷启动闪白。
+        run {
+            val sc = Store.state.value
+            val bg = app.droidhand.launcher.ui.droidHandColors(sc.dark, sc.pureBlack).bg
+            window.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(bg.toArgb())
+            )
+        }
         // 冷启动 / 进程被系统回收后重建：直接按持久化设置恢复 HUD 服务，不等 Compose 组合与 Root 探测。
         PerfHudService.sync(applicationContext)
         // 蓝牙二级页（已配对设备 / 当前连接设备名）要读 BluetoothAdapter，Android 12+ 需要 BLUETOOTH_CONNECT 运行时授权。
@@ -183,6 +194,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // 熄屏/切走都只清前台标记；是否待解锁已在 SCREEN_OFF 广播里由 LockGate 记下。
+        VolumeHud.dismissOwnedBy(this)
         LockGate.setMainResumed(false)
         if (!isChangingConfigurations) {
             // 进入游戏/切走后释放图片缓存，并给带 HUD 的进程降 oom 优先级，降低被 LMK 连带杀掉的概率。
@@ -283,6 +295,10 @@ class MainActivity : ComponentActivity() {
         // 模拟量模式已合成了 L2/R2 按下时，设备若又补发同一数字键的按下，吞掉避免一次按压触发两次。
         if (dropDuplicateTriggerKey(event)) return true
         UiIdle.poke()
+        // 音量键兜底（无障碍服务关闭时）：同样替换为 DroidHand 音量 HUD；录制组合键期间不拦。
+        if (VolumeKeys.isVolumeKey(event.keyCode) && !app.droidhand.launcher.data.QuickCombo.capturing) {
+            if (VolumeKeys.handle(this, event)) return true
+        }
         // 刚从上位机游戏退回来时，手柄上可能还排着按键（退回首页那一下，或者手指没松开）。
         // 这些事件落到主页上就会"点到背后的软件"、把游戏又启动一次，所以先静默 500ms。
         if (SystemClock.uptimeMillis() < keyGuardUntil) {
@@ -577,6 +593,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        VolumeKeys.cancelRepeat()
         resumed = false
         LockGate.setMainResumed(false)
         UiIdle.foreground = false

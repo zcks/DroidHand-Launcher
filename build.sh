@@ -4,8 +4,8 @@
 #   ./build.sh assembleDebug      -> app/build/outputs/apk/debug/app-debug.apk（仅开发调试）
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
-if [ -f "$HERE/../build-env/env.sh" ]; then
-  source "$HERE/../build-env/env.sh"
+if [ -f "$HERE/build-env/env.sh" ]; then
+  source "$HERE/build-env/env.sh"
 fi
 cd "$HERE"
 if command -v gradle >/dev/null 2>&1; then
