@@ -44,6 +44,7 @@ import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.SteamList
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.ThemeMode
 import app.droidhand.launcher.data.UiIdle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -517,6 +518,7 @@ internal fun LockEffects(settings: Settings, overlays: OverlayUiState, lockUi: L
                 lockUi.lockCount.value = 0
                 lockUi.lockKey.value = -1
                 lockUi.lockFade.value = false
+                lockUi.unlockHoldCode.value = -1
                 // 亮屏这一刻算一次输入：锁屏自动熄屏从亮屏开始计时，不沿用熄屏前的空闲时长。
                 UiIdle.poke()
             }
@@ -525,19 +527,21 @@ internal fun LockEffects(settings: Settings, overlays: OverlayUiState, lockUi: L
     // 第 3 次按键后的淡出计时，结束后真正解锁。
     LaunchedEffect(lockUi.lockFade.value) {
         if (lockUi.lockFade.value) {
-            delay(500)
+            delay(settings.lockFadeMs.coerceIn(150, 1200).toLong())
+            // 只有解锁键在淡出结束时仍被按住（正常点按解锁早已松开），才需要挡它后续的
+            // repeat/松开余波；否则解锁后的第一次方向/确认键会被误吞并只响一声提示音。
+            val held = lockUi.unlockSilenceOnFade.value && lockUi.unlockHoldCode.value >= 0
             lockUi.lockOpen.value = false
             lockUi.lockCount.value = 0
             lockUi.lockKey.value = -1
             lockUi.lockFade.value = false
             lockUi.lockByWake.value = false
             LockGate.clearPending()
-            // 手指还按着 A 时会继续产生 repeat：解锁完的余波落到主页上，就会"点到背后的软件"
-            // （把当前选中的游戏又启动一次）。只有按键解锁才需要静默；触摸解锁不吃下一个键。
-            lockUi.unlockSilence.value = lockUi.unlockSilenceOnFade.value
-            lockUi.unlockSilenceUntil.value = if (lockUi.unlockSilenceOnFade.value) {
+            lockUi.unlockSilence.value = held
+            lockUi.unlockSilenceUntil.value = if (held) {
                 android.os.SystemClock.uptimeMillis() + 1500
             } else 0L
+            if (!held) lockUi.unlockHoldCode.value = -1
         }
     }
 }
@@ -717,6 +721,33 @@ internal fun rememberHideIme(ctx: Context): () -> Unit {
         try {
             imeController?.hide()
         } catch (_: Exception) {
+        }
+    }
+}
+
+
+/** 主题方案自动切换：跟随系统（切到系统主题模式）/ 日出日落（本地时间 06:30–18:30 浅色，其余深色）。 */
+@Composable
+internal fun ThemeAutoEffect(settings: Settings) {
+    val mode = settings.presetAutoMode
+    if (mode == 0) return
+    LaunchedEffect(mode) {
+        if (mode == 1) {
+            if (Store.state.value.themeMode != ThemeMode.SYSTEM) {
+                Store.update { it.copy(themeMode = ThemeMode.SYSTEM) }
+            }
+            return@LaunchedEffect
+        }
+        while (true) {
+            val cal = java.util.Calendar.getInstance()
+            val mins = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+            val day = mins in 390..1110
+            val id = if (day) "light" else "dark"
+            if (Store.state.value.activePresetId != id) {
+                val p = THEME_PRESETS.firstOrNull { it.id == id }
+                if (p != null) Store.update { p.apply(it) }
+            }
+            delay(60_000L)
         }
     }
 }

@@ -61,6 +61,7 @@ SEALED_OVERLAYS = [
     "AlbumMenu",
     "QuickLayout",
     "WallpaperPick",
+    "ColorPicker",
     "ActionPicker",
     "KeyMap",
     "InfoGame",

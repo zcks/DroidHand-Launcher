@@ -195,9 +195,23 @@ fun AlbumScreen(
     onVideoSurface: (Surface?) -> Unit = {},
     onVideoShowControls: () -> Unit = {},
     onVideoToggleControls: () -> Unit = {},
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onScroll: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val c = LocalDroidHand.current
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = initialScrollOffset.coerceAtLeast(0),
+    )
+    LaunchedEffect(gridState) {
+        androidx.compose.runtime.snapshotFlow {
+            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        }.collect { (i, o) -> onScroll(i, o) }
+    }
+    var skipRestoreScroll by remember {
+        mutableStateOf(initialScrollIndex > 0 || initialScrollOffset > 0)
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { onPermissionChanged() }
@@ -243,6 +257,10 @@ fun AlbumScreen(
 
     LaunchedEffect(selected, shots.size, viewing) {
         if (viewing < 0 && shots.isNotEmpty()) {
+            if (skipRestoreScroll) {
+                skipRestoreScroll = false
+                return@LaunchedEffect
+            }
             gridState.scrollToItem(selected.coerceIn(0, shots.lastIndex))
         }
     }
@@ -854,7 +872,7 @@ private fun AlbumCell(
                 // 6~7px 渐变环：左粉、上蓝、下紫（sweep 从 3 点钟起绕：0.25=下、0.5=左、0.75=上）
                 drawRoundRect(
                     brush = Brush.sweepGradient(
-                        colors = DFocus.sweep + DFocus.sweep.first(),
+                        colors = activeFocusSweep + activeFocusSweep.first(),
                         center = Offset(w / 2f, h / 2f)
                     ),
                     topLeft = Offset(-g + ring / 2f, -g + ring / 2f),

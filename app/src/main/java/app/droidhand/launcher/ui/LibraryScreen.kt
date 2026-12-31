@@ -27,6 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +97,9 @@ fun LibraryScreen(
     onLongSelect: (LibItem) -> Unit = {},
     onBatchRefresh: () -> Unit = {},
     onBatchRescan: () -> Unit = {},
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onScroll: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val c = LocalDroidHand.current
     val list = if (tab == LibTab.GAMES) games else apps
@@ -103,7 +109,18 @@ fun LibraryScreen(
     } else {
         list.byLetter(letter)
     }).libraryOrder(tab)
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = initialScrollOffset.coerceAtLeast(0),
+    )
+    LaunchedEffect(gridState) {
+        androidx.compose.runtime.snapshotFlow {
+            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        }.collect { (i, o) -> onScroll(i, o) }
+    }
+    var skipRestoreScroll by remember {
+        mutableStateOf(initialScrollIndex > 0 || initialScrollOffset > 0)
+    }
     val showSections = tab == LibTab.GAMES
     val firstMoon = if (showSections) shown.indexOfFirst { it is LibItem.App && it.a.isMoonlight } else -1
     val localCount = if (firstMoon < 0) shown.size else firstMoon
@@ -125,7 +142,12 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(tab, letter, selected, shown.size) {
-        if (shown.isNotEmpty()) gridState.scrollToItem(rowStartGridFor(selected.coerceIn(0, shown.lastIndex)).coerceAtLeast(0))
+        if (shown.isEmpty()) return@LaunchedEffect
+        if (skipRestoreScroll) {
+            skipRestoreScroll = false
+            return@LaunchedEffect
+        }
+        gridState.scrollToItem(rowStartGridFor(selected.coerceIn(0, shown.lastIndex)).coerceAtLeast(0))
     }
 
     Column(Modifier.fillMaxSize()) {

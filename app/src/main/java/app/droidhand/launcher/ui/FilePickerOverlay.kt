@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.os.Environment
 import java.io.File
 
 /**
@@ -77,7 +78,7 @@ fun FilePickerOverlay(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     when (mode) {
-                        "tree" -> "选择包含游戏的扫描目录；进入目标文件夹后点「$dirActionLabel」"
+                        "tree" -> "选择包含游戏的扫描目录；进入目标文件夹后点「$dirActionLabel」；按「.. 上一级」到存储根可切换内部存储 / TF 存储卡"
                         "export_cfg" -> "配置文件会存到当前目录，点「$dirActionLabel」即可开始导出"
                         "font" -> "只显示 .ttf / .otf / .ttc 字体文件"
                         "cover", "avatar" -> "只显示图片文件（jpg / png / webp / bmp / gif）"
@@ -121,8 +122,13 @@ fun FilePickerOverlay(
                             fontSize = 20.sp
                         )
                         Spacer(Modifier.width(18.dp))
+                        val label = when {
+                            f.absolutePath == Environment.getExternalStorageDirectory().absolutePath -> "内部存储"
+                            f.parentFile?.absolutePath == "/storage" -> "存储卡 · ${f.name}"
+                            else -> f.name
+                        }
                         Text(
-                            f.name,
+                            label,
                             color = c.text,
                             fontSize = 25.sp,
                             maxLines = 1,

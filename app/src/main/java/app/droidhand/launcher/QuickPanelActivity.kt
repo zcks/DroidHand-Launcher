@@ -24,9 +24,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.LockGate
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.effectiveDark
 import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.ui.DroidHandDensity
 import app.droidhand.launcher.ui.DroidHandTheme
+import app.droidhand.launcher.ui.toThemeSpec
 import app.droidhand.launcher.ui.GlobalQuickPanel
 import app.droidhand.launcher.ui.VolumeHud
 import app.droidhand.launcher.ui.VolumeKeys
@@ -178,7 +180,9 @@ class QuickPanelActivity : ComponentActivity() {
                     val f = File(filesDir, "fonts/symbols.ttf")
                     if (f.isFile) f.absolutePath else null
                 }
-                DroidHandTheme(settings.dark, settings.fontPath, symbols, pureBlack = settings.pureBlack) {
+                val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+                val dark = settings.effectiveDark(systemDark)
+                DroidHandTheme(dark, settings.fontPath, symbols, pureBlack = dark && settings.pureBlack, spec = settings.toThemeSpec()) {
                     GlobalQuickPanel(
                         this@QuickPanelActivity,
                         openHud = intent?.getBooleanExtra(EXTRA_OPEN_HUD, false) == true,
@@ -207,9 +211,24 @@ class QuickPanelActivity : ComponentActivity() {
         }
         // 背键呼出面板时按键还按着，系统随后生成的重复 DOWN 不能当成新的按键：
         // 否则面板刚 onCreate 就被重复的 BACK 关掉（表现为「呼出闪退」）。
-        // 滑条按住调节由面板自己的 ticker 驱动，也不依赖系统重复事件。
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 && isPanelKey(event.keyCode)) {
-            return true
+        // 方向键若初次 DOWN 落在面板获得焦点之前（只收到 repeat），补发一次初次按下启动长按 ticker。
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.repeatCount > 0 && isPanelKey(event.keyCode)) {
+                val nav = event.keyCode == KeyEvent.KEYCODE_DPAD_UP ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+                if (nav && heldPanelKeys.add(event.keyCode)) {
+                    val synth = KeyEvent(
+                        event.downTime, event.eventTime, KeyEvent.ACTION_DOWN, event.keyCode, 0
+                    )
+                    keyHandler?.invoke(synth)
+                }
+                return true
+            }
+            heldPanelKeys.add(event.keyCode)
+        } else if (event.action == KeyEvent.ACTION_UP) {
+            heldPanelKeys.remove(event.keyCode)
         }
         val h = keyHandler
         if (h != null && h(event)) return true
@@ -217,6 +236,8 @@ class QuickPanelActivity : ComponentActivity() {
     }
 
     private var screenReceiver: BroadcastReceiver? = null
+    /** 面板当前按住的键：系统重复事件到达但没见过初次按下时（面板刚获得焦点）补发一次初次按下。 */
+    private val heldPanelKeys = mutableSetOf<Int>()
 
     /** 关闭面板并回到原界面（无动画）。 */
     private var closing = false
@@ -257,6 +278,7 @@ class QuickPanelActivity : ComponentActivity() {
         screenReceiver = null
         UiIdle.setQuickPanelVisible(false)
         LockGate.setQuickPanelVisible(false)
+        heldPanelKeys.clear()
         if (current === this) {
             current = null
             visible = false

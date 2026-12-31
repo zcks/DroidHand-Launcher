@@ -6,6 +6,14 @@ import android.os.SystemClock
 import android.view.KeyEvent
 
 /**
+ * 识别「手柄面板 B 键被设备固件映射成系统 BACK」的 BACK 事件：
+ * Linux evdev 的 BTN_SOUTH..BTN_WEST（0x130..0x136，304..310）走手柄扫描码，
+ * 这类 BACK 只做普通返回，不参与双击 BACK 截图和 300ms 延迟（系统/机身 BACK 仍走手势）。
+ */
+fun isGamepadFaceBack(event: KeyEvent): Boolean =
+    event.keyCode == KeyEvent.KEYCODE_BACK && event.scanCode in 304..310
+
+/**
  * 双击 BACK 截图手势（先吞下、确认不是双击后再补发返回）：
  * - 第一下 BACK 先吞掉，不让游戏 / 模拟器 / 页面立刻收到“返回”（避免双击时先弹出模拟器自己的菜单）；
  * - 第一下松开后 [WINDOW_MS] 内再次按下 BACK → 判定双击：两下都不补发，只触发 [onDoubleBack]（截图）；
@@ -17,6 +25,7 @@ import android.view.KeyEvent
 class BackShotGesture(
     private val onSingleBack: () -> Unit,
     private val onDoubleBack: () -> Unit,
+    private val onEvent: (String) -> Unit = {},
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var downAt = 0L
@@ -28,6 +37,7 @@ class BackShotGesture(
         if (waitingSecond) {
             waitingSecond = false
             downAt = 0L
+            onEvent("window timeout -> single")
             onSingleBack()
         }
     }
@@ -35,6 +45,7 @@ class BackShotGesture(
     private val holdRunnable = Runnable {
         if (downAt > 0L && !waitingSecond && !swallowingSecond && !singleFired) {
             singleFired = true
+            onEvent("hold timeout -> single")
             onSingleBack()
         }
     }
@@ -53,8 +64,8 @@ class BackShotGesture(
         if (event.keyCode != KeyEvent.KEYCODE_BACK) return false
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
-                if (swallowingSecond) return true
-                if (event.repeatCount > 0) return true
+                if (swallowingSecond) { onEvent("down second(swallow)"); return true }
+                if (event.repeatCount > 0) { onEvent("down repeat=${event.repeatCount}"); return true }
                 if (waitingSecond) {
                     // 第二下：双击截图；两下都不交给 App。
                     handler.removeCallbacks(singleRunnable)
@@ -62,10 +73,12 @@ class BackShotGesture(
                     waitingSecond = false
                     downAt = 0L
                     swallowingSecond = true
+                    onEvent("double -> fire")
                     onDoubleBack()
                     return true
                 }
-                if (singleFired) return true
+                if (singleFired) { onEvent("down after-single"); return true }
+                onEvent("down scan=${event.scanCode} src=0x${event.source.toString(16)}")
                 downAt = SystemClock.uptimeMillis()
                 handler.removeCallbacks(holdRunnable)
                 handler.postDelayed(holdRunnable, HOLD_MS)
@@ -76,16 +89,19 @@ class BackShotGesture(
                 if (swallowingSecond) {
                     swallowingSecond = false
                     downAt = 0L
+                    onEvent("up second(swallow)")
                     return true
                 }
                 if (singleFired) {
                     singleFired = false
                     downAt = 0L
+                    onEvent("up after-single")
                     return true
                 }
                 if (downAt > 0L) {
                     downAt = 0L
                     waitingSecond = true
+                    onEvent("up first -> wait ${WINDOW_MS}ms")
                     handler.removeCallbacks(singleRunnable)
                     handler.postDelayed(singleRunnable, WINDOW_MS)
                 }

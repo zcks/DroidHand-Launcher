@@ -67,11 +67,57 @@ internal class AppKeyHandler(
     private val shellCtrl: ShellController,
     private val storeUi: StoreUiState,
     private val shopCtrl: ShopController,
+    private val themeUi: ThemeUiState,
+    private val themeCtrl: ThemeController,
+    private val diagUi: DiagUiState,
+    private val diagCtrl: DiagController,
+    private val diagScrollState: ScrollState,
 ) {
     /** 由组合层刷新（LocalSoftwareKeyboardController 可用后）。 */
     var hideIme: () -> Unit = {}
 
     private val keyConsumed = mutableSetOf<Int>()
+
+    // 方向键长按连发：不依赖系统 repeat（奥丁/摇杆模拟十字键时系统 repeat 会丢或停），
+    // 首次按下走一格，按住 420ms 后每 70ms 连续走一格，松手/失焦/切页立即停。
+    private val repeatHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var repeatCode = -1
+    private var repeatPressCount = 0
+    private var repeatRunnable: Runnable? = null
+
+    private fun stopRepeat() {
+        repeatRunnable?.let { repeatHandler.removeCallbacks(it) }
+        repeatRunnable = null
+        repeatCode = -1
+        repeatPressCount = 0
+    }
+
+    /** MainActivity 失焦/暂停时清掉按键状态，避免丢 KeyUp 后长按自己一直走。 */
+    fun resetInput() {
+        stopRepeat()
+        keyConsumed.clear()
+    }
+
+    private fun startRepeat(code: Int) {
+        stopRepeat()
+        repeatCode = code
+        val run = object : Runnable {
+            override fun run() {
+                if (repeatCode != code) return
+                repeatPressCount += 1
+                val now = android.os.SystemClock.uptimeMillis()
+                val native = android.view.KeyEvent(
+                    now, now, android.view.KeyEvent.ACTION_DOWN, code, repeatPressCount
+                )
+                val before = sfx.plays
+                val handled = dispatchKey(KeyEvent(native))
+                if (handled && sfx.plays == before) sfx.play(Slot.MOVE)
+                if (repeatCode == code) repeatHandler.postDelayed(this, 70L)
+            }
+        }
+        repeatRunnable = run
+        repeatHandler.postDelayed(run, 420L)
+    }
 
     // —— 与 AppRoot 同名的实时访问器（读写 holder 的 State） ——
     private val settings: Settings
@@ -213,6 +259,9 @@ internal class AppKeyHandler(
     private var unlockSilenceOnFade: Boolean
         get() = lockUi.unlockSilenceOnFade.value
         set(v) { lockUi.unlockSilenceOnFade.value = v }
+    private var unlockHoldCode: Int
+        get() = lockUi.unlockHoldCode.value
+        set(v) { lockUi.unlockHoldCode.value = v }
     private var lockCount: Int
         get() = lockUi.lockCount.value
         set(v) { lockUi.lockCount.value = v }
@@ -234,14 +283,16 @@ internal class AppKeyHandler(
 
     /** 锁屏的一次按键（手柄键值或触摸 -100）：同键连续 N 次解锁（N = settings.unlockTaps）。 */
     fun lockPress(code: Int) {
-        sfx.play(Slot.MOVE)
+        // 已经进入淡出：忽略这一下（也不播提示音），避免"只响一声但界面不动"。
         if (lockFade) return
+        sfx.play(Slot.MOVE)
         if (code == lockKey) lockCount += 1 else {
             lockKey = code
             lockCount = 1
         }
         if (lockCount >= settings.unlockTaps.coerceIn(2, 5)) {
             unlockSilenceOnFade = code != -100
+            unlockHoldCode = if (code != -100) code else -1
             lockFade = true
         }
     }
@@ -271,15 +322,20 @@ internal class AppKeyHandler(
         // 所以 B 在拼音模式下就是退格，收键盘用 BACK。
         // 锁屏是最高层：亮屏后可见的是锁屏，任何键都必须计入解锁（包括改名框打开时）。
         if (lockOpen) {
+            stopRepeat()
             if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
                 lockPress(ev.nativeKeyEvent.keyCode)
+            } else if (ev.type == KeyEventType.KeyUp && code == unlockHoldCode) {
+                // 淡出完成前就松开了解锁键：属于正常点按解锁，不需要后续消音。
+                unlockHoldCode = -1
             }
             return true
         }
         // 改名弹窗：文字输入整体交给系统输入法（内置手柄键盘已移除），
         // 我们只收回 BACK / ESC——收键盘并关掉弹层，其余键全部让给 IME。
         if (modal is OverlayState.Rename && launchOverlay == null) {
-            val isBack = code == android.view.KeyEvent.KEYCODE_BACK || ev.key == Key.Escape
+            val isBack = code == android.view.KeyEvent.KEYCODE_BACK ||
+                ev.key == Key.Escape || ev.key == Key.ButtonB
             if (!isBack) return false
             if (ev.type == KeyEventType.KeyDown) {
                 modal = (modal as? OverlayState.Rename)?.under
@@ -294,11 +350,33 @@ internal class AppKeyHandler(
             keyConsumed.remove(code)
             return true
         }
-        // 解锁消音期的"松开"：收到它就解除消音，下一次按下恢复正常。
-        if (unlockSilence && ev.type == KeyEventType.KeyUp) {
-            unlockSilence = false
-            keyConsumed.remove(code)
-            return true
+        // 解锁消音：只收掉解锁键仍按住时产生的 repeat / 松开余波，不吞用户解锁后新按的键。
+        if (unlockSilence) {
+            val heldCode = unlockHoldCode
+            val expired = android.os.SystemClock.uptimeMillis() >= unlockSilenceUntil
+            if (expired) {
+                unlockSilence = false
+                unlockHoldCode = -1
+            } else if (ev.type == KeyEventType.KeyUp) {
+                if (code == repeatCode) stopRepeat()
+                if (heldCode < 0 || code == heldCode) {
+                    unlockSilence = false
+                    unlockHoldCode = -1
+                    keyConsumed.remove(code)
+                    return true
+                }
+            } else if (ev.type == KeyEventType.KeyDown) {
+                val repeat = ev.nativeKeyEvent.repeatCount > 0
+                if (heldCode >= 0 && code == heldCode) {
+                    // 解锁键还没松开：后续首按/repeat 一律吞掉，不播提示音、不启 ticker。
+                    keyConsumed.add(code)
+                    return true
+                }
+                if (repeat) return true
+                // 其他新按键 = 用户主动操作：结束消音放行。
+                unlockSilence = false
+                unlockHoldCode = -1
+            }
         }
         // 自定义组合键录制弹层：松开事件只用来把键从"当前按住"里移除。
         if (modal is OverlayState.ComboCapture && ev.type == KeyEventType.KeyUp) {
@@ -308,16 +386,23 @@ internal class AppKeyHandler(
             keyConsumed.remove(code)
             return true
         }
-        // 长按重复 KeyDown：方向键保留（列表滚动/滑条），确认/返回等动作键忽略，
-        // 避免弹层被第一次按下关闭后 repeat 落到下层页面重复启动/确认。
+        // 长按重复 KeyDown：方向键由应用内 ticker 驱动（忽略系统 repeat，避免摇杆模拟十字键
+        // 丢事件/停发导致卡住）；若 handler 没收到初次按下（如面板刚打开），用首个 repeat 补启 ticker。
         if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount > 0) {
             val nav = ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||
                 ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight
-            if (!nav) return appOwnedKey(ev.key, code) || keyConsumed.contains(code)
+            if (nav) {
+                if (page != Page.PAD && repeatCode != code) startRepeat(code)
+                return appOwnedKey(ev.key, code) || keyConsumed.contains(code)
+            }
+            return appOwnedKey(ev.key, code) || keyConsumed.contains(code)
         }
         val owned = appOwnedKey(ev.key, code)
+        val isNav = ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||
+            ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight
         val ret = when (ev.type) {
             KeyEventType.KeyUp -> {
+                if (code == repeatCode) stopRepeat()
                 val wasDown = keyConsumed.remove(code)
                 owned || wasDown
             }
@@ -336,6 +421,7 @@ internal class AppKeyHandler(
                     }
                 }
                 if (handled || owned) keyConsumed.add(code) else keyConsumed.remove(code)
+                if (isNav && (handled || owned) && page != Page.PAD) startRepeat(code) else stopRepeat()
                 // 弹层在顶层时，没被分支处理的键也不许落到背后的页面。
                 handled || (owned && modalUpNow)
             }
@@ -354,15 +440,7 @@ internal class AppKeyHandler(
         // 改名弹层：文字输入交给系统输入法（内置手柄键盘已移除），
         // 手柄按键在这里一律吞掉，避免方向键/AB 穿透到底层页面。
         if (modal is OverlayState.Rename && launchOverlay == null) return true
-        // 解锁后的静默期：这期间的按键全部吃掉，免得手指还没松开就把主页上的游戏又启动了。
-        if (unlockSilence) {
-            // 消音期内一律吃掉；超过 1.5s 还没等到松开，就自动解除，免得卡住。
-            if (android.os.SystemClock.uptimeMillis() < unlockSilenceUntil) {
-                android.util.Log.i("DHKEY", "ui silence drop code=${ev.nativeKeyEvent.keyCode}")
-                return true
-            }
-            unlockSilence = false
-        }
+        // 解锁后的消音已在 handleKey 入口按「解锁键是否仍按住」过滤，这里不再整段吞键。
         // 1.0.289：启动失败弹窗（A/确认/B 关闭，其余吞掉）。
         if (modal is OverlayState.LaunchFail) {
             if (k == Key.ButtonA || k == Key.DirectionCenter || k == Key.Enter || k == Key.Spacebar ||
@@ -965,10 +1043,34 @@ internal class AppKeyHandler(
             return true
         }
 
+        // 主题自定义颜色选择弹层：▲▼ 选 RGB 通道 / 恢复默认 / 应用，◀▶ 调通道，A 确定，B 取消。
+        if (modal is OverlayState.ColorPicker) {
+            val m = modal as OverlayState.ColorPicker
+            when {
+                up -> { sfx.play(Slot.MOVE); modal = m.copy(sel = (m.sel - 1 + 5) % 5) }
+                down -> { sfx.play(Slot.MOVE); modal = m.copy(sel = (m.sel + 1) % 5) }
+                left -> if (m.sel in 0..2) {
+                    sfx.play(Slot.MOVE)
+                    modal = m.copy(argb = colorPickerAdjust(m.argb, m.sel, -8))
+                }
+                right -> if (m.sel in 0..2) {
+                    sfx.play(Slot.MOVE)
+                    modal = m.copy(argb = colorPickerAdjust(m.argb, m.sel, 8))
+                }
+                okKey -> when (m.sel) {
+                    3 -> { applyThemeColor(m.field, themeColorDefault(m.field)); modal = null }
+                    4 -> { applyThemeColor(m.field, m.argb); modal = null }
+                    else -> Unit
+                }
+                backKey || xKey || yKey -> { sfx.play(Slot.BACK); modal = null }
+                else -> Unit
+            }
+            return true
+        }
         // 主题壁纸选择弹层：2 列网格；方向键选，A 确定，B 关闭。
         if (modal is OverlayState.WallpaperPick) {
             val m = modal as OverlayState.WallpaperPick
-            val count = app.droidhand.launcher.data.Wallpaper.builtins.size + 2
+            val count = app.droidhand.launcher.data.Wallpaper.itemCount(m.slot)
             val cols = 2
             val cur = m.index.coerceIn(0, count - 1)
             when {
@@ -986,7 +1088,7 @@ internal class AppKeyHandler(
                 right -> {
                     if (cur % cols != cols - 1 && cur + 1 < count) { sfx.play(Slot.MOVE); modal = m.copy(index = cur + 1) }
                 }
-                okKey -> settingsCtrl.applyWallpaperPick(cur)
+                okKey -> settingsCtrl.applyWallpaperPick(cur, m.slot)
                 backKey || xKey || yKey -> {
                     sfx.play(Slot.BACK)
                     modal = null
@@ -1081,6 +1183,9 @@ internal class AppKeyHandler(
                         up -> {
                             zone = Zone.AVATAR
                         }
+                        backKey -> {
+                            zone = Zone.TILES
+                        }
                         okKey -> homeTilesLive.value.getOrNull(tileIndex)?.let { tile ->
                             selectedHomeKey = tile.key
                             when (tile) {
@@ -1100,7 +1205,11 @@ internal class AppKeyHandler(
                         }
                         yKey -> Unit
                         xKey -> {
-                            modal = OverlayState.CloseConfirm(index = 1)
+                            if (Store.runningOrNull() == null) {
+                                toast(ctx, "没有正在运行的软件")
+                            } else {
+                                modal = OverlayState.CloseConfirm(index = 0)
+                            }
                         }
                         optKey -> {
                             page = Page.SETTINGS
@@ -1111,6 +1220,7 @@ internal class AppKeyHandler(
                     }
                 } else if (zone == Zone.AVATAR) {
                     when {
+                        backKey -> zone = Zone.TILES
                         okKey -> {
                             sfx.play(Slot.CONFIRM)
                             userCtrl.openUserProfile()
@@ -1119,7 +1229,11 @@ internal class AppKeyHandler(
                         left || up -> Unit
                         yKey -> userCtrl.openUserProfile()
                         xKey -> {
-                            modal = OverlayState.CloseConfirm(index = 1)
+                            if (Store.runningOrNull() == null) {
+                                toast(ctx, "没有正在运行的软件")
+                            } else {
+                                modal = OverlayState.CloseConfirm(index = 0)
+                            }
                         }
                         optKey -> {
                             page = Page.SETTINGS
@@ -1130,6 +1244,7 @@ internal class AppKeyHandler(
                     }
                 } else {
                     when {
+                        backKey -> zone = Zone.TILES
                         left || lbKey -> {
                             barIndex = (barIndex - 1 + HOME_BAR.size) % HOME_BAR.size
                         }
@@ -1146,7 +1261,11 @@ internal class AppKeyHandler(
                         startKey -> Unit
                         yKey -> Unit
                         xKey -> {
-                            modal = OverlayState.CloseConfirm(index = 1)
+                            if (Store.runningOrNull() == null) {
+                                toast(ctx, "没有正在运行的软件")
+                            } else {
+                                modal = OverlayState.CloseConfirm(index = 0)
+                            }
                         }
                         else -> return false
                     }
@@ -1529,6 +1648,47 @@ internal class AppKeyHandler(
                         okKey -> actions.getOrNull(moonActionIndex)?.takeIf { it.enabled }?.let { moonCtrl.runAction(it.id) }
                         else -> return false
                     }
+                }
+                true
+            }
+
+            Page.THEME -> {
+                val level = themeUi.level.value
+                val section = themeUi.section.value.coerceIn(0, THEME_SECTION_COUNT - 1)
+                when {
+                    level == 0 -> when {
+                        up -> { if (section >= 5) themeUi.section.value = section - 5; themeUi.row.value = 0 }
+                        down -> { if (section < 5) themeUi.section.value = section + 5; themeUi.row.value = 0 }
+                        left || lbKey -> { themeCtrl.moveSection(-1); sfx.play(Slot.MOVE) }
+                        right || rbKey -> { themeCtrl.moveSection(1); sfx.play(Slot.MOVE) }
+                        okKey -> { themeUi.level.value = 1; themeUi.row.value = 0; sfx.play(Slot.CONFIRM) }
+                        backKey -> { sfx.play(Slot.BACK); page = Page.SETTINGS }
+                        else -> return false
+                    }
+                    else -> when {
+                        up -> themeCtrl.moveRow(-1)
+                        down -> themeCtrl.moveRow(1)
+                        left -> { themeCtrl.adjust(-1) }
+                        right -> { themeCtrl.adjust(1) }
+                        okKey -> { themeCtrl.activate() }
+                        lbKey -> { themeCtrl.moveSection(-1); themeUi.row.value = 0; sfx.play(Slot.MOVE) }
+                        rbKey -> { themeCtrl.moveSection(1); themeUi.row.value = 0; sfx.play(Slot.MOVE) }
+                        backKey -> { sfx.play(Slot.BACK); themeUi.level.value = 0 }
+                        else -> return false
+                    }
+                }
+                true
+            }
+
+            Page.DIAG -> {
+                when {
+                    left || lbKey -> { diagCtrl.switchTab(-1); sfx.play(Slot.MOVE) }
+                    right || rbKey -> { diagCtrl.switchTab(1); sfx.play(Slot.MOVE) }
+                    up -> scope.launch { diagScrollState.animateScrollBy(-120f) }
+                    down -> scope.launch { diagScrollState.animateScrollBy(120f) }
+                    okKey -> { sfx.play(Slot.CONFIRM); diagCtrl.upload() }
+                    backKey -> { sfx.play(Slot.BACK); page = Page.SETTINGS }
+                    else -> return false
                 }
                 true
             }

@@ -112,12 +112,12 @@ fun StatsOverlay(
             }
         }
         Spacer(Modifier.height(6.dp))
+        val hints = buildList {
+            if (entries.size > STATS_ROWS) add(HintAction("▲▼", "滚动"))
+            add(HintAction("B", "关闭", onClick = onClose))
+        }
         HintRow(
-            hints = listOf(
-                HintAction("▲▼", "滚动"),
-                HintAction("B", "关闭", onClick = onClose),
-                HintAction("X", "关闭", onClick = onClose),
-            ),
+            hints = hints,
             modifier = Modifier.fillMaxWidth(),
             trailing = if (entries.isEmpty()) "共 0 款" else "第 ${scroll + 1} ~ ${(scroll + STATS_ROWS).coerceAtMost(entries.size)} 款，共 ${entries.size} 款",
             trailingSize = 17.sp,

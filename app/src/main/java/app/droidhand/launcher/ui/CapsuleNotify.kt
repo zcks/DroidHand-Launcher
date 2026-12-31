@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.compose.ui.graphics.toArgb
 import app.droidhand.launcher.R
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.effectiveDark
 import app.droidhand.launcher.data.UiIdle
 import kotlin.math.ceil
 import kotlin.math.min
@@ -82,8 +83,11 @@ object CapsuleNotify {
             val pad = 28f * s
             val iconSz = 34f * s
             val gap = 12f * s
-            val maxTextW = MAX_W * s - pad * 2 - iconSz - gap
-            val dh = droidHandColors(st.dark, st.pureBlack)
+            val showIcon = st.capsuleIcon
+            val iconLead = if (showIcon) iconSz + gap else 0f
+            val maxTextW = MAX_W * s - pad * 2 - iconLead
+            val dark = st.effectiveDark(app)
+            val dh = droidHandColors(dark, dark && st.pureBlack, st.toThemeSpec())
             val tf = loadDroidHandTypeface(app, st.fontPath, bold = false)
             val paint36 = TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = 36f * s * st.fontScale
@@ -110,7 +114,7 @@ object CapsuleNotify {
             // 按实际行数计算高度：两行沿用 108，多出来的每行按字体行高递增，不硬截断。
             val lineH = (paint.descent() - paint.ascent() + 2f * s).coerceAtLeast(1f)
             val h = if (multi) maxOf(HEIGHT_2 * s, lineCount * lineH + 16f * s) else HEIGHT_1 * s
-            val w = pad * 2 + iconSz + gap + textW
+            val w = pad * 2 + iconLead + textW
             val radius = if (multi) 30f * s else h / 2f
 
             val row = LinearLayout(app).apply {
@@ -119,7 +123,7 @@ object CapsuleNotify {
                 setPadding(pad.toInt(), 0, pad.toInt(), 0)
                 background = GradientDrawable().apply {
                     cornerRadius = radius
-                    setColor(dh.surface.toArgb())
+                    setColor(dh.surface.copy(alpha = st.capsuleAlpha.coerceIn(40, 100) / 100f).toArgb())
                     setStroke((1.5f * s).toInt().coerceAtLeast(1), dh.divider.toArgb())
                 }
                 elevation = 8f * s
@@ -142,7 +146,7 @@ object CapsuleNotify {
                     marginStart = gap.toInt()
                 }
             }
-            row.addView(icon)
+            if (showIcon) row.addView(icon)
             row.addView(tv)
             row.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
 
@@ -158,7 +162,7 @@ object CapsuleNotify {
                 gravity = Gravity.TOP or Gravity.START
                 x = ((screenW - w) / 2f).toInt()
                 val margin = if (UiIdle.foreground) MARGIN_LAUNCHER else MARGIN_OTHER
-                y = (screenH - margin * s - h).toInt()
+                y = if (st.capsulePos == 0) (92f * s).toInt() else (screenH - margin * s - h).toInt()
             }
             wm.addView(row, lp)
             current = row
@@ -170,7 +174,7 @@ object CapsuleNotify {
             val extra = ((msg.length - 8).coerceAtLeast(0) / 10) * 300L +
                 (if (multi) 600L else 0L) +
                 (lineCount - 2).coerceAtLeast(0) * 500L
-            val dur = (1600L + extra).coerceAtMost(4000L)
+            val dur = (st.capsuleDurationMs.coerceIn(1500, 4000) + extra / 2).coerceAtMost(4500L)
             val r = Runnable { removeCurrent() }
             hideRunnable = r
             main.postDelayed(r, dur)

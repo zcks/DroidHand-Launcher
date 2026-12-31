@@ -33,6 +33,10 @@ object KeyRouter {
     @Volatile
     var pendingOpenSettings: Boolean = false
 
+    /** Activity 失焦/暂停时清掉按键长按与按下状态，避免丢 KeyUp 后一直连发。 */
+    @Volatile
+    var resetInput: (() -> Unit)? = null
+
     /** 1.0.285：Activity 回到前台时通知前端（静默重扫游戏库，宿主里新 build 的游戏立刻出现）。 */
     @Volatile
     var onForeground: (() -> Unit)? = null

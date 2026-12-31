@@ -44,9 +44,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -63,6 +65,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -152,6 +155,9 @@ fun HomeScreen(
     onSoftwareInfo: () -> Unit = {},
     onCloseSoftware: () -> Unit = {},
     onStart: () -> Unit = {},
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onScroll: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val c = LocalDroidHand.current
     // 顶栏蓝牙状态：系统开关变化即刷新（BLUETOOTH_CONNECT 的运行时申请在 MainActivity 启动时做）
@@ -191,7 +197,15 @@ fun HomeScreen(
     // 左右边距随屏幕宽度等比放大：16:9 时 = 1，超宽屏时 > 1（内容铺满而不是居中留黑边）
     val pageW = LocalPageWidth.current
     val wRatio = pageW / 1920.dp
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = initialScrollOffset.coerceAtLeast(0),
+    )
+    LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow {
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }.collect { (i, o) -> onScroll(i, o) }
+    }
     val focused = tiles.getOrNull(selected)
     val focusedKey = when (val f = focused) {
         is HomeTile.Game -> f.e.key
@@ -204,8 +218,17 @@ fun HomeScreen(
     // 焦点移动时整行平滑滑过去（原来 scrollToItem 是一下跳到位的）。第一次进入不滑，
     // 直接落在选中项上，免得从第 0 张飞过来。
     var firstScroll by remember { mutableStateOf(true) }
+    // 返回主页时沿用上次滚动位置：首帧不重新滚动（选中卡原本就在视区里）。
+    var skipRestoreScroll by remember {
+        mutableStateOf(initialScrollIndex > 0 || initialScrollOffset > 0)
+    }
     LaunchedEffect(selected, tiles.size, zone, fx) {
         if (tiles.isNotEmpty()) {
+            if (skipRestoreScroll) {
+                skipRestoreScroll = false
+                firstScroll = false
+                return@LaunchedEffect
+            }
             val target = selected.coerceIn(0, tiles.lastIndex)
             // 经典模式不做平滑滚动，直接落位（改动前就是这样）。
             if (firstScroll || !fx) {
@@ -237,63 +260,142 @@ fun HomeScreen(
     // The reference screenshot is 1280x720 and this design space is 1920x1080: exactly 1.5x, so
     // every position below is a coordinate read off that screenshot, multiplied by 1.5.
     Box(Modifier.fillMaxSize()) {
-        // 主题壁纸：只铺主页；AMOLED 纯黑开启时不显示，保持纯黑。
-        if (settings.wallpaperKind != Wallpaper.KIND_NONE && !settings.pureBlack) {
-            when (settings.wallpaperKind) {
-                Wallpaper.KIND_BUILTIN -> Wallpaper.builtin(settings.wallpaperId)?.let { w ->
+        // 主题壁纸（主页）：浅色/深色槽位、填充/模糊/亮度/裁切、蒙版颜色/均匀/渐变、纯黑显示、轮播与视差。
+        val wallBase = Wallpaper.forTheme(settings, c.dark)
+        val wall = if (settings.wallpaperCarousel) {
+            val intervalMs = when (settings.wallpaperCarouselInterval) { 0 -> 15 * 60_000L; 1 -> 3_600_000L; else -> 86_400_000L }
+            val slotIdx = ((System.currentTimeMillis() / intervalMs) % 4).toInt()
+            val ids = listOf("night", "dusk", "aurora", "sunset")
+            if (settings.wallpaperCarouselSource == 0) {
+                Wallpaper.builtin(ids[slotIdx])?.let { b -> Wallpaper.Choice(Wallpaper.KIND_BUILTIN, b.id) }
+            } else {
+                val customs = listOfNotNull(
+                    wallBase.takeIf { it.kind == Wallpaper.KIND_CUSTOM && it.path != null },
+                    settings.wallpaperLightPath?.takeIf { settings.wallpaperLightKind == Wallpaper.KIND_CUSTOM }
+                        ?.let { Wallpaper.Choice(Wallpaper.KIND_CUSTOM, null, it) },
+                    settings.wallpaperDarkPath?.takeIf { settings.wallpaperDarkKind == Wallpaper.KIND_CUSTOM }
+                        ?.let { Wallpaper.Choice(Wallpaper.KIND_CUSTOM, null, it) },
+                )
+                if (customs.isNotEmpty()) customs[slotIdx % customs.size] else null
+            }
+        } else null
+        val wallFinal = wall ?: wallBase
+        if (wallFinal.kind != Wallpaper.KIND_NONE && (!c.pureBlack || settings.pureBlackWallpaper)) {
+            val wpMod = Modifier.matchParentSize()
+                .then(if (settings.wallpaperBlur > 0) Modifier.blur(settings.wallpaperBlur.dp) else Modifier)
+            val fit = if (settings.wallpaperFit == 1) ContentScale.Fit else ContentScale.Crop
+            val align = BiasAlignment(
+                (settings.wallpaperCropX.coerceIn(0, 100) / 50f) - 1f,
+                (settings.wallpaperCropY.coerceIn(0, 100) / 50f) - 1f,
+            )
+            when (wallFinal.kind) {
+                Wallpaper.KIND_BUILTIN -> Wallpaper.builtin(wallFinal.id)?.let { w ->
                     Image(
                         painter = painterResource(w.res),
                         contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize(),
+                        contentScale = fit,
+                        alignment = align,
+                        modifier = wpMod,
                     )
                 }
-                Wallpaper.KIND_CUSTOM -> settings.wallpaperPath?.let { path ->
-                    AsyncImage(
-                        model = File(path),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize(),
-                    )
+                Wallpaper.KIND_CUSTOM -> wallFinal.path?.let { path ->
+                    val f = File(path)
+                    if (f.isFile) {
+                        AsyncImage(
+                            model = f,
+                            contentDescription = null,
+                            contentScale = fit,
+                            alignment = align,
+                            modifier = wpMod,
+                        )
+                    }
                 }
             }
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(if (c.dark) c.shade.copy(alpha = 0.38f) else c.mediaOn.copy(alpha = 0.50f))
-            )
+            if (settings.wallpaperParallax) {
+                // 视差：按横向滚动轻微偏移（叠一层半透明修正，避免边缘露底）
+                val shift = (listState.firstVisibleItemScrollOffset / 1000f) * settings.wallpaperParallaxStrength * 6f
+                Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(c.shade.copy(alpha = (0.04f * settings.wallpaperParallaxStrength).coerceAtMost(0.25f)), Color.Transparent))).graphicsLayer { translationX = -shift })
+            }
+            if (settings.wallpaperBright < 100) {
+                Box(Modifier.matchParentSize().background(c.shade.copy(alpha = ((100 - settings.wallpaperBright) / 100f) * 0.55f)))
+            } else if (settings.wallpaperBright > 100) {
+                Box(Modifier.matchParentSize().background(c.mediaOn.copy(alpha = ((settings.wallpaperBright - 100) / 20f).coerceIn(0f, 1f) * 0.18f)))
+            }
+            if (c.dark) {
+                val base = settings.wallpaperMaskDark.coerceIn(0, 100) / 100f
+                val mcol = if (settings.wallpaperMaskDarkColor == 0) c.shade else Color(settings.wallpaperMaskDarkColor)
+                if (settings.wallpaperMaskDarkUniform) {
+                    Box(Modifier.matchParentSize().background(mcol.copy(alpha = base)))
+                } else {
+                    val g = settings.wallpaperMaskGradient.coerceIn(0, 100) / 100f
+                    val topA = (base * (1f + 0.55f * g)).coerceIn(0f, 0.95f)
+                    val midA = (base * (1f - 0.35f * g)).coerceIn(0f, 0.8f)
+                    val botA = (base * (1f + 0.25f * g)).coerceIn(0f, 0.95f)
+                    Box(
+                        Modifier.matchParentSize().background(
+                            Brush.verticalGradient(
+                                0f to mcol.copy(alpha = topA),
+                                0.28f to mcol.copy(alpha = midA),
+                                0.68f to mcol.copy(alpha = midA),
+                                1f to mcol.copy(alpha = botA),
+                            )
+                        )
+                    )
+                }
+            } else {
+                val mcol = if (settings.wallpaperMaskLightColor == 0 || settings.wallpaperMaskLightColor == -1) c.mediaOn else Color(settings.wallpaperMaskLightColor)
+                Box(Modifier.matchParentSize().background(mcol.copy(alpha = settings.wallpaperMaskLight.coerceIn(0, 100) / 100f)))
+            }
         }
         Row(
             Modifier.align(Alignment.TopEnd).padding(top = 88.dp, end = 74.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 顶栏：时间→蓝牙→WiFi→电池→百分比（墨迹中心 y≈114、右缘 x≈1846）。
-            // 排版/字号/线宽按定稿：时钟 30sp Medium、图标墨迹≈28px（线宽 3.0–3.6px）、间距 14dp、百分比距 4dp。
-            Text(
-                clock, color = c.text, fontSize = 30.sp,
-                fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp
-            )
-            // 关掉的开关整项隐藏、不留空位：每个图标前置 14dp，这样两个都关掉时时间和电池之间也只留 14dp。
-            Spacer(Modifier.width(14.dp))
-            if (btOn) Glyph(Glyph.BLUETOOTH, c.text, 29.dp, strokeWidth = 3.dp)
-            if (btOn && wifiOn) Spacer(Modifier.width(14.dp))
-            if (wifiOn) Glyph(Glyph.WIFI, c.text, 54.dp, strokeWidth = 3.2.dp)
-            // 无电池设备（EXTRA_PRESENT=false）整组隐藏，避免显示假的 0%。
-            if (batteryPresent) {
-                Spacer(Modifier.width(14.dp))
-                // 电池 58dp（线宽 3.6px）；电量数字单列在图标右侧
+            val clockText = when (settings.statusTimeFormat) {
+                1 -> {
+                    val hm = clock.split(":")
+                    val h = hm.getOrNull(0)?.toIntOrNull() ?: 0
+                    val m = hm.getOrNull(1) ?: "00"
+                    val ampm = if (h >= 12) "PM" else "AM"
+                    val h12 = if (h % 12 == 0) 12 else h % 12
+                    "%02d:%s %s".format(h12, m, ampm)
+                }
+                2 -> {
+                    val sec = ((System.currentTimeMillis() / 1000) % 60).toInt()
+                    "%s:%02d".format(clock, sec)
+                }
+                else -> clock
+            }
+            var shownAny = false
+            if (settings.statusClock) {
+                Text(clockText, color = c.text, fontSize = 30.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp)
+                shownAny = true
+            }
+            if (settings.statusBt && btOn) {
+                if (shownAny) Spacer(Modifier.width(14.dp))
+                Glyph(Glyph.BLUETOOTH, c.text, 29.dp, strokeWidth = 3.dp)
+                shownAny = true
+            }
+            if (settings.statusWifi && wifiOn) {
+                if (shownAny) Spacer(Modifier.width(14.dp))
+                Glyph(Glyph.WIFI, c.text, 54.dp, strokeWidth = 3.2.dp)
+                shownAny = true
+            }
+            if (settings.statusBattery && batteryPresent) {
+                if (shownAny) Spacer(Modifier.width(14.dp))
                 BatteryGlyph(battery, c.text, 58.dp, strokeWidth = 3.6.dp)
-                Spacer(Modifier.width(4.dp))
-                // 电池外框内高只有 ~12dp，数字塞不进去；放在图标右侧，24sp 与时钟同色
-                Text(
-                    "$battery%", color = c.text, fontSize = DType.body,
-                    fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp
-                )
-                // 充电标识：数字右侧的绿色闪电，电池本体保持普通填充不变绿（无电池设备整组隐藏）
+                shownAny = true
+                if (settings.statusPct) {
+                    Spacer(Modifier.width(4.dp))
+                    Text("$battery%", color = c.text, fontSize = DType.body, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp)
+                }
                 if (charging) {
                     Spacer(Modifier.width(6.dp))
                     ChargeBoltGlyph(chargeGreen(c.bg), 26.dp)
                 }
+            } else if (settings.statusPct && batteryPresent) {
+                if (shownAny) Spacer(Modifier.width(14.dp))
+                Text("$battery%", color = c.text, fontSize = DType.body, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp)
             }
         }
 
@@ -477,6 +579,10 @@ fun HomeScreen(
                                 running = runningAlive && runningKey == tile.e.key,
                                 runningAvatar = runningAvatar,
                                 runningUserName = runningUserName,
+                                ringStyle = settings.tileRingStyle,
+                                ringWidth = settings.tileRingWidth.dp,
+                                runningBadgeStyle = settings.runningBadgeStyle,
+                                radius = settings.tileRadius.dp,
                             )
                             is HomeTile.App -> HomeAppTile(
                                 app = tile.a,
@@ -487,12 +593,19 @@ fun HomeScreen(
                                 running = runningAlive && runningKey == tile.a.key,
                                 runningAvatar = runningAvatar,
                                 runningUserName = runningUserName,
+                                ringStyle = settings.tileRingStyle,
+                                ringWidth = settings.tileRingWidth.dp,
+                                runningBadgeStyle = settings.runningBadgeStyle,
+                                radius = settings.tileRadius.dp,
                             )
                             is HomeTile.Stream -> HomeStreamTile(
                                 host = tile.host,
                                 selected = sel,
                                 onClick = { onSelect(i); onLaunch(tile) },
                                 fx = fx,
+                                ringStyle = settings.tileRingStyle,
+                                ringWidth = settings.tileRingWidth.dp,
+                                radius = settings.tileRadius.dp,
                             )
                         }
                     }
@@ -520,13 +633,14 @@ fun HomeScreen(
         // dock 与底部提示行都要贴着屏幕底边：其他页面（设置/游戏库等）的 HintBar 就是贴底的，
         // 这里以前多抬了 96dp，导致主页这一行比其他页高出一截。去掉后两者处在同一条线上。
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            BottomBar(HOME_BAR, if (zone == Zone.BAR) barIndex else -1, onBar)
+            BottomBar(HOME_BAR, if (zone == Zone.BAR) barIndex else -1, onBar, settings = settings)
             // 选中按钮的名字画在圆钮下方（绝对定位），这里留出它的位置，避免被 HintBar 盖住
             // dock 放大 1.1 倍后，名字那一行也高了，留白同步放大
             // 药丸底 909 → 提示条顶 998：89dp 空隙
             Spacer(Modifier.height(89.dp))
             HintBar(
                 compact = false,
+                settings = settings,
                 // 焦点在 Dock 时按 A 其实是进入所选项而不是「开始游戏」，所以提示随焦点切换。
                 hints = when (zone) {
                     Zone.BAR -> listOf(
@@ -574,6 +688,9 @@ private fun HomeStreamTile(
     selected: Boolean,
     onClick: () -> Unit,
     fx: Boolean = true,
+    ringStyle: Int = 0,
+    ringWidth: Dp = 4.dp,
+    radius: Dp = D.tileRadius,
 ) {
     val c = LocalDroidHand.current
     val slot = D.tile
@@ -636,7 +753,7 @@ private fun HomeStreamTile(
                 Box(
                     Modifier
                         .size(slot)
-                        .clip(RoundedCornerShape(D.tileRadius))
+                        .clip(RoundedCornerShape(radius))
                         .clickable(interactionSource = interaction, indication = null) { onClick() },
                 ) {
                     // 夜晚（离线）打底，在线时白天封面淡入：同一构图，在线=白天，离线=夜晚。
@@ -720,7 +837,7 @@ private fun HomeStreamTile(
                         }
                     }
                 }
-                FocusRing(slot = slot, box = box, radius = D.tileRadius, alpha = ringAlpha)
+                FocusRing(slot = slot, box = box, radius = radius, alpha = ringAlpha, style = ringStyle, width = ringWidth)
             }
         }
     }
@@ -737,6 +854,10 @@ private fun HomeAppTile(
     selected: Boolean,
     onClick: () -> Unit,
     fx: Boolean = true,
+    ringStyle: Int = 0,
+    ringWidth: Dp = 4.dp,
+    runningBadgeStyle: Int = 0,
+    radius: Dp = D.tileRadius,
     running: Boolean = false,
     runningAvatar: String? = null,
     runningUserName: String = "",
@@ -783,7 +904,7 @@ private fun HomeAppTile(
                 Box(
                     Modifier
                         .size(slot)
-                        .clip(RoundedCornerShape(D.tileRadius))
+                        .clip(RoundedCornerShape(radius))
                         .background(c.pill)
                         .clickable(interactionSource = interaction, indication = null) { onClick() },
                     contentAlignment = Alignment.Center
@@ -823,16 +944,17 @@ private fun HomeAppTile(
                             RunningBadge(
                                 avatar = runningAvatar,
                                 name = runningUserName,
-                                modifier = Modifier.align(Alignment.BottomEnd)
+                                modifier = Modifier.align(Alignment.BottomEnd),
+                                style = runningBadgeStyle,
                             )
                         } else {
-                            RunningMiniBadge(modifier = Modifier.align(Alignment.BottomEnd))
+                            RunningMiniBadge(modifier = Modifier.align(Alignment.BottomEnd), style = runningBadgeStyle)
                         }
                     }
                 }
                 // 焦点环画在卡片外侧（收细贴边），随卡片一起缩放。
                 // 选中卡两侧的间距已经放大到 60dp，环再外扩也不会碰到邻居。
-                FocusRing(slot = slot, box = box, radius = D.tileRadius, alpha = ringAlpha)
+                FocusRing(slot = slot, box = box, radius = radius, alpha = ringAlpha, style = ringStyle, width = ringWidth)
             }
         }
     }

@@ -88,6 +88,7 @@ import androidx.compose.ui.res.painterResource
 import coil.compose.AsyncImage
 import app.droidhand.launcher.R
 import app.droidhand.launcher.data.FrontendExport
+import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.GameEntry
 import java.io.File
 
@@ -126,11 +127,13 @@ private const val SWEEP_FRAME_MS = 66L
  */
 @Composable
 fun sweepAngle(): Float {
+    if (activeMotionMode == 2) return 0f
     val angle by produceState(initialValue = 0f) {
         var a = 0f
-        val step = 360f * (SWEEP_FRAME_MS / 3400f)
         while (true) {
             delay(SWEEP_FRAME_MS)
+            val dur = activeFocusDurationMs.coerceAtLeast(400).toFloat()
+            val step = 360f * (SWEEP_FRAME_MS / dur)
             a += step
             if (a >= 360f) a -= 360f
             value = a
@@ -146,8 +149,9 @@ fun sweepBrush(w: Float, h: Float, angle: Float): Brush {
     val rad = Math.toRadians(angle.toDouble())
     val dx = (Math.cos(rad) * w * 0.55).toFloat()
     val dy = (Math.sin(rad) * h * 0.55).toFloat()
+    val colors = activeFocusSweep.ifEmpty { DFocus.sweep }
     return Brush.linearGradient(
-        colors = FOCUS_SWEEP + FOCUS_SWEEP.first(),
+        colors = colors + colors.first(),
         start = androidx.compose.ui.geometry.Offset(cx - dx, cy - dy),
         end = androidx.compose.ui.geometry.Offset(cx + dx, cy + dy)
     )
@@ -230,8 +234,10 @@ private fun DrawScope.drawPad(tint: Color, s: Float, lw: Float, dir: PadDir) {
 fun Glyph(g: Glyph, tint: Color, size: Dp, modifier: Modifier = Modifier, strokeWidth: Dp? = null) {
     Canvas(modifier.size(size)) {
         val s = minOf(this.size.width, this.size.height)
-        val lw = if (strokeWidth != null) strokeWidth.toPx() else s * 0.085f
-        val stroke = Stroke(width = lw, cap = StrokeCap.Round)
+        val lw = (if (strokeWidth != null) strokeWidth.toPx() else s * 0.085f) * activeGlyphScale
+        val cap = if (activeGlyphRound == 2) StrokeCap.Butt else StrokeCap.Round
+        val join = if (activeGlyphRound == 2) StrokeJoin.Miter else StrokeJoin.Round
+        val stroke = Stroke(width = lw, cap = cap, join = join)
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
         when (g) {
             Glyph.ALBUM -> {
@@ -487,6 +493,9 @@ fun GameTile(
     radius: Dp = D.tileRadius,
     /** true = 选中放大 + 环淡入 + 按压缩放；false = 改动前那种"只是换个环"的样子。 */
     fx: Boolean = true,
+    ringStyle: Int = 0,
+    ringWidth: Dp = 4.dp,
+    runningBadgeStyle: Int = 0,
     /** P4-1「正在游玩」徽标：这张卡是不是那个还在后台跑着的游戏（调用方已核对 key 与存活）。 */
     running: Boolean = false,
     /** 徽标里的头像：用户头像（res 名 / 本地文件）；null = 默认剪影。 */
@@ -593,16 +602,17 @@ fun GameTile(
                             RunningBadge(
                                 avatar = runningAvatar,
                                 name = runningUserName,
-                                modifier = Modifier.align(Alignment.BottomEnd)
+                                modifier = Modifier.align(Alignment.BottomEnd),
+                                style = runningBadgeStyle,
                             )
                         } else {
-                            RunningMiniBadge(modifier = Modifier.align(Alignment.BottomEnd))
+                            RunningMiniBadge(modifier = Modifier.align(Alignment.BottomEnd), style = runningBadgeStyle)
                         }
                     }
                 }
                 // 焦点环画在卡片外侧（收细贴边），随卡片一起缩放。
                 // 卡片间距 20dp，焦点环外扩按当前几何预留。
-                FocusRing(slot = slot, box = box, radius = radius, alpha = ringAlpha)
+                FocusRing(slot = slot, box = box, radius = radius, alpha = ringAlpha, style = ringStyle, width = ringWidth)
           }
         }
     }
@@ -616,10 +626,16 @@ fun GameTile(
  * 所有尺寸乘 wRatio，超宽屏不偏。
  */
 @Composable
-fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
+fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier, style: Int = 0) {
     val w = LocalPageWidth.current / 1920.dp
     val c = LocalDroidHand.current
     val mediaOn = c.mediaOn
+    if (style == 2) {
+        Box(modifier.padding(end = 20.dp * w, bottom = 18.dp * w)) {
+            Text("正在游玩", color = mediaOn, fontSize = DType.body, fontWeight = FontWeight.Medium)
+        }
+        return
+    }
     val badgeFace = DArt.badgeFace
     val badgeInk = DArt.badgeInk
     val ring = 96.dp * w
@@ -650,9 +666,9 @@ fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
             Box(
                 Modifier
                     .height(pillH)
-                    .clip(RoundedCornerShape(pillH / 2))
+                    .clip(RoundedCornerShape(if (style == 1) 14.dp * w else pillH / 2))
                     .background(c.shade)
-                    .border(stroke, mediaOn, RoundedCornerShape(pillH / 2))
+                    .border(stroke, mediaOn, RoundedCornerShape(if (style == 1) 14.dp * w else pillH / 2))
                     .padding(horizontal = padX),
                 contentAlignment = Alignment.Center
             ) {
@@ -672,18 +688,25 @@ fun RunningBadge(avatar: String?, name: String, modifier: Modifier = Modifier) {
  * 非聚焦卡上的「正在游玩」小胶囊：右下角黑底白边纯文字，比聚焦卡的大徽标小一号，不带头像。
  */
 @Composable
-fun RunningMiniBadge(modifier: Modifier = Modifier) {
+fun RunningMiniBadge(modifier: Modifier = Modifier, style: Int = 0) {
     val c = LocalDroidHand.current
     val w = LocalPageWidth.current / 1920.dp
     val pillH = 44.dp * w
     val stroke = 2.dp * w
+    if (style == 2) {
+        Box(modifier.padding(end = 14.dp * w, bottom = 14.dp * w)) {
+            Text("正在游玩", color = c.mediaOn, fontSize = DType.bodySm, fontWeight = FontWeight.Medium)
+        }
+        return
+    }
+    val shape = RoundedCornerShape(if (style == 1) 8.dp * w else pillH / 2)
     Box(
         modifier
             .padding(end = 16.dp * w, bottom = 16.dp * w)
             .height(pillH)
-            .clip(RoundedCornerShape(pillH / 2))
+            .clip(shape)
             .background(c.shade)
-            .border(stroke, c.mediaOn, RoundedCornerShape(pillH / 2))
+            .border(stroke, c.mediaOn, shape)
             .padding(horizontal = 16.dp * w),
         contentAlignment = Alignment.Center
     ) {
@@ -705,10 +728,11 @@ fun RunningMiniBadge(modifier: Modifier = Modifier) {
  * 于是切卡时"彩色框迟迟不出现、只在四个角露一点"。
  */
 @Composable
-fun FocusRing(slot: Dp, box: Dp, radius: Dp, alpha: Float) {
-    if (alpha <= 0.01f) return
+fun FocusRing(slot: Dp, box: Dp, radius: Dp, alpha: Float, style: Int = 0, width: Dp = 4.dp) {
+    if (alpha <= 0.01f || style == 3) return
     val angle = sweepAngle()
-    val mediaOn = LocalDroidHand.current.mediaOn
+    val c = LocalDroidHand.current
+    val mediaOn = c.mediaOn
     Box(
         Modifier
             .size(box)
@@ -726,14 +750,15 @@ fun FocusRing(slot: Dp, box: Dp, radius: Dp, alpha: Float) {
                     style = Stroke(1.5.dp.toPx()),
                     alpha = alpha
                 )
-                drawRoundRect(
-                    brush = sweepBrush(w, w, angle),
-                    topLeft = Offset(margin - grow + pad * 1.6f, margin - grow + pad * 1.6f),
-                    size = Size(w - pad * 3.2f, w - pad * 3.2f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx() + 4.dp.toPx() - pad),
-                    style = Stroke(4.dp.toPx()),
-                    alpha = alpha
-                )
+                val strokeW = if (style == 2) 2.dp.toPx() else width.toPx()
+                val tl = Offset(margin - grow + pad * 1.6f, margin - grow + pad * 1.6f)
+                val sz = Size(w - pad * 3.2f, w - pad * 3.2f)
+                val cr = androidx.compose.ui.geometry.CornerRadius(radius.toPx() + 4.dp.toPx() - pad)
+                if (style == 0) {
+                    drawRoundRect(brush = sweepBrush(w, w, angle), topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(strokeW), alpha = alpha)
+                } else {
+                    drawRoundRect(color = c.name, topLeft = tl, size = sz, cornerRadius = cr, style = Stroke(strokeW), alpha = alpha)
+                }
             }
     )
 }
@@ -787,11 +812,15 @@ fun Modifier.liquidGlass(
     corner: androidx.compose.ui.unit.Dp,
     topSheen: Float = 0.22f,
     edge: Float = 0.26f,
+    forceOn: Boolean? = null,
+    fillAlpha: Float = 0.55f,
 ): Modifier {
     // 总开关关掉：直接回到原来的实色
-    if (!LocalGlassOn.current) {
+    if (!(forceOn ?: LocalGlassOn.current)) {
         return this.drawBehind { drawRect(fallback) }
     }
+    val glassPct = LocalGlassStrength.current.coerceIn(0, 100)
+    val effAlpha = if (forceOn != null) fillAlpha else (fillAlpha * (0.55f + 0.9f * glassPct / 100f)).coerceIn(0.2f, 0.95f)
     val c = LocalDroidHand.current
     val mediaOn = c.mediaOn
     val shade = c.shade
@@ -799,7 +828,7 @@ fun Modifier.liquidGlass(
         val w = size.width
         val h = size.height
         val r = androidx.compose.ui.geometry.CornerRadius(corner.toPx().coerceAtMost(h / 2f))
-        drawRect(fallback.copy(alpha = 0.55f))
+        drawRect(fallback.copy(alpha = effAlpha))
         // 折射感：上亮下暗——顶部厚玻璃的受光边
         drawRoundRect(
             brush = Brush.verticalGradient(
@@ -846,39 +875,43 @@ fun Modifier.liquidGlass(
 
 /** dock 那根药丸：圆角按半高收口，就是满圆。 */
 @Composable
-fun Modifier.liquidGlassPill(fallback: Color): Modifier =
-    liquidGlass(fallback = fallback, corner = 999.dp)
+fun Modifier.liquidGlassPill(fallback: Color, forceOn: Boolean? = null, fillAlpha: Float = 0.55f): Modifier =
+    liquidGlass(fallback = fallback, corner = 999.dp, forceOn = forceOn, fillAlpha = fillAlpha)
 
 @Composable
-fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
+fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit, settings: Settings? = null) {
     val c = LocalDroidHand.current
-    // The pill is stretched by its slots, not the other way round: add a slot and the pill grows.
-    // 固定端距，药丸跟着按钮数量收紧（Dock 现为 7 键，不再按旧版 10 键撑满）。
-    // dockScale：整体放大倍数，药丸高度、按钮、间距、底部名字一起缩放，保持比例。
-    val barH = D.barHeight
-    val btn = D.barButton
-    val slot = D.barSlot
-    val endPad = D.barEndPad
+    val scale = (settings?.dockScale ?: 100).coerceIn(80, 120) / 100f
+    val barH = D.barHeight * scale
+    val btn = D.barButton * scale
+    val slot = D.barSlot * scale
+    val endPad = D.barEndPad * scale
+    val dockStyle = settings?.dockStyle ?: 0
+    val dockAlpha = (settings?.dockAlpha ?: 92).coerceIn(0, 100) / 100f
+    val dockBg = settings?.takeIf { it.dockBgColor != 0 }?.let { Color(it.dockBgColor) } ?: c.pill
+    val shape = RoundedCornerShape(barH / 2)
+    val labels = settings?.dockLabels == true
     Box(Modifier.fillMaxWidth()) {
-        // The caption is placed from the bar's own left edge, so it can sit under one button.
         Box(Modifier.align(Alignment.TopCenter)) {
+            val dockMod = when (dockStyle) {
+                2 -> Modifier.height(barH).clip(shape)
+                1 -> Modifier.height(barH).shadow(6.dp, shape).clip(shape).background(dockBg.copy(alpha = dockAlpha))
+                    .border(1.dp, c.divider, shape)
+                else -> Modifier.height(barH).shadow(6.dp, shape).clip(shape)
+                    .liquidGlassPill(dockBg, forceOn = true, fillAlpha = (dockAlpha * 0.62f).coerceIn(0.15f, 0.95f))
+            }
             Row(
-                Modifier
-                    .height(barH)
-                    .shadow(6.dp, RoundedCornerShape(barH / 2))
-                    .clip(RoundedCornerShape(barH / 2))
-                    .liquidGlassPill(c.pill)
-                    .padding(horizontal = endPad),
+                dockMod.padding(horizontal = endPad),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEachIndexed { i, item ->
                     val isSel = i == selected
                     Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
-                        if (isSel) {
+                        if (isSel && dockStyle != 2) {
                             val angle = sweepAngle()
                             Box(
                                 Modifier
-                                    .size((D.barButton + 14.dp))
+                                    .size(btn + 14.dp)
                                     .drawBehind {
                                         val w = 5.dp.toPx()
                                         drawCircle(
@@ -889,24 +922,38 @@ fun BottomBar(items: List<BarItem>, selected: Int, onActivate: (Int) -> Unit) {
                                     }
                             )
                         }
-                        Box(
-                            Modifier
-                                .size(btn)
-                                .clip(CircleShape)
-                                .clickable { onActivate(i) },
-                            contentAlignment = Alignment.Center
+                        val tint = when {
+                            settings?.dockIconScheme == 1 -> Color(DOCK_CLASSIC_COLORS[i % DOCK_CLASSIC_COLORS.size])
+                            settings?.dockIconScheme == 2 -> Color(dockIconColor(settings, i))
+                            item.danger -> c.danger
+                            isSel -> c.name
+                            else -> c.icon
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
-                            val tint = when {
-                                item.danger -> c.danger
-                                isSel -> c.name
-                                else -> c.icon
+                            Box(
+                                Modifier
+                                    .size(btn)
+                                    .clip(CircleShape)
+                                    .clickable { onActivate(i) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                BarArt(item, btn * (if (item.wired) 0.98f else 0.82f), tint)
                             }
-                            BarArt(item, btn * if (item.wired) 0.98f else 0.82f, tint)
+                            if (labels) {
+                                Text(
+                                    item.label,
+                                    color = if (isSel) tint else c.sub,
+                                    fontSize = 13.sp, maxLines = 1,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
-
         }
     }
 }
@@ -1156,19 +1203,23 @@ fun HintBar(
     hints: List<HintAction>,
     trailing: String? = null,
     compact: Boolean = true,
+    settings: Settings? = null,
 ) {
     val c = LocalDroidHand.current
+    val alpha = (settings?.hintAlpha ?: 100).coerceIn(0, 100) / 100f
+    if (settings != null && !settings.hintShow) return
+    val useHints = if (settings?.hintIconOnly == true) hints.map { it.copy(text = "") } else hints
     Row(
-        Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 80.dp),
+        Modifier.fillMaxWidth().height(82.dp).padding(horizontal = 80.dp).graphicsLayer { this.alpha = alpha },
         verticalAlignment = Alignment.Top
     ) {
-        PadChip(c.sub, compact = compact)
+        if (settings?.hintCtrl != false) PadChip(c.sub, compact = compact)
         Spacer(Modifier.weight(1f))
         if (trailing != null) {
             Text(trailing, color = c.sub, fontSize = DType.bodySm)
             Spacer(Modifier.width(34.dp))
         }
-        hints.forEach { h ->
+        useHints.forEach { h ->
             KeyHint(
                 h.button, h.text,
                 gap = if (compact) 20.dp else 34.dp,
@@ -1621,7 +1672,6 @@ fun ManualOverlay(
             Spacer(Modifier.weight(1f))
             KeyHint("▲▼", "滚动", gap = 26.dp)
             KeyHint("B", "关闭", onClick = onClose)
-            KeyHint("X", "关闭", gap = 26.dp, onClick = onClose)
         }
     }
 }
@@ -1689,7 +1739,6 @@ fun AboutOverlay(
                 KeyHint("▲▼", "滚动", gap = 26.dp)
                 Spacer(Modifier.weight(1f))
                 KeyHint("B", "关闭", onClick = onClose)
-                KeyHint("X", "关闭", gap = 26.dp, onClick = onClose)
             }
     }
 }

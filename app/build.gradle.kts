@@ -1,5 +1,5 @@
 // 版本号只改这一行：未发版期间保持「已发布版本 +1」，发版后才升到再下一个。versionCode 自动推导。
-val appVersion = "0.7.1"
+val appVersion = "0.7.2"
 
 plugins {
     id("com.android.application")

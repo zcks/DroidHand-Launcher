@@ -15,12 +15,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import app.droidhand.launcher.R
+import app.droidhand.launcher.data.Settings
+import androidx.compose.runtime.SideEffect
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +79,81 @@ data class DroidHandColors(
     /** AMOLED 纯黑：深色主题下背景 #000000，卡片/药丸保留极暗层次。 */
     val pureBlack: Boolean = false,
 )
+
+/** 主题自定义覆盖：0 表示沿用内置默认色（ARGB Int）。 */
+data class ThemeSpec(
+    val accent: Int? = null,
+    val accentEnd: Int? = null,
+    val lightBg: Int? = null,
+    val lightSurface: Int? = null,
+    val lightText: Int? = null,
+    val darkBg: Int? = null,
+    val darkSurface: Int? = null,
+    val darkText: Int? = null,
+    val pureBg: Int? = null,
+    val pureSurface: Int? = null,
+    val pureText: Int? = null,
+    val focusStyle: Int = 0,
+    val focusSpeed: Int = 18,
+    val motionMode: Int = 0,
+    val glyphWidth: Int = 32,
+    val uiRadius: Int = 22,
+    val cardOpacity: Int = 90,
+    val glassStrength: Int = 62,
+    val glyphRound: Int = 0,
+)
+
+fun Settings.toThemeSpec(): ThemeSpec = ThemeSpec(
+    accent = accentColor.takeIf { it != 0 },
+    accentEnd = accentColorEnd.takeIf { it != 0 },
+    lightBg = lightBgColor.takeIf { it != 0 },
+    lightSurface = lightSurfaceColor.takeIf { it != 0 },
+    lightText = lightTextColor.takeIf { it != 0 },
+    darkBg = darkBgColor.takeIf { it != 0 },
+    darkSurface = darkSurfaceColor.takeIf { it != 0 },
+    darkText = darkTextColor.takeIf { it != 0 },
+    pureBg = pureBgColor.takeIf { it != 0 },
+    pureSurface = pureSurfaceColor.takeIf { it != 0 },
+    pureText = pureTextColor.takeIf { it != 0 },
+    focusStyle = focusStyle,
+    focusSpeed = focusSpeed.coerceIn(8, 30),
+    motionMode = motionMode,
+    glyphWidth = glyphWidth.coerceIn(22, 46),
+    uiRadius = uiRadius.coerceIn(8, 32),
+    cardOpacity = cardOpacity.coerceIn(55, 100),
+    glassStrength = glassStrength.coerceIn(0, 100),
+    glyphRound = glyphRound,
+)
+
+/** 全局焦点扫光（由 DroidHandTheme 按焦点样式/主题色写入，供 sweepBrush/sweepAngle 读取）。 */
+@Volatile
+var activeFocusSweep: List<Color> = DFocus.sweep
+
+/** 焦点扫光一圈时长（ms），来自主题设置的扫光速度。 */
+@Volatile
+var activeFocusDurationMs: Int = 1800
+
+/** 动效模式：0 流畅 / 1 快速 / 2 减弱动效。 */
+@Volatile
+var activeMotionMode: Int = 0
+
+/** 内置 Glyph 线宽缩放（默认 32 → 1.0）。 */
+@Volatile
+var activeGlyphScale: Float = 1f
+
+/** 图标圆角感：0 圆润 / 1 标准 / 2 硬朗。 */
+@Volatile
+var activeGlyphRound: Int = 0
+
+private fun mixColor(a: Color, b: Color, t: Float): Color {
+    val k = t.coerceIn(0f, 1f)
+    return Color(
+        red = a.red + (b.red - a.red) * k,
+        green = a.green + (b.green - a.green) * k,
+        blue = a.blue + (b.blue - a.blue) * k,
+        alpha = a.alpha + (b.alpha - a.alpha) * k,
+    )
+}
 
 private val Light = DroidHandColors(
     bg = Color(0xFFECECEC),
@@ -167,8 +245,48 @@ private val PureBlack = DroidHandColors(
 )
 
 /** 非 Compose 自绘层（悬浮窗 / 无障碍 HUD）与 Compose 共用的唯一取色入口。 */
-fun droidHandColors(dark: Boolean, pureBlack: Boolean = false): DroidHandColors =
-    if (pureBlack) PureBlack else if (dark) Dark else Light
+fun droidHandColors(dark: Boolean, pureBlack: Boolean = false, spec: ThemeSpec? = null): DroidHandColors {
+    val base = if (pureBlack) PureBlack else if (dark) Dark else Light
+    if (spec == null) return base
+    var c = base
+    val ovBg = when { pureBlack -> spec.pureBg; dark -> spec.darkBg; else -> spec.lightBg }
+    val ovSurface = when { pureBlack -> spec.pureSurface; dark -> spec.darkSurface; else -> spec.lightSurface }
+    val ovText = when { pureBlack -> spec.pureText; dark -> spec.darkText; else -> spec.lightText }
+    if (ovBg != null || ovSurface != null || ovText != null) {
+        val bg = ovBg?.let { Color(it) } ?: base.bg
+        val surface = ovSurface?.let { Color(it) } ?: base.surface
+        val text = ovText?.let { Color(it) } ?: base.text
+        c = c.copy(
+            bg = bg,
+            surface = surface,
+            text = text,
+            sub = mixColor(text, bg, 0.36f),
+            icon = mixColor(text, bg, 0.22f),
+            ring = text,
+            divider = mixColor(bg, text, if (base.dark) 0.10f else 0.11f),
+            dividerStrong = mixColor(bg, text, if (base.dark) 0.13f else 0.52f),
+            pill = mixColor(surface, bg, if (base.dark) 0.08f else 0.02f),
+            chipBg = mixColor(surface, text, if (base.dark) 0.09f else 0.06f),
+            placeholder = mixColor(surface, text, 0.12f),
+            controlOff = mixColor(surface, text, 0.20f),
+        )
+    }
+    val accRaw = spec.accent
+    if (accRaw != null && accRaw != 0) {
+        val acc = Color(accRaw)
+        val end = spec.accentEnd?.takeIf { it != 0 }?.let { Color(it) }
+            ?: mixColor(acc, Color.White, 0.32f)
+        val onAcc = if (acc.luminance() > 0.55f) Color(0xFF06121F) else Color.White
+        c = c.copy(
+            name = acc,
+            nameEnd = end,
+            title = if (base.dark) end else acc,
+            info = acc,
+            onAccent = onAcc,
+        )
+    }
+    return c
+}
 
 /** 焦点环扫光渐变（蓝 → 紫）。全应用唯一焦点色，Settings/Avatar/Power/Info 等都复用它。 */
 object DFocus {
@@ -207,6 +325,11 @@ val LocalSymFont = staticCompositionLocalOf<FontFamily?> { null }
 
 /** Dock 玻璃效果总开关（设置 → 显示与主题）。关掉后 Dock 药丸回到实色。 */
 val LocalGlassOn = androidx.compose.runtime.staticCompositionLocalOf { true }
+
+/** 全局材质 / 圆角（来自主题中心「材质与动效」）。 */
+val LocalUiRadius = androidx.compose.runtime.staticCompositionLocalOf { 22 }
+val LocalCardOpacity = androidx.compose.runtime.staticCompositionLocalOf { 90 }
+val LocalGlassStrength = androidx.compose.runtime.staticCompositionLocalOf { 62 }
 
 /**
  * 页面设计宽度（dp）。1920 设计稿下等于 1920；超宽屏（如 2400×1080）时
@@ -366,10 +489,24 @@ fun DroidHandTheme(
     fontPath: String? = null,
     symbolPath: String? = null,
     pureBlack: Boolean = false,
+    spec: ThemeSpec? = null,
     content: @Composable () -> Unit,
 ) {
-    val colors = droidHandColors(dark, pureBlack)
+    val colors = droidHandColors(dark, pureBlack, spec)
     val scheme = if (pureBlack) schemePureBlack else if (dark) schemeDark else schemeLight
+    val sweep = when (spec?.focusStyle ?: 0) {
+        1 -> listOf(colors.name, colors.nameEnd, colors.name)
+        2 -> listOf(colors.name, colors.name, colors.name)
+        3 -> listOf(Color.Transparent, Color.Transparent, Color.Transparent)
+        else -> DFocus.sweep
+    }
+    SideEffect {
+        activeFocusSweep = sweep
+        activeFocusDurationMs = ((spec?.focusSpeed ?: 18) * 100).coerceIn(800, 3000)
+        activeMotionMode = spec?.motionMode ?: 0
+        activeGlyphScale = ((spec?.glyphWidth ?: 32) / 32f).coerceIn(0.6f, 1.5f)
+        activeGlyphRound = spec?.glyphRound ?: 0
+    }
     // 默认使用内置 MiSans 静态字体；用户字体文件在 IO 线程加载，避免主线程组合时读字体卡顿。
     val bundled = remember { bundledMiSans() }
     val customFamily by produceState<FontFamily?>(initialValue = null, fontPath) {
@@ -395,7 +532,10 @@ fun DroidHandTheme(
     }
     CompositionLocalProvider(
         LocalDroidHand provides colors,
-        LocalSymFont provides symbols
+        LocalSymFont provides symbols,
+        LocalUiRadius provides (spec?.uiRadius ?: 22),
+        LocalCardOpacity provides (spec?.cardOpacity ?: 90),
+        LocalGlassStrength provides (spec?.glassStrength ?: 62),
     ) {
         MaterialTheme(
             colorScheme = scheme,

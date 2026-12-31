@@ -322,14 +322,14 @@ private data class QsPalette(
     val knob: Color,
 )
 
-private fun qsPalette(c: DroidHandColors): QsPalette {
+private fun qsPalette(c: DroidHandColors, glass: Int = 75): QsPalette {
     val accent = c.name
     val pure = c.pureBlack
     return if (c.dark) {
         QsPalette(
             dark = true,
-            panelTop = if (pure) c.bg else c.surface.copy(alpha = 0.95f),
-            panelBottom = if (pure) c.bg else c.bg.copy(alpha = 0.96f),
+            panelTop = if (pure) c.bg.copy(alpha = (glass.coerceIn(30, 100) / 100f).coerceAtLeast(0.45f)) else c.surface.copy(alpha = glass.coerceIn(30, 100) / 100f),
+            panelBottom = if (pure) c.bg.copy(alpha = (glass.coerceIn(30, 100) / 100f).coerceAtLeast(0.45f)) else c.bg.copy(alpha = glass.coerceIn(30, 100) / 100f),
             panelBorder = c.text.copy(alpha = if (pure) 0.14f else 0.16f),
             sheen = c.text.copy(alpha = 0.09f),
             sheenBottom = c.shade.copy(alpha = 0.10f),
@@ -374,8 +374,8 @@ private fun qsPalette(c: DroidHandColors): QsPalette {
     } else {
         QsPalette(
             dark = false,
-            panelTop = c.surface.copy(alpha = 0.95f),
-            panelBottom = c.bg.copy(alpha = 0.95f),
+            panelTop = c.surface.copy(alpha = glass.coerceIn(30, 100) / 100f),
+            panelBottom = c.bg.copy(alpha = glass.coerceIn(30, 100) / 100f),
             panelBorder = c.text.copy(alpha = 0.08f),
             sheen = c.mediaOn.copy(alpha = 0.5f),
             sheenBottom = c.text.copy(alpha = 0.03f),
@@ -465,13 +465,19 @@ fun QuickSettings(
     /** 快速设置行顺序 / 隐藏列表（来自设置页「快速设置项目」）。 */
     rowOrder: List<Int> = QuickRowConfig.DEFAULT_ORDER,
     rowHidden: List<Int> = QuickRowConfig.DEFAULT_HIDDEN,
+    /** 主题设置：面板玻璃透明度 / 宽度 0 标准 1 宽 2 全屏 / 滑出侧 0 右 1 左 / 是否显示图标。 */
+    panelGlass: Int = 75,
+    panelWidth: Int = 0,
+    panelSide: Int = 0,
+    showIcons: Boolean = true,
 ) {
     val c = LocalDroidHand.current
-    val pal = remember(c) { qsPalette(c) }
+    val pal = remember(c, panelGlass) { qsPalette(c, panelGlass) }
+    val panelW = when (panelWidth.coerceIn(0, 2)) { 1 -> 920.dp; 2 -> 1240.dp; else -> PANEL_W }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val slide by animateDpAsState(
-        targetValue = if (shown) 0.dp else PANEL_W + PANEL_END,
+        targetValue = if (shown) 0.dp else if (panelSide == 1) -(panelW + PANEL_END) else panelW + PANEL_END,
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "qsSlide"
     )
@@ -507,8 +513,15 @@ fun QuickSettings(
                 // 点面板之外：二级页返回一级；一级关闭面板。
                 .pointerInput(hudSubOpen, perfSubOpen, wifiSubOpen, bleSubOpen, targetPanelH) {
                     detectTapGestures { off ->
-                        val right = size.width - PANEL_END.toPx()
-                        val left = right - PANEL_W.toPx()
+                        val right: Float
+                        val left: Float
+                        if (panelSide == 1) {
+                            left = PANEL_END.toPx()
+                            right = left + panelW.toPx()
+                        } else {
+                            right = size.width - PANEL_END.toPx()
+                            left = right - panelW.toPx()
+                        }
                         val top = PANEL_TOP.toPx()
                         val bottom = top + targetPanelH.toPx()
                         val inside = off.x >= left && off.x <= right && off.y >= top && off.y <= bottom
@@ -526,10 +539,10 @@ fun QuickSettings(
         ) {
             Column(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = PANEL_TOP, end = PANEL_END)
+                    .align(if (panelSide == 1) Alignment.TopStart else Alignment.TopEnd)
+                    .padding(top = PANEL_TOP, start = if (panelSide == 1) PANEL_END else 0.dp, end = if (panelSide == 1) 0.dp else PANEL_END)
                     .offset(x = slide)
-                    .width(PANEL_W)
+                    .width(panelW)
                     .height(panelH)
                     .shadow(
                         elevation = 24.dp,
@@ -622,6 +635,7 @@ fun QuickSettings(
                             streaming = streaming,
                             rowOrder = rowOrder,
                             rowHidden = rowHidden,
+                            showIcons = showIcons,
                         )
                     }
                 }
@@ -847,6 +861,7 @@ private fun MainBody(
     streaming: Boolean = false,
     rowOrder: List<Int> = QuickRowConfig.DEFAULT_ORDER,
     rowHidden: List<Int> = QuickRowConfig.DEFAULT_HIDDEN,
+    showIcons: Boolean = true,
 ) {
     val rows = QuickItems.rowsFor(streaming, rowOrder, rowHidden)
     val rowH = if (streaming) 74.dp else ROW_H
@@ -910,7 +925,7 @@ private fun MainBody(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        QuickRowIcon(row.id, pal.icon.copy(alpha = if (iconDim) 0.45f else 1f))
+                        if (showIcons) QuickRowIcon(row.id, pal.icon.copy(alpha = if (iconDim) 0.45f else 1f))
                         Text(
                             row.title,
                             color = pal.text,

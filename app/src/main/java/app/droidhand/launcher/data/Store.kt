@@ -1,6 +1,7 @@
 package app.droidhand.launcher.data
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -20,6 +21,43 @@ data class Running(val key: String, val pkgs: List<String>, val at: Long, val la
 
 /** 无操作自动熄屏档位（秒，0 = 关闭）：15 秒 / 30 秒 / 1 分钟 / 2 分钟 / 5 分钟 / 10 分钟。 */
 val SLEEP_TIMER_STEPS = intArrayOf(15, 30, 60, 120, 300, 600)
+
+/** 主题模式：浅色 / 深色 / 跟随系统（跟随系统按设备夜间模式实时解析）。 */
+object ThemeMode {
+    const val LIGHT = 0
+    const val DARK = 1
+    const val SYSTEM = 2
+
+    fun label(mode: Int): String = when (mode) {
+        DARK -> "深色"
+        SYSTEM -> "跟随系统"
+        else -> "浅色"
+    }
+
+    fun next(mode: Int): Int = when (mode) {
+        LIGHT -> DARK
+        DARK -> SYSTEM
+        else -> LIGHT
+    }
+}
+
+/** 设备当前是否处于深色模式（系统 uiMode）。 */
+fun isSystemDark(ctx: Context): Boolean =
+    (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+/** 按主题模式解析实际深浅色（非 Compose 自绘/悬浮层用；读当前系统配置）。 */
+fun Settings.effectiveDark(ctx: Context): Boolean = when (themeMode) {
+    ThemeMode.DARK -> true
+    ThemeMode.SYSTEM -> isSystemDark(ctx)
+    else -> false
+}
+
+/** 按主题模式解析实际深浅色（Compose 用；systemDark 来自 isSystemInDarkTheme()，随系统切换重组）。 */
+fun Settings.effectiveDark(systemDark: Boolean): Boolean = when (themeMode) {
+    ThemeMode.DARK -> true
+    ThemeMode.SYSTEM -> systemDark
+    else -> false
+}
 
 data class Settings(
     /** 个人资料：昵称与头像（单资料，不再有多用户切换）。 */
@@ -62,7 +100,10 @@ data class Settings(
     val lastPlayed: Map<String, Long> = emptyMap(),
     /** Milliseconds actually spent in each game, added up across sessions. */
     val playtime: Map<String, Long> = emptyMap(),
+    /** 实际深浅色兼容字段（旧逻辑读取）；主题解析以 themeMode 为准。 */
     val dark: Boolean = false,
+    /** 主题模式：0 浅色 / 1 深色 / 2 跟随系统（见 [ThemeMode]）。 */
+    val themeMode: Int = ThemeMode.LIGHT,
     /** AMOLED 纯黑：深色主题下把页面背景设为 #000000，卡片/药丸保留极暗层次。 */
     val pureBlack: Boolean = false,
     /** 整体界面缩放（0.85..1.15），影响所有 dp 尺寸。 */
@@ -88,10 +129,139 @@ data class Settings(
     val quickComboKeys: List<Int> = emptyList(),
     /** 旧版预设组合键（保留字段兼容，不再用于默认行为）。 */
     val steamComboKeys: List<Int> = emptyList(),
-    /** 主题壁纸（仅主页）：0 无 / 1 内置原创 / 2 相册自选。 */
+    /** 主题壁纸（仅主页，浅色/深色共用）：0 无 / 1 内置原创 / 2 相册自选。 */
     val wallpaperKind: Int = 0,
     val wallpaperId: String? = null,
     val wallpaperPath: String? = null,
+    /**
+     * 浅色 / 深色主题单独壁纸：-1 沿用上面的主题壁纸，0 无 / 1 内置 / 2 相册自选。
+     * 对应 Id / Path 仅在 Kind 为 1 / 2 时有意义。
+     */
+    val wallpaperLightKind: Int = -1,
+    val wallpaperLightId: String? = null,
+    val wallpaperLightPath: String? = null,
+    val wallpaperDarkKind: Int = -1,
+    val wallpaperDarkId: String? = null,
+    val wallpaperDarkPath: String? = null,
+    /** 壁纸蒙版透明度（0–100，按百分比）：浅色用白色柔化，深色用暗色渐变遮罩。 */
+    val wallpaperMaskLight: Int = 50,
+    val wallpaperMaskDark: Int = 38,
+
+    // ===== 主题中心（0.7.2 主题自定义）=====
+    /** 壁纸填充：0 铺满裁切 / 1 适应；模糊 0–30；亮度 40–120%；裁切位置 0–100。 */
+    val wallpaperFit: Int = 0,
+    val wallpaperBlur: Int = 0,
+    val wallpaperBright: Int = 100,
+    val wallpaperCropX: Int = 50,
+    val wallpaperCropY: Int = 50,
+    /** 壁纸显示范围：0 仅主页 / 1 全局；纯黑时是否仍显示壁纸。 */
+    val wallpaperScope: Int = 0,
+    val pureBlackWallpaper: Boolean = false,
+    /** 壁纸轮播与视差。 */
+    val wallpaperCarousel: Boolean = false,
+    val wallpaperCarouselInterval: Int = 0,
+    val wallpaperCarouselSource: Int = 0,
+    val wallpaperParallax: Boolean = false,
+    val wallpaperParallaxStrength: Int = 3,
+    /** 蒙版颜色 / 深色均匀模式 / 渐变强度。 */
+    val wallpaperMaskLightColor: Int = -1,
+    val wallpaperMaskDarkColor: Int = 0,
+    val wallpaperMaskDarkUniform: Boolean = false,
+    val wallpaperMaskGradient: Int = 70,
+    /** 主题色（ARGB，0 = 默认蓝）与渐变终点（0 = 自动派生）。 */
+    val accentColor: Int = 0,
+    val accentColorEnd: Int = 0,
+    /** 高级颜色：浅色 / 深色 / 纯黑三套的背景 / 卡片 / 文字（0 = 默认）。 */
+    val lightBgColor: Int = 0,
+    val lightSurfaceColor: Int = 0,
+    val lightTextColor: Int = 0,
+    val darkBgColor: Int = 0,
+    val darkSurfaceColor: Int = 0,
+    val darkTextColor: Int = 0,
+    val pureBgColor: Int = 0,
+    val pureSurfaceColor: Int = 0,
+    val pureTextColor: Int = 0,
+    /** Dock：背景模式 0 液态玻璃 / 1 实色 / 2 透明；背景色 0 跟随表面；透明度/玻璃浓度/缩放。 */
+    val dockStyle: Int = 0,
+    val dockBgColor: Int = 0,
+    val dockAlpha: Int = 92,
+    val dockBlur: Int = 14,
+    val dockScale: Int = 100,
+    /** Dock 图标配色：0 跟随主题 / 1 经典彩色 / 2 逐键自定义（7 色，0 = 默认）。 */
+    val dockIconScheme: Int = 0,
+    val dockIconColors: List<Int> = emptyList(),
+    val dockLabels: Boolean = false,
+    /** 音量 HUD：是否接管；位置 0 顶 / 1 中 / 2 底；缩放/背景色/透明度/强调色/显示项/隐藏秒数/形状/刻度/动效。 */
+    val volHudEnabled: Boolean = true,
+    val volHudPos: Int = 0,
+    val volHudScale: Int = 100,
+    val volHudBgColor: Int = 0,
+    val volHudAlpha: Int = 95,
+    val volHudAccentColor: Int = 0,
+    val volHudPct: Boolean = true,
+    val volHudIcon: Boolean = true,
+    val volHudHideSec: Int = 2,
+    val volHudShape: Int = 0,
+    val volHudTicks: Boolean = false,
+    val volHudAnim: Int = 0,
+    /** 锁屏：背景 0 跟随壁纸 / 1 纯色 / 2 主题底色 / 3 自定义图；图标 0 太阳 / 1 月亮 / 2 手柄 / 3 无；圆点色 0 主题色。 */
+    val lockBgMode: Int = 0,
+    val lockBgPath: String? = null,
+    val lockIcon: Int = 0,
+    val lockDotColor: Int = 0,
+    val lockFadeMs: Int = 500,
+    val lockClock: Boolean = false,
+    val lockDate: Boolean = false,
+    /** 启动遮罩：背景 0 封面模糊 / 1 深色玻璃 / 2 跟随主题 / 3 纯色；圆角 / 显示项 / 模糊强度。 */
+    val launchBgMode: Int = 0,
+    val launchRadius: Int = 24,
+    val launchName: Boolean = true,
+    val launchHost: Boolean = true,
+    val launchCancel: Boolean = true,
+    val launchRing: Boolean = true,
+    val launchBlur: Int = 10,
+    /** 全局材质与动效：玻璃浓度 / 卡片不透明度 / 圆角尺度 / 动效模式 / 焦点扫光 / 扫光速度 / 页面过渡。 */
+    val glassStrength: Int = 62,
+    val cardOpacity: Int = 90,
+    val uiRadius: Int = 22,
+    val motionMode: Int = 0,
+    val focusStyle: Int = 0,
+    val focusSpeed: Int = 18,
+    val pageTransition: Int = 0,
+    /** 胶囊提示与全局面板：位置 / 时长 / 图标 / 透明度；面板玻璃 / 宽度 / 侧 / 图标。 */
+    val capsulePos: Int = 1,
+    val capsuleDurationMs: Int = 2500,
+    val capsuleIcon: Boolean = true,
+    val capsuleAlpha: Int = 92,
+    val quickGlass: Int = 75,
+    val quickWidth: Int = 0,
+    val quickSide: Int = 0,
+    val quickIcons: Boolean = true,
+    /** 磁贴与图标：焦点环样式 / 粗细 / 圆角 / 徽标样式 / 图标线宽与圆角 / 符号字体。 */
+    val tileRingStyle: Int = 0,
+    val tileRingWidth: Int = 6,
+    val tileRadius: Int = 18,
+    val runningBadgeStyle: Int = 0,
+    val glyphWidth: Int = 32,
+    val glyphRound: Int = 0,
+    val symbolFontPath: String? = null,
+    /** 状态栏与提示栏：时间格式 / 显示项 / HintBar 显示与透明度 / 性能 HUD 是否跟随主题。 */
+    val statusTimeFormat: Int = 0,
+    val statusClock: Boolean = true,
+    val statusBt: Boolean = true,
+    val statusWifi: Boolean = true,
+    val statusBattery: Boolean = true,
+    val statusPct: Boolean = true,
+    val hintShow: Boolean = true,
+    val hintCtrl: Boolean = true,
+    val hintIconOnly: Boolean = false,
+    val hintAlpha: Int = 100,
+    val perfHudFollowTheme: Boolean = false,
+    /** 主题方案：保存的自定义方案 JSON、当前方案 id、自动切换规则（0 关 / 1 跟随系统 / 2 日出日落）。 */
+    val themePresetsJson: String = "",
+    val activePresetId: String = "",
+    val presetAutoMode: Int = 0,
+
     /** 锁屏解锁需要按同一按键 / 点击空白处的次数（2–5）。 */
     val unlockTaps: Int = 3,
     /** 无操作多少秒后直接熄屏（默认 5 分钟；档位见 SLEEP_TIMER_STEPS：15 秒 ~ 10 分钟）。 */
@@ -158,6 +328,10 @@ data class Settings(
     val frameGenEngine: Int = 0,
     /** 按游戏覆盖的插帧引擎（"0"/"1"），keyed by ROM path；缺省跟随全局。 */
     val frameGenEngineByGame: Map<String, String> = emptyMap(),
+    /** 诊断日志：本地滚动记录按键/手势元数据（不含文字/画面）；关闭后不再记录。 */
+    val diagEnabled: Boolean = true,
+    /** 最近一次诊断包上传成功返回的编号（云端 /diag/upload 生成）。 */
+    val diagLastId: String = "",
 ) {
     val nickname: String get() = userName.ifBlank { "玩家" }
 
@@ -370,6 +544,12 @@ object Store {
             lastPlayed = readMap("lastPlayed").mapValues { it.value.toLongOrNull() ?: 0L },
             playtime = readMap("playtime").mapValues { it.value.toLongOrNull() ?: 0L },
             dark = sp.getBoolean("dark", false),
+            themeMode = (if (sp.contains("themeMode")) {
+                sp.getInt("themeMode", ThemeMode.LIGHT)
+            } else {
+                // 迁移旧设置：没有 themeMode 时按原来的 dark 开关落到浅色 / 深色。
+                if (sp.getBoolean("dark", false)) ThemeMode.DARK else ThemeMode.LIGHT
+            }).coerceIn(ThemeMode.LIGHT, ThemeMode.SYSTEM),
             pureBlack = sp.getBoolean("pureBlack", false),
             uiScale = sp.getFloat("uiScale", 1f),
             fontScale = sp.getFloat("fontScale", 1f),
@@ -417,6 +597,111 @@ object Store {
             wallpaperKind = sp.getInt("wallpaperKind", 0).coerceIn(0, 2),
             wallpaperId = sp.getString("wallpaperId", null),
             wallpaperPath = sp.getString("wallpaperPath", null),
+            wallpaperLightKind = sp.getInt("wallpaperLightKind", -1).coerceIn(-1, 2),
+            wallpaperLightId = sp.getString("wallpaperLightId", null),
+            wallpaperLightPath = sp.getString("wallpaperLightPath", null),
+            wallpaperDarkKind = sp.getInt("wallpaperDarkKind", -1).coerceIn(-1, 2),
+            wallpaperDarkId = sp.getString("wallpaperDarkId", null),
+            wallpaperDarkPath = sp.getString("wallpaperDarkPath", null),
+            wallpaperMaskLight = sp.getInt("wallpaperMaskLight", 50).coerceIn(0, 100),
+            wallpaperMaskDark = sp.getInt("wallpaperMaskDark", 38).coerceIn(0, 100),
+            wallpaperFit = sp.getInt("wallpaperFit", 0).coerceIn(0, 1),
+            wallpaperBlur = sp.getInt("wallpaperBlur", 0).coerceIn(0, 30),
+            wallpaperBright = sp.getInt("wallpaperBright", 100).coerceIn(40, 120),
+            wallpaperCropX = sp.getInt("wallpaperCropX", 50).coerceIn(0, 100),
+            wallpaperCropY = sp.getInt("wallpaperCropY", 50).coerceIn(0, 100),
+            wallpaperScope = sp.getInt("wallpaperScope", 0).coerceIn(0, 1),
+            pureBlackWallpaper = sp.getBoolean("pureBlackWallpaper", false),
+            wallpaperCarousel = sp.getBoolean("wallpaperCarousel", false),
+            wallpaperCarouselInterval = sp.getInt("wallpaperCarouselInterval", 0).coerceIn(0, 2),
+            wallpaperCarouselSource = sp.getInt("wallpaperCarouselSource", 0).coerceIn(0, 1),
+            wallpaperParallax = sp.getBoolean("wallpaperParallax", false),
+            wallpaperParallaxStrength = sp.getInt("wallpaperParallaxStrength", 3).coerceIn(0, 10),
+            wallpaperMaskLightColor = sp.getInt("wallpaperMaskLightColor", -1),
+            wallpaperMaskDarkColor = sp.getInt("wallpaperMaskDarkColor", 0),
+            wallpaperMaskDarkUniform = sp.getBoolean("wallpaperMaskDarkUniform", false),
+            wallpaperMaskGradient = sp.getInt("wallpaperMaskGradient", 70).coerceIn(0, 100),
+            accentColor = sp.getInt("accentColor", 0),
+            accentColorEnd = sp.getInt("accentColorEnd", 0),
+            lightBgColor = sp.getInt("lightBgColor", 0),
+            lightSurfaceColor = sp.getInt("lightSurfaceColor", 0),
+            lightTextColor = sp.getInt("lightTextColor", 0),
+            darkBgColor = sp.getInt("darkBgColor", 0),
+            darkSurfaceColor = sp.getInt("darkSurfaceColor", 0),
+            darkTextColor = sp.getInt("darkTextColor", 0),
+            pureBgColor = sp.getInt("pureBgColor", 0),
+            pureSurfaceColor = sp.getInt("pureSurfaceColor", 0),
+            pureTextColor = sp.getInt("pureTextColor", 0),
+            dockStyle = sp.getInt("dockStyle", if (sp.getBoolean("glassOn", true)) 0 else 1).coerceIn(0, 2),
+            dockBgColor = sp.getInt("dockBgColor", 0),
+            dockAlpha = sp.getInt("dockAlpha", 92).coerceIn(0, 100),
+            dockBlur = sp.getInt("dockBlur", 14).coerceIn(0, 30),
+            dockScale = sp.getInt("dockScale", 100).coerceIn(80, 120),
+            dockIconScheme = sp.getInt("dockIconScheme", 0).coerceIn(0, 2),
+            dockIconColors = readList("dockIconColors").mapNotNull { it.toIntOrNull() },
+            dockLabels = sp.getBoolean("dockLabels", false),
+            volHudEnabled = sp.getBoolean("volHudEnabled", true),
+            volHudPos = sp.getInt("volHudPos", 0).coerceIn(0, 2),
+            volHudScale = sp.getInt("volHudScale", 100).coerceIn(80, 120),
+            volHudBgColor = sp.getInt("volHudBgColor", 0),
+            volHudAlpha = sp.getInt("volHudAlpha", 95).coerceIn(30, 100),
+            volHudAccentColor = sp.getInt("volHudAccentColor", 0),
+            volHudPct = sp.getBoolean("volHudPct", true),
+            volHudIcon = sp.getBoolean("volHudIcon", true),
+            volHudHideSec = sp.getInt("volHudHideSec", 2).coerceIn(1, 5),
+            volHudShape = sp.getInt("volHudShape", 0).coerceIn(0, 2),
+            volHudTicks = sp.getBoolean("volHudTicks", false),
+            volHudAnim = sp.getInt("volHudAnim", 0).coerceIn(0, 2),
+            lockBgMode = sp.getInt("lockBgMode", 0).coerceIn(0, 3),
+            lockBgPath = sp.getString("lockBgPath", null),
+            lockIcon = sp.getInt("lockIcon", 0).coerceIn(0, 3),
+            lockDotColor = sp.getInt("lockDotColor", 0),
+            lockFadeMs = sp.getInt("lockFadeMs", 500).coerceIn(150, 1200),
+            lockClock = sp.getBoolean("lockClock", false),
+            lockDate = sp.getBoolean("lockDate", false),
+            launchBgMode = sp.getInt("launchBgMode", 0).coerceIn(0, 3),
+            launchRadius = sp.getInt("launchRadius", 24).coerceIn(0, 40),
+            launchName = sp.getBoolean("launchName", true),
+            launchHost = sp.getBoolean("launchHost", true),
+            launchCancel = sp.getBoolean("launchCancel", true),
+            launchRing = sp.getBoolean("launchRing", true),
+            launchBlur = sp.getInt("launchBlur", 10).coerceIn(0, 30),
+            glassStrength = sp.getInt("glassStrength", 62).coerceIn(0, 100),
+            cardOpacity = sp.getInt("cardOpacity", 90).coerceIn(55, 100),
+            uiRadius = sp.getInt("uiRadius", 22).coerceIn(8, 32),
+            motionMode = sp.getInt("motionMode", 0).coerceIn(0, 2),
+            focusStyle = sp.getInt("focusStyle", 0).coerceIn(0, 3),
+            focusSpeed = sp.getInt("focusSpeed", 18).coerceIn(8, 30),
+            pageTransition = sp.getInt("pageTransition", 0).coerceIn(0, 2),
+            capsulePos = sp.getInt("capsulePos", 1).coerceIn(0, 1),
+            capsuleDurationMs = sp.getInt("capsuleDurationMs", 2500).coerceIn(1500, 4000),
+            capsuleIcon = sp.getBoolean("capsuleIcon", true),
+            capsuleAlpha = sp.getInt("capsuleAlpha", 92).coerceIn(40, 100),
+            quickGlass = sp.getInt("quickGlass", 75).coerceIn(30, 100),
+            quickWidth = sp.getInt("quickWidth", 0).coerceIn(0, 2),
+            quickSide = sp.getInt("quickSide", 0).coerceIn(0, 1),
+            quickIcons = sp.getBoolean("quickIcons", true),
+            tileRingStyle = sp.getInt("tileRingStyle", 0).coerceIn(0, 3),
+            tileRingWidth = sp.getInt("tileRingWidth", 6).coerceIn(2, 12),
+            tileRadius = sp.getInt("tileRadius", 18).coerceIn(8, 32),
+            runningBadgeStyle = sp.getInt("runningBadgeStyle", 0).coerceIn(0, 2),
+            glyphWidth = sp.getInt("glyphWidth", 32).coerceIn(22, 46),
+            glyphRound = sp.getInt("glyphRound", 0).coerceIn(0, 2),
+            symbolFontPath = sp.getString("symbolFontPath", null),
+            statusTimeFormat = sp.getInt("statusTimeFormat", 0).coerceIn(0, 2),
+            statusClock = sp.getBoolean("statusClock", true),
+            statusBt = sp.getBoolean("statusBt", true),
+            statusWifi = sp.getBoolean("statusWifi", true),
+            statusBattery = sp.getBoolean("statusBattery", true),
+            statusPct = sp.getBoolean("statusPct", true),
+            hintShow = sp.getBoolean("hintShow", true),
+            hintCtrl = sp.getBoolean("hintCtrl", true),
+            hintIconOnly = sp.getBoolean("hintIconOnly", false),
+            hintAlpha = sp.getInt("hintAlpha", 100).coerceIn(0, 100),
+            perfHudFollowTheme = sp.getBoolean("perfHudFollowTheme", false),
+            themePresetsJson = sp.getString("themePresetsJson", "") ?: "",
+            activePresetId = sp.getString("activePresetId", "") ?: "",
+            presetAutoMode = sp.getInt("presetAutoMode", 0).coerceIn(0, 2),
             fontPath = sp.getString("fontPath", null),
             sfxMove = sp.getString("sfxMove", null),
             sfxConfirm = sp.getString("sfxConfirm", null),
@@ -455,6 +740,8 @@ object Store {
             frameGenPresetByGame = readMap("frameGenPresets"),
             frameGenEngine = sp.getInt("frameGenEngine", 0).coerceIn(0, 1),
             frameGenEngineByGame = readMap("frameGenEngines"),
+            diagEnabled = sp.getBoolean("diagEnabled", true),
+            diagLastId = sp.getString("diagLastId", "") ?: "",
         )
         // 迁移完成后写入新键，避免之后每次启动又读旧 users 覆盖；旧 users/currentUser/profiles 键保留不删作回退。
         if (!hasNewUser) {
@@ -473,6 +760,20 @@ object Store {
             s = s.copy(roots = extraRoots)
             writeList("roots", extraRoots)
         }
+        // lifang.asia 已弃用：把旧域名保存的更新/封面/远程唤醒地址自动迁到 lifang.bond。
+        fun migrateOldDomain(url: String): String =
+            if (url.contains("droidhand.lifang.asia")) url.replace("droidhand.lifang.asia", "droidhand.lifang.bond") else url
+        val migratedUpdate = migrateOldDomain(s.updateUrl)
+        val migratedCover = migrateOldDomain(s.coverBase)
+        val migratedWake = migrateOldDomain(s.remoteWakeUrl)
+        if (migratedUpdate != s.updateUrl || migratedCover != s.coverBase || migratedWake != s.remoteWakeUrl) {
+            s = s.copy(updateUrl = migratedUpdate, coverBase = migratedCover, remoteWakeUrl = migratedWake)
+            sp.edit()
+                .putString("updateUrl", migratedUpdate)
+                .putString("coverBase", migratedCover)
+                .putString("remoteWakeUrl", migratedWake)
+                .apply()
+        }
         RootEnhance.setEnabled(s.rootEnhance)
         state.value = s
         running.value = runningOrNull()
@@ -490,6 +791,7 @@ object Store {
                 .putBoolean("autoKillHost", next.autoKillHost)
                 .putBoolean("rootEnhance", next.rootEnhance)
                 .putBoolean("dark", next.dark)
+                .putInt("themeMode", next.themeMode.coerceIn(ThemeMode.LIGHT, ThemeMode.SYSTEM))
                 .putBoolean("pureBlack", next.pureBlack)
                 .putFloat("uiScale", next.uiScale)
                 .putFloat("fontScale", next.fontScale)
@@ -507,6 +809,110 @@ object Store {
                 .putInt("wallpaperKind", next.wallpaperKind.coerceIn(0, 2))
                 .putString("wallpaperId", next.wallpaperId)
                 .putString("wallpaperPath", next.wallpaperPath)
+                .putInt("wallpaperLightKind", next.wallpaperLightKind.coerceIn(-1, 2))
+                .putString("wallpaperLightId", next.wallpaperLightId)
+                .putString("wallpaperLightPath", next.wallpaperLightPath)
+                .putInt("wallpaperDarkKind", next.wallpaperDarkKind.coerceIn(-1, 2))
+                .putString("wallpaperDarkId", next.wallpaperDarkId)
+                .putString("wallpaperDarkPath", next.wallpaperDarkPath)
+                .putInt("wallpaperMaskLight", next.wallpaperMaskLight.coerceIn(0, 100))
+                .putInt("wallpaperMaskDark", next.wallpaperMaskDark.coerceIn(0, 100))
+                .putInt("wallpaperFit", next.wallpaperFit.coerceIn(0, 1))
+                .putInt("wallpaperBlur", next.wallpaperBlur.coerceIn(0, 30))
+                .putInt("wallpaperBright", next.wallpaperBright.coerceIn(40, 120))
+                .putInt("wallpaperCropX", next.wallpaperCropX.coerceIn(0, 100))
+                .putInt("wallpaperCropY", next.wallpaperCropY.coerceIn(0, 100))
+                .putInt("wallpaperScope", next.wallpaperScope.coerceIn(0, 1))
+                .putBoolean("pureBlackWallpaper", next.pureBlackWallpaper)
+                .putBoolean("wallpaperCarousel", next.wallpaperCarousel)
+                .putInt("wallpaperCarouselInterval", next.wallpaperCarouselInterval.coerceIn(0, 2))
+                .putInt("wallpaperCarouselSource", next.wallpaperCarouselSource.coerceIn(0, 1))
+                .putBoolean("wallpaperParallax", next.wallpaperParallax)
+                .putInt("wallpaperParallaxStrength", next.wallpaperParallaxStrength.coerceIn(0, 10))
+                .putInt("wallpaperMaskLightColor", next.wallpaperMaskLightColor)
+                .putInt("wallpaperMaskDarkColor", next.wallpaperMaskDarkColor)
+                .putBoolean("wallpaperMaskDarkUniform", next.wallpaperMaskDarkUniform)
+                .putInt("wallpaperMaskGradient", next.wallpaperMaskGradient.coerceIn(0, 100))
+                .putInt("accentColor", next.accentColor)
+                .putInt("accentColorEnd", next.accentColorEnd)
+                .putInt("lightBgColor", next.lightBgColor)
+                .putInt("lightSurfaceColor", next.lightSurfaceColor)
+                .putInt("lightTextColor", next.lightTextColor)
+                .putInt("darkBgColor", next.darkBgColor)
+                .putInt("darkSurfaceColor", next.darkSurfaceColor)
+                .putInt("darkTextColor", next.darkTextColor)
+                .putInt("pureBgColor", next.pureBgColor)
+                .putInt("pureSurfaceColor", next.pureSurfaceColor)
+                .putInt("pureTextColor", next.pureTextColor)
+                .putInt("dockStyle", next.dockStyle.coerceIn(0, 2))
+                .putInt("dockBgColor", next.dockBgColor)
+                .putInt("dockAlpha", next.dockAlpha.coerceIn(0, 100))
+                .putInt("dockBlur", next.dockBlur.coerceIn(0, 30))
+                .putInt("dockScale", next.dockScale.coerceIn(80, 120))
+                .putInt("dockIconScheme", next.dockIconScheme.coerceIn(0, 2))
+                .putBoolean("dockLabels", next.dockLabels)
+                .putBoolean("volHudEnabled", next.volHudEnabled)
+                .putInt("volHudPos", next.volHudPos.coerceIn(0, 2))
+                .putInt("volHudScale", next.volHudScale.coerceIn(80, 120))
+                .putInt("volHudBgColor", next.volHudBgColor)
+                .putInt("volHudAlpha", next.volHudAlpha.coerceIn(30, 100))
+                .putInt("volHudAccentColor", next.volHudAccentColor)
+                .putBoolean("volHudPct", next.volHudPct)
+                .putBoolean("volHudIcon", next.volHudIcon)
+                .putInt("volHudHideSec", next.volHudHideSec.coerceIn(1, 5))
+                .putInt("volHudShape", next.volHudShape.coerceIn(0, 2))
+                .putBoolean("volHudTicks", next.volHudTicks)
+                .putInt("volHudAnim", next.volHudAnim.coerceIn(0, 2))
+                .putInt("lockBgMode", next.lockBgMode.coerceIn(0, 3))
+                .putString("lockBgPath", next.lockBgPath)
+                .putInt("lockIcon", next.lockIcon.coerceIn(0, 3))
+                .putInt("lockDotColor", next.lockDotColor)
+                .putInt("lockFadeMs", next.lockFadeMs.coerceIn(150, 1200))
+                .putBoolean("lockClock", next.lockClock)
+                .putBoolean("lockDate", next.lockDate)
+                .putInt("launchBgMode", next.launchBgMode.coerceIn(0, 3))
+                .putInt("launchRadius", next.launchRadius.coerceIn(0, 40))
+                .putBoolean("launchName", next.launchName)
+                .putBoolean("launchHost", next.launchHost)
+                .putBoolean("launchCancel", next.launchCancel)
+                .putBoolean("launchRing", next.launchRing)
+                .putInt("launchBlur", next.launchBlur.coerceIn(0, 30))
+                .putInt("glassStrength", next.glassStrength.coerceIn(0, 100))
+                .putInt("cardOpacity", next.cardOpacity.coerceIn(55, 100))
+                .putInt("uiRadius", next.uiRadius.coerceIn(8, 32))
+                .putInt("motionMode", next.motionMode.coerceIn(0, 2))
+                .putInt("focusStyle", next.focusStyle.coerceIn(0, 3))
+                .putInt("focusSpeed", next.focusSpeed.coerceIn(8, 30))
+                .putInt("pageTransition", next.pageTransition.coerceIn(0, 2))
+                .putInt("capsulePos", next.capsulePos.coerceIn(0, 1))
+                .putInt("capsuleDurationMs", next.capsuleDurationMs.coerceIn(1500, 4000))
+                .putBoolean("capsuleIcon", next.capsuleIcon)
+                .putInt("capsuleAlpha", next.capsuleAlpha.coerceIn(40, 100))
+                .putInt("quickGlass", next.quickGlass.coerceIn(30, 100))
+                .putInt("quickWidth", next.quickWidth.coerceIn(0, 2))
+                .putInt("quickSide", next.quickSide.coerceIn(0, 1))
+                .putBoolean("quickIcons", next.quickIcons)
+                .putInt("tileRingStyle", next.tileRingStyle.coerceIn(0, 3))
+                .putInt("tileRingWidth", next.tileRingWidth.coerceIn(2, 12))
+                .putInt("tileRadius", next.tileRadius.coerceIn(8, 32))
+                .putInt("runningBadgeStyle", next.runningBadgeStyle.coerceIn(0, 2))
+                .putInt("glyphWidth", next.glyphWidth.coerceIn(22, 46))
+                .putInt("glyphRound", next.glyphRound.coerceIn(0, 2))
+                .putString("symbolFontPath", next.symbolFontPath)
+                .putInt("statusTimeFormat", next.statusTimeFormat.coerceIn(0, 2))
+                .putBoolean("statusClock", next.statusClock)
+                .putBoolean("statusBt", next.statusBt)
+                .putBoolean("statusWifi", next.statusWifi)
+                .putBoolean("statusBattery", next.statusBattery)
+                .putBoolean("statusPct", next.statusPct)
+                .putBoolean("hintShow", next.hintShow)
+                .putBoolean("hintCtrl", next.hintCtrl)
+                .putBoolean("hintIconOnly", next.hintIconOnly)
+                .putInt("hintAlpha", next.hintAlpha.coerceIn(0, 100))
+                .putBoolean("perfHudFollowTheme", next.perfHudFollowTheme)
+                .putString("themePresetsJson", next.themePresetsJson)
+                .putString("activePresetId", next.activePresetId)
+                .putInt("presetAutoMode", next.presetAutoMode.coerceIn(0, 2))
                 .putString("fontPath", next.fontPath)
                 .putString("sfxMove", next.sfxMove)
                 .putString("sfxConfirm", next.sfxConfirm)
@@ -515,6 +921,8 @@ object Store {
                 .putString("sfxPack", next.sfxPack)
                 .putString("remoteWakeUrl", next.remoteWakeUrl)
                 .putString("remoteWakeToken", next.remoteWakeToken)
+                .putBoolean("diagEnabled", next.diagEnabled)
+                .putString("diagLastId", next.diagLastId)
                 .putBoolean("netCover", next.netCover)
                 .putBoolean("netIntro", next.netIntro)
                 .putString("updateUrl", next.updateUrl)
@@ -558,6 +966,7 @@ object Store {
             putList(ed, "albumHiddenFolders", next.albumHiddenFolders)
             putList(ed, "quickRowOrder", next.quickRowOrder.map { it.toString() })
             putList(ed, "quickRowHidden", next.quickRowHidden.map { it.toString() })
+            putList(ed, "dockIconColors", next.dockIconColors.map { it.toString() })
             putMapLong(ed, "lastPlayed", next.lastPlayed)
             putMapLong(ed, "playtime", next.playtime)
             ed.apply()
@@ -758,11 +1167,34 @@ object Store {
         val dir = dir("wallpapers")
         val out = File(dir, "wall_${System.currentTimeMillis()}.jpg")
         out.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        dir.listFiles()?.filter { it.isFile && it.name != out.name && it.name.startsWith("wall_") }
-            ?.forEach { it.delete() }
         out.absolutePath
     } catch (e: Exception) {
         null
+    }
+
+    /** 删除未被任何壁纸槽位（共用 / 浅色 / 深色）引用的旧壁纸文件。 */
+    fun pruneWallpapers() {
+        val s = state.value
+        val keep = setOfNotNull(s.wallpaperPath, s.wallpaperLightPath, s.wallpaperDarkPath, s.lockBgPath)
+        dir("wallpapers").listFiles()
+            ?.filter { it.isFile && it.name.startsWith("wall_") && it.absolutePath !in keep }
+            ?.forEach { it.delete() }
+    }
+
+    /** 导入自定义符号字体到 files/fonts/symbols.ttf，返回路径。 */
+    fun importSymbolFont(ctx: Context, uri: Uri): String? {
+        return try {
+            val fontDir = dir("fonts")
+            val out = File(fontDir, "symbols.ttf")
+            val tmp = File(fontDir, "symbols.ttf.tmp")
+            val input = ctx.contentResolver.openInputStream(uri) ?: return null
+            input.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+            if (tmp.length() < 1024L) { tmp.delete(); return null }
+            if (!tmp.renameTo(out)) { tmp.delete(); return null }
+            out.absolutePath
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Copies a font the user picked into app storage; the picker's URI may not outlive a reboot. */

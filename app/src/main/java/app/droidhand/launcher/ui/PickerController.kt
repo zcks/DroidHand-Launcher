@@ -47,11 +47,12 @@ internal class PickerController(
     }
 
     fun allowed(f: File, mode: String): Boolean = when (mode) {
-        "font" -> f.isFile && (f.name.lowercase().endsWith(".ttf") ||
+        "font", "symbols" -> f.isFile && (f.name.lowercase().endsWith(".ttf") ||
             f.name.lowercase().endsWith(".otf") || f.name.lowercase().endsWith(".ttc"))
         "cover", "avatar" -> f.isFile && f.name.substringAfterLast('.', "").lowercase() in
             setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
         "import_cfg" -> f.isFile && f.name.lowercase().endsWith(".zip")
+        "theme_import" -> f.isFile && f.name.lowercase().endsWith(".json")
         "frame_dll" -> f.isFile && f.name.lowercase().endsWith(".dll")
         "export_cfg", "tree", "soundpack" -> f.isDirectory
         "sfx_move", "sfx_confirm", "sfx_back" ->
@@ -61,11 +62,13 @@ internal class PickerController(
 
     fun title(mode: String): String = when (mode) {
         "font" -> "选择字体文件"
+        "symbols" -> "选择符号字体（symbols.ttf）"
         "cover" -> "选择封面图片"
         "avatar" -> "选择头像图片"
         "tree" -> "选择扫描目录"
         "export_cfg" -> "导出配置到目录"
         "import_cfg" -> "选择配置备份"
+        "theme_import" -> "选择主题方案 JSON"
         "frame_dll" -> "选择 Lossless.dll"
         "soundpack" -> "选择音效包文件夹"
         "sfx_move" -> "选择移动音效"
@@ -81,9 +84,37 @@ internal class PickerController(
         else -> "打开 / 确定"
     }
 
+    /** 已挂载的存储卷根目录（内部存储 / TF 卡等），优先内部存储。 */
+    private fun storageVolumeRoots(): List<File> {
+        val out = LinkedHashSet<String>()
+        try {
+            val sm = ctx.getSystemService(android.os.storage.StorageManager::class.java)
+            sm?.storageVolumes?.sortedByDescending { it.isPrimary }?.forEach { v ->
+                val mounted = v.state == Environment.MEDIA_MOUNTED ||
+                    v.state == Environment.MEDIA_MOUNTED_READ_ONLY
+                if (!mounted) return@forEach
+                val d = try { v.directory } catch (_: Exception) { null } ?: return@forEach
+                if (d.isDirectory) out.add(d.absolutePath)
+            }
+        } catch (_: Exception) {
+        }
+        val primary = Environment.getExternalStorageDirectory()
+        if (primary.isDirectory) out.add(primary.absolutePath)
+        return out.map { File(it) }
+    }
+
+    /** /storage 与其中的 emulated / self 对普通应用不可列出（只能穿过），用存储卷列表代替。 */
+    private fun isVirtualStorageDir(dir: File): Boolean {
+        val p = dir.absolutePath
+        return p == "/storage" || p == "/storage/emulated" || p == "/storage/self"
+    }
+
     fun load(dir: File) {
         val mode = pickModal()?.mode ?: return
-        val list = try {
+        val virtualRoot = isVirtualStorageDir(dir)
+        val list = if (virtualRoot) {
+            storageVolumeRoots()
+        } else try {
             dir.listFiles()
                 ?.filter { if (it.isDirectory) !it.name.startsWith(".") else allowed(it, mode) }
                 ?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
@@ -103,8 +134,9 @@ internal class PickerController(
         } else {
             null
         }
-        overlays.modal.value = OverlayState.Pick(mode = mode, dir = dir, entries = list, index = idx, error = err)
-        Store.update { it.copy(recentDir = dir.absolutePath) }
+        val shownDir = if (virtualRoot) File("/storage") else dir
+        overlays.modal.value = OverlayState.Pick(mode = mode, dir = shownDir, entries = list, index = idx, error = err)
+        if (!virtualRoot) Store.update { it.copy(recentDir = dir.absolutePath) }
     }
 
     fun open(mode: String) {
@@ -131,7 +163,10 @@ internal class PickerController(
     }
 
     fun goUp() {
-        val parent = pickModal()?.dir?.parentFile
+        val dir = pickModal()?.dir ?: return
+        // 已经在合成的存储卷根（/storage）时不再往上走。
+        if (dir.absolutePath == "/storage") return
+        val parent = dir.parentFile
         if (parent != null && parent.exists()) load(parent)
     }
 
@@ -145,6 +180,13 @@ internal class PickerController(
                     toast(ctx, "字体已启用")
                 }
             }
+            "symbols" -> scope.launch {
+                val path = withContext(Dispatchers.IO) { Store.importSymbolFont(ctx, uri) }
+                if (path == null) toast(ctx, "这个符号字体读不出来") else {
+                    Store.update { it.copy(symbolFontPath = path) }
+                    toast(ctx, "符号字体已启用")
+                }
+            }
             "cover" -> {
                 val key = picker.pendingCover.value
                 picker.pendingCover.value = null
@@ -154,6 +196,23 @@ internal class PickerController(
             "import_cfg" -> scope.launch {
                 val r = withContext(Dispatchers.IO) { ConfigBackup.import(ctx, uri) }
                 toast(ctx, r.message)
+            }
+            "theme_import" -> {
+                try {
+                    val text = f.readText()
+                    val arr = org.json.JSONArray(text)
+                    val cur = try { org.json.JSONArray(Store.state.value.themePresetsJson.ifBlank { "[]" }) } catch (_: Exception) { org.json.JSONArray() }
+                    var added = 0
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        if (o.optString("id").isBlank()) o.put("id", "imp${System.currentTimeMillis()}_$i")
+                        cur.put(o); added++
+                    }
+                    Store.update { it.copy(themePresetsJson = cur.toString()) }
+                    toast(ctx, "已导入 $added 个主题方案")
+                } catch (e: Exception) {
+                    toast(ctx, "主题方案文件无效：${e.message}")
+                }
             }
             "frame_dll" -> scope.launch {
                 val ok = withContext(Dispatchers.IO) {

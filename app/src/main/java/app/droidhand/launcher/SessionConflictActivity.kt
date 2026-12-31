@@ -21,9 +21,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.SessionConflict
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.effectiveDark
 import app.droidhand.launcher.ui.ConfirmOverlay
 import app.droidhand.launcher.ui.DroidHandDensity
 import app.droidhand.launcher.ui.DroidHandTheme
+import app.droidhand.launcher.ui.toThemeSpec
 import app.droidhand.launcher.ui.VolumeHud
 import app.droidhand.launcher.ui.VolumeKeys
 import kotlinx.coroutines.runBlocking
@@ -111,7 +113,9 @@ class SessionConflictActivity : ComponentActivity() {
                     val f = File(filesDir, "fonts/symbols.ttf")
                     if (f.isFile) f.absolutePath else null
                 }
-                DroidHandTheme(settings.dark, settings.fontPath, symbols, pureBlack = settings.pureBlack) {
+                val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+                val dark = settings.effectiveDark(systemDark)
+                DroidHandTheme(dark, settings.fontPath, symbols, pureBlack = dark && settings.pureBlack, spec = settings.toThemeSpec()) {
                     ConfirmOverlay(
                         title = "同一时间只能游玩一个游戏",
                         message = "正在游玩「$oldName」时打开了「$newName」。同一时间只能运行一个游戏；继续使用「$newName」会结束当前游戏，未保存的进度将丢失。",

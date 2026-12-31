@@ -24,6 +24,7 @@ import app.droidhand.launcher.data.Sfx
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.SteamList
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.effectiveDark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -83,8 +84,16 @@ internal class LaunchController(
                     cover = state.cover,
                     hostLabel = host.label,
                     cancelHint = state.cancelHint,
-                    dark = s.dark,
-                    pureBlack = s.pureBlack,
+                    dark = s.effectiveDark(ctx),
+                    pureBlack = s.effectiveDark(ctx) && s.pureBlack,
+                    themeSpec = s.toThemeSpec(),
+                    launchBgMode = s.launchBgMode,
+                    launchRadius = s.launchRadius,
+                    launchName = s.launchName,
+                    launchHost = s.launchHost,
+                    launchCancel = s.launchCancel,
+                    launchRing = s.launchRing,
+                    launchBlur = s.launchBlur,
                     uiScale = s.uiScale,
                     fontScale = s.fontScale,
                 ),
@@ -444,8 +453,16 @@ internal class LaunchController(
             cover = cover,
             hostLabel = hostLabel,
             cancelHint = state.cancelHint,
-            dark = s.dark,
-            pureBlack = s.pureBlack,
+            dark = s.effectiveDark(ctx),
+            pureBlack = s.effectiveDark(ctx) && s.pureBlack,
+            themeSpec = s.toThemeSpec(),
+            launchBgMode = s.launchBgMode,
+            launchRadius = s.launchRadius,
+            launchName = s.launchName,
+            launchHost = s.launchHost,
+            launchCancel = s.launchCancel,
+            launchRing = s.launchRing,
+            launchBlur = s.launchBlur,
             uiScale = s.uiScale,
             fontScale = s.fontScale,
         )
@@ -510,8 +527,16 @@ internal class LaunchController(
             cover = cover,
             hostLabel = "Moonlight 串流",
             cancelHint = state.cancelHint,
-            dark = s.dark,
-            pureBlack = s.pureBlack,
+            dark = s.effectiveDark(ctx),
+            pureBlack = s.effectiveDark(ctx) && s.pureBlack,
+            themeSpec = s.toThemeSpec(),
+            launchBgMode = s.launchBgMode,
+            launchRadius = s.launchRadius,
+            launchName = s.launchName,
+            launchHost = s.launchHost,
+            launchCancel = s.launchCancel,
+            launchRing = s.launchRing,
+            launchBlur = s.launchBlur,
             uiScale = s.uiScale,
             fontScale = s.fontScale,
         )

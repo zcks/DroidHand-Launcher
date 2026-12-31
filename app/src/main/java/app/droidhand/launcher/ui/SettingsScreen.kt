@@ -73,7 +73,7 @@ private fun pct(v: Float) = "${Math.round(v * 100)}%"
 // 颜色统一从 DroidHandColors token 派生。
 // ---------------------------------------------------------------------------
 private fun dhRule(c: DroidHandColors) = c.dividerStrong
-private fun dhPageBg(c: DroidHandColors) = c.bg
+private fun dhPageBg(c: DroidHandColors) = Color.Transparent
 private fun dhToggleOff(c: DroidHandColors) = c.controlOff
 
 /** Header 高 127 + 横线 1；底部提示条 线 1 + 111 = 112。 */
@@ -153,19 +153,13 @@ fun settingsGroups(
         SettingsGroup(
             "look", "显示与主题",
             buildList {
-                add(SettingRow("dark", "深色主题", if (s.dark) "开" else "关", "dark", isSwitch = true, section = "界面"))
                 add(SettingRow(
-                    "pure_black", "AMOLED 纯黑", if (s.pureBlack) "开" else "关", "pure_black", isSwitch = true,
-                    hint = "深色主题下背景改为纯黑（OLED 像素不发光）；开启会自动切到深色主题",
+                    "theme_center", "主题中心",
+                    "${app.droidhand.launcher.data.ThemeMode.label(s.themeMode)} · ${app.droidhand.launcher.data.Wallpaper.label(s.wallpaperKind, s.wallpaperId)}",
+                    "theme_center",
+                    hint = "壁纸、蒙版、颜色、Dock、音量、锁屏、材质、图标与主题方案（实时预览）",
+                    section = "界面",
                 ))
-                add(SettingRow(
-                    "wallpaper", "主题壁纸",
-                    app.droidhand.launcher.data.Wallpaper.label(s.wallpaperKind, s.wallpaperId),
-                    "wallpaper",
-                    hint = "仅主页显示；内置原创壁纸或从相册自选；AMOLED 纯黑开启时不显示壁纸",
-                ))
-                add(SettingRow("glass_on", "Dock 玻璃效果", if (s.glassOn) "开" else "关", "glass_on", isSwitch = true, hint = "主页底部 Dock 药丸的液态玻璃材质；关闭后为实色"))
-                add(SettingRow("home_fx", "主页动效", if (s.homeFx) "新动效" else "经典", "home_fx", hint = "切换卡片选中动画"))
                 add(SettingRow("ui_scale", "界面缩放", pct(s.uiScale), "ui_scale"))
                 add(SettingRow("font_scale", "字体缩放", pct(s.fontScale), "font_scale"))
                 add(SettingRow("font", "界面字体", s.fontPath?.let { java.io.File(it).name } ?: "内置 MiSans", "font", hint = "默认内置 MiSans（未修改的官方静态字重），也可自选 .ttf/.otf/.ttc"))
@@ -456,6 +450,16 @@ fun settingsGroups(
                 add(SettingRow("manual_open", "使用说明书", "查看", "manual_open", section = "帮助与关于"))
                 add(SettingRow("version", "当前版本", versionLabel, "version", hint = "当前安装的版本号", info = true))
                 add(SettingRow("about", "关于与接口信息", null, "about"))
+                add(SettingRow(
+                    "diag", "设备诊断", "查看 / 上传", "diag",
+                    hint = "采集掌机 + DroidHand 数据（硬件、输入设备、配置、自检、行为日志），一键上传云端并回传 NAS 诊断目录",
+                    section = "适配诊断",
+                ))
+                add(SettingRow(
+                    "diag_log", "诊断日志", if (s.diagEnabled) "开" else "关", "diag_log",
+                    isSwitch = true,
+                    hint = "本地滚动记录按键/手势元数据（不含文字/画面）；关闭后不再记录新的行为日志",
+                ))
                 add(SettingRow("export_cfg", "导出配置", "全部设置与文件", "export_cfg", hint = "换机时拷走这个 zip", section = "备份与恢复"))
                 add(SettingRow("import_cfg", "导入配置", "从备份文件恢复", "import_cfg", hint = "导入后重启生效"))
             },
@@ -474,16 +478,27 @@ fun SettingsScreen(
     onCategory: (Int) -> Unit,
     onBackToGroups: () -> Unit,
     onBack: () -> Unit = {},
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onScroll: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val group = groups.getOrNull(groupIndex)
     val rows = group?.rows.orEmpty()
     val selected = rowIndex
     val c = LocalDroidHand.current
-    val state = rememberLazyListState()
+    val state = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = initialScrollOffset.coerceAtLeast(0),
+    )
+    LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow {
+            state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
+        }.collect { (i, o) -> onScroll(i, o) }
+    }
     val rule = dhRule(c)
     val pageBg = dhPageBg(c)
     // 选中卡片描边：统一使用全局焦点扫光渐变（蓝 → 紫），与其它弹层/列表焦点一致。
-    val cardEdge = remember { Brush.linearGradient(colors = DFocus.sweep, start = Offset(0f, 100f * 1.26f), end = Offset(1052f, 20f)) }
+    val cardEdge = remember { Brush.linearGradient(colors = activeFocusSweep, start = Offset(0f, 100f * 1.26f), end = Offset(1052f, 20f)) }
     // 底部提示条固定 112 高（线 1 + 内容 111），字号 32sp 在 1080 屏上约合墨迹 30。
     val hints = if (level == 0) {
         listOf(

@@ -119,7 +119,7 @@ fun DialogShell(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LocalDroidHand.current
-    val shape = RoundedCornerShape(DRadius.xl)
+    val shape = RoundedCornerShape(LocalUiRadius.current.dp)
     val scrollNow = rememberUpdatedState(onScroll)
     val scrollMod = if (onScroll != null) Modifier.pointerInput(Unit) {
         var acc = 0f
@@ -145,7 +145,7 @@ fun DialogShell(
             modifier
                 .width(width)
                 .clip(shape)
-                .background(c.surface)
+                .background(c.surface.copy(alpha = 0.72f + 0.28f * (LocalCardOpacity.current.coerceIn(55, 100) / 100f)))
                 .border(1.dp, c.divider, shape)
                 .then(scrollMod)
                 .padding(contentPadding),

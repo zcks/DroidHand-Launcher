@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.DetailPart
+import app.droidhand.launcher.data.DeviceDiag
 import app.droidhand.launcher.data.Gallery
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameShop
@@ -46,6 +47,9 @@ internal class HomeUiState {
     val charging = mutableStateOf(false)
     /** 设备是否带电池；false（无电池的盒子/电视）时主页右上角整组电池信息隐藏。 */
     val batteryPresent = mutableStateOf(true)
+    /** 主页磁贴行滚动位置（返回主页时原位恢复，不重排到最左）。 */
+    val scrollIndex = mutableStateOf(0)
+    val scrollOffset = mutableStateOf(0)
 }
 
 /** 扫描结果与资料库 / 详情页 / 列表菜单。 */
@@ -74,6 +78,9 @@ internal class LibraryUiState(initialAllFiles: Boolean) {
     val pinIndex = mutableStateOf(0)
     /** 主页管理页 B 返回的页面（资料库或主页）。 */
     val pinBackPage = mutableStateOf(Page.LIBRARY)
+    /** 资料库网格滚动位置（进入详情页返回时原位恢复）。 */
+    val scrollIndex = mutableStateOf(0)
+    val scrollOffset = mutableStateOf(0)
 }
 
 /** 相册页：列表、排序筛选与光标（弹层/预览/选择头像模式已并入 OverlayState）。 */
@@ -120,6 +127,9 @@ internal class AlbumUiState {
     val videoPositionMs = mutableStateOf(0L)
     val videoDurationMs = mutableStateOf(0L)
     val videoAspect = mutableStateOf(16f / 9f)
+    /** 相册网格滚动位置（离开相册页再回来原位恢复）。 */
+    val scrollIndex = mutableStateOf(0)
+    val scrollOffset = mutableStateOf(0)
 }
 
 /** 设置页焦点。 */
@@ -128,6 +138,38 @@ internal class SettingsUiState {
     val setGroup = mutableStateOf(0)
     /** 设置焦点层级：0 = 左侧分组列表，1 = 右侧设置行。 */
     val setLevel = mutableStateOf(0)
+    /** 右侧设置列表滚动位置（离开设置页再回来原位恢复，避免从顶部动画滚到选中行）。 */
+    val scrollIndex = mutableStateOf(0)
+    val scrollOffset = mutableStateOf(0)
+    /** 从系统相册选壁纸时记住当前编辑的槽位（共用 / 浅色 / 深色）。 */
+    val wallpaperTarget = mutableStateOf(0)
+}
+
+/** 主题中心页面焦点。 */
+internal class ThemeUiState {
+    /** 当前分类（0..9）。 */
+    val section = mutableStateOf(0)
+    /** 当前分类内的控件下标。 */
+    val row = mutableStateOf(0)
+    /** 焦点层级：0 = 页签，1 = 控件列表。 */
+    val level = mutableStateOf(0)
+    /** 左侧预览强制主题：-1 跟随实际 / 0 浅色 / 1 深色 / 2 纯黑。 */
+    val previewTheme = mutableStateOf(-1)
+    /** 锁屏页左侧预览：0 锁屏 / 1 启动遮罩。 */
+    val lockStage = mutableStateOf(0)
+    /** 主题中心「高级选项」展开状态（默认关闭，收起细节调参项）。 */
+    val showAdvanced = mutableStateOf(false)
+}
+
+/** 设备诊断页（掌机数据 + DroidHand 数据 + 自检 + 行为日志）。 */
+internal class DiagUiState {
+    /** 当前页签：0 掌机数据 / 1 DroidHand 数据 / 2 自检 / 3 行为日志。 */
+    val tab = mutableStateOf(0)
+    val loading = mutableStateOf(false)
+    val uploading = mutableStateOf(false)
+    val snapshot = mutableStateOf<DeviceDiag.Snapshot?>(null)
+    /** 页面底部状态行：采集/上传结果。 */
+    val status = mutableStateOf("")
 }
 
 /** 预置头像选择弹层的光标：0..11 = 预置网格，12 = 从相册选择，13 = 取消。 */
@@ -142,6 +184,10 @@ internal class HostUiState(initialHosts: List<Host>) {
     val moonActionIndex = mutableStateOf(0)
     val hostHubIndex = mutableStateOf(0)
     val moonBackPage = mutableStateOf(Page.HOSTS)
+    /** Moonlight 主机列表 / 宿主总览页滚动位置（离开再回来原位恢复）。 */
+    val moonScrollIndex = mutableStateOf(0)
+    val moonScrollOffset = mutableStateOf(0)
+    val hubScroll = mutableStateOf(0)
 }
 
 /** 单局拦截确认框的目标：游戏 / App（含 DroidDeck、Moonlight 串流、其他模拟器）/ Moonlight 主机串流。 */
@@ -286,8 +332,17 @@ internal sealed interface OverlayState {
     ) : OverlayState
     /** 快速设置项目配置弹层（显示/隐藏 + 排序）。 */
     data class QuickLayout(val index: Int = 0) : OverlayState
-    /** 主题壁纸选择弹层：0 无 / 1..4 内置原创 / 5 从相册选择。 */
-    data class WallpaperPick(val index: Int = 0) : OverlayState
+    /** 主题壁纸选择弹层：slot = 共用 / 浅色 / 深色；index 为当前焦点条目。 */
+    data class WallpaperPick(
+        val index: Int = 0,
+        val slot: Int = app.droidhand.launcher.data.Wallpaper.SLOT_SHARED,
+    ) : OverlayState
+    /** 主题自定义颜色选择弹层：field = 设置字段名；argb 当前颜色；sel 0..2 RGB / 3 恢复默认 / 4 应用。 */
+    data class ColorPicker(
+        val field: String,
+        val argb: Int = 0,
+        val sel: Int = 0,
+    ) : OverlayState
     /** 快捷按键动作选择弹层（组合键用）：slot = combo1/combo2 等。 */
     data class ActionPicker(val slot: String, val index: Int = 0) : OverlayState
     /** 背键映射弹层：左侧选映射键（M1/M2 手势，keyIdx 对应 ShortcutSlots.backSlots），右侧选动作目标；pane 0=键 1=目标。 */
@@ -359,6 +414,9 @@ internal class StoreUiState {
     /** 0 全部 / 1 可下载 / 2 已安装。 */
     val filter = mutableStateOf(0)
     val downloads = mutableStateMapOf<String, ShopDownload>()
+    /** 商店网格滚动位置（离开商店页再回来原位恢复）。 */
+    val scrollIndex = mutableStateOf(0)
+    val scrollOffset = mutableStateOf(0)
 }
 
 /**
@@ -428,6 +486,8 @@ internal class LockUiState {
     val unlockSilenceUntil = mutableStateOf(0L)
     /** 本次解锁是否需要消音：只有按键解锁（手指还按着）需要，触摸解锁不该吞下一个按键。 */
     val unlockSilenceOnFade = mutableStateOf(true)
+    /** 触发解锁淡出的那个按键 keyCode（-1 = 触摸解锁或已松开）；淡出结束时仍 >=0 才真正进入消音。 */
+    val unlockHoldCode = mutableStateOf(-1)
     val lockCount = mutableStateOf(0)
     val lockKey = mutableStateOf(-1)
     val lockFade = mutableStateOf(false)

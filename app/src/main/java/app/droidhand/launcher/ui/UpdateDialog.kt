@@ -73,15 +73,17 @@ fun UpdateDialog(
             primaryIndex = 0,
             onPick = onPick,
         )
-        if (onClose != null) {
+        // 只有一个按钮时（检查中 / 下载中 / 已是最新）不画键位提示条：按钮本身可点，A/B 都能操作。
+        if (onClose != null && labels.size > 1) {
             Spacer(Modifier.height(14.dp))
+            val hints = buildList {
+                if (scroll.maxValue > 0) add(HintAction("▲▼", "滚动"))
+                add(HintAction("◀▶", "选择"))
+                add(HintAction("A", "确定", onClick = { onPick(sel) }))
+                add(HintAction("B", "关闭", onClick = onClose))
+            }
             HintRow(
-                hints = listOf(
-                    HintAction("▲▼", "滚动"),
-                    HintAction("◀▶", "选择"),
-                    HintAction("A", "确定", onClick = { onPick(sel) }),
-                    HintAction("B", "关闭", onClick = onClose),
-                ),
+                hints = hints,
                 modifier = Modifier.fillMaxWidth(),
                 gap = 26.dp,
             )

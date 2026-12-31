@@ -43,15 +43,6 @@ fun NoticeOverlay(
             primaryIndex = 0,
             onPick = { onClose() },
         )
-        Spacer(Modifier.height(18.dp))
-        HintRow(
-            hints = listOf(
-                HintAction("A", "好", onClick = onClose),
-                HintAction("B", "关闭", onClick = onClose),
-            ),
-            modifier = Modifier.fillMaxWidth(),
-            gap = 26.dp,
-        )
     }
 }
 

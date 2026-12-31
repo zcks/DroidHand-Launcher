@@ -23,6 +23,10 @@ import app.droidhand.launcher.data.SharedGames
 import app.droidhand.launcher.data.Slot
 import app.droidhand.launcher.data.StorageUsage
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.ThemeMode
+import app.droidhand.launcher.data.Wallpaper
+import app.droidhand.launcher.data.effectiveDark
+import app.droidhand.launcher.data.isSystemDark
 import app.droidhand.launcher.data.nextSfxPack
 import app.droidhand.launcher.data.sfxPackLabel
 import kotlinx.coroutines.CoroutineScope
@@ -62,40 +66,61 @@ internal class SettingsController(
     var openMoonlight: () -> Unit = {}
     /** 由组合层提供：拉起系统相册选择壁纸图片。 */
     var pickWallpaper: () -> Unit = {}
+    /** 打开主题中心页面。 */
+    var openTheme: () -> Unit = {}
+    /** 打开设备诊断页面。 */
+    var openDiag: () -> Unit = {}
 
-    /** 壁纸选择弹层的结果：0 无 / 1..N 内置 / N+1 相册。 */
-    fun applyWallpaperPick(i: Int) {
-        val builtins = app.droidhand.launcher.data.Wallpaper.builtins
-        sfx.play(Slot.CONFIRM)
-        when {
-            i <= 0 -> {
-                Store.update { it.copy(wallpaperKind = 0, wallpaperId = null, wallpaperPath = null) }
-                overlays.modal.value = null
-                toast(ctx, "已关闭主题壁纸")
+    private fun setWallpaperSlot(slot: Int, kind: Int, id: String?, path: String?) {
+        Store.update { s ->
+            when (slot) {
+                Wallpaper.SLOT_LIGHT -> s.copy(wallpaperLightKind = kind, wallpaperLightId = id, wallpaperLightPath = path)
+                Wallpaper.SLOT_DARK -> s.copy(wallpaperDarkKind = kind, wallpaperDarkId = id, wallpaperDarkPath = path)
+                else -> s.copy(wallpaperKind = kind, wallpaperId = id, wallpaperPath = path)
             }
-            i <= builtins.size -> {
-                val b = builtins[i - 1]
-                Store.update { it.copy(wallpaperKind = 1, wallpaperId = b.id, wallpaperPath = null) }
+        }
+        Store.pruneWallpapers()
+    }
+
+    /** 壁纸选择弹层的结果：共用槽位 0 无 / 1..N 内置 / N+1 相册；专属槽位 0 沿用 / 1 无 / 2..N+1 内置 / N+2 相册。 */
+    fun applyWallpaperPick(i: Int, slot: Int = Wallpaper.SLOT_SHARED) {
+        val builtins = Wallpaper.builtins
+        val off = if (slot == Wallpaper.SLOT_SHARED) 0 else 1
+        sfx.play(Slot.CONFIRM)
+        if (slot != Wallpaper.SLOT_SHARED && i <= 0) {
+            setWallpaperSlot(slot, -1, null, null)
+            overlays.modal.value = null
+            toast(ctx, "${Wallpaper.slotTitle(slot)}：沿用主题壁纸")
+            return
+        }
+        val j = i - off
+        when {
+            j <= 0 -> {
+                setWallpaperSlot(slot, 0, null, null)
                 overlays.modal.value = null
-                toast(ctx, "主题壁纸：${b.label}")
+                toast(ctx, "已关闭${wallpaperTitle(slot)}")
+            }
+            j <= builtins.size -> {
+                val b = builtins[j - 1]
+                setWallpaperSlot(slot, 1, b.id, null)
+                overlays.modal.value = null
+                toast(ctx, "${wallpaperTitle(slot)}：${b.label}")
             }
             else -> {
                 overlays.modal.value = null
+                settingsUi.wallpaperTarget.value = slot
                 pickWallpaper()
             }
         }
     }
 
-    /** 从设置页打开壁纸选择弹层，焦点落在当前选项。 */
-    fun openWallpaperPick() {
+    private fun wallpaperTitle(slot: Int): String =
+        if (slot == Wallpaper.SLOT_SHARED) "主题壁纸" else Wallpaper.slotTitle(slot)
+
+    /** 从设置页打开壁纸选择弹层，焦点落在当前槽位的选项。 */
+    fun openWallpaperPick(slot: Int = Wallpaper.SLOT_SHARED) {
         val s = Store.state.value
-        val builtins = app.droidhand.launcher.data.Wallpaper.builtins
-        val idx = when (s.wallpaperKind) {
-            1 -> (builtins.indexOfFirst { it.id == s.wallpaperId } + 1).coerceAtLeast(1)
-            2 -> builtins.size + 1
-            else -> 0
-        }
-        overlays.modal.value = OverlayState.WallpaperPick(index = idx)
+        overlays.modal.value = OverlayState.WallpaperPick(index = Wallpaper.savedIndex(s, slot), slot = slot)
     }
 
     /** 打开动作选择弹层（组合键槽位）。 */
@@ -226,6 +251,11 @@ internal class SettingsController(
                 Store.update { it.copy(backShot = on) }
                 toast(ctx, if (on) "已开启：双击 BACK 截图" else "已关闭：BACK 直接透传给游戏/宿主")
             }
+            "diag_log" -> {
+                val on = !s.diagEnabled
+                Store.update { it.copy(diagEnabled = on) }
+                toast(ctx, if (on) "已开启：诊断日志（仅按键/手势元数据）" else "已关闭：诊断日志")
+            }
             "unlock_taps" -> {
                 val next = nextStep(s.unlockTaps, UNLOCK_TAPS_STEPS)
                 Store.update { it.copy(unlockTaps = next) }
@@ -316,14 +346,38 @@ internal class SettingsController(
             "lock_gear" -> {
                 Store.update { it.copy(lockGear = !it.lockGear) }
             }
-            "dark" -> Store.update {
-                // 关掉深色主题时一并关闭 AMOLED 纯黑，避免出现「浅色 + 纯黑」的无效组合。
-                val next = !it.dark
-                it.copy(dark = next, pureBlack = if (next) it.pureBlack else false)
+            "theme_center" -> openTheme()
+            "diag" -> openDiag()
+            "theme_mode" -> {
+                val next = ThemeMode.next(s.themeMode)
+                val darkNow = when (next) {
+                    ThemeMode.DARK -> true
+                    ThemeMode.SYSTEM -> isSystemDark(ctx)
+                    else -> false
+                }
+                Store.update {
+                    it.copy(
+                        themeMode = next,
+                        dark = darkNow,
+                        pureBlack = if (next == ThemeMode.LIGHT) false else it.pureBlack,
+                    )
+                }
+                val suffix = if (next == ThemeMode.SYSTEM) "（当前${if (darkNow) "深色" else "浅色"}）" else ""
+                toast(ctx, "主题模式：${ThemeMode.label(next)}$suffix")
             }
             "pure_black" -> {
                 val on = !s.pureBlack
-                Store.update { it.copy(pureBlack = on, dark = if (on) true else it.dark) }
+                Store.update {
+                    if (on) {
+                        // 开启纯黑必须是深色主题；当前已是深色（深色或跟随系统且夜间）时保留原主题模式。
+                        val alreadyDark = it.effectiveDark(ctx)
+                        it.copy(
+                            pureBlack = true,
+                            dark = true,
+                            themeMode = if (alreadyDark) it.themeMode else ThemeMode.DARK,
+                        )
+                    } else it.copy(pureBlack = false)
+                }
                 toast(ctx, if (on) "已开启 AMOLED 纯黑" else "已关闭 AMOLED 纯黑")
             }
             "net_cover" -> {
@@ -374,7 +428,9 @@ internal class SettingsController(
             "quick_layout" -> {
                 overlays.modal.value = OverlayState.QuickLayout()
             }
-            "wallpaper" -> openWallpaperPick()
+            "wallpaper" -> openWallpaperPick(Wallpaper.SLOT_SHARED)
+            "wallpaper_light" -> openWallpaperPick(Wallpaper.SLOT_LIGHT)
+            "wallpaper_dark" -> openWallpaperPick(Wallpaper.SLOT_DARK)
             "remote_wake" -> openMoonlight()
             "quick_combo" -> {
                 overlays.modal.value = OverlayState.ComboCapture(
@@ -409,6 +465,16 @@ internal class SettingsController(
                     val cur = overlays.modal.value
                     if (cur is OverlayState.Storage) overlays.modal.value = cur.copy(report = report)
                 }
+            }
+            "wallpaper_mask_light" -> {
+                val nxt = ((s.wallpaperMaskLight + 10) / 10 * 10) % 110
+                val v = if (nxt == 0 && s.wallpaperMaskLight != 100) 0 else nxt
+                Store.update { it.copy(wallpaperMaskLight = v.coerceIn(0, 100)) }
+            }
+            "wallpaper_mask_dark" -> {
+                val nxt = ((s.wallpaperMaskDark + 10) / 10 * 10) % 110
+                val v = if (nxt == 0 && s.wallpaperMaskDark != 100) 0 else nxt
+                Store.update { it.copy(wallpaperMaskDark = v.coerceIn(0, 100)) }
             }
             "ui_scale" -> Store.update { it.copy(uiScale = nextScale(it.uiScale)) }
             "font_scale" -> Store.update { it.copy(fontScale = nextScale(it.fontScale)) }

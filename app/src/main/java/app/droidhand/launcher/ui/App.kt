@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +49,10 @@ import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.SteamList
 import app.droidhand.launcher.data.MoonlightList
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.Wallpaper
+import app.droidhand.launcher.data.effectiveDark
+import app.droidhand.launcher.ui.toThemeSpec
+import app.droidhand.launcher.data.KeyRouter
 import app.droidhand.launcher.data.Pinyin
 import app.droidhand.launcher.data.matchesSearch
 import app.droidhand.launcher.data.UiIdle
@@ -97,16 +102,24 @@ fun DroidHandApp(activity: Activity, forcePadPage: Boolean = false, startPage: P
             settings.fontScale
         )
     ) {
-        val symbols = remember(settings.fontPath, ctx) {
+        val symbols = remember(settings.symbolFontPath, ctx) {
+            val custom = settings.symbolFontPath?.let { File(it) }?.takeIf { it.isFile }
             val f = File(ctx.filesDir, "fonts/symbols.ttf")
-            if (f.isFile) f.absolutePath else null
+            custom?.absolutePath ?: if (f.isFile) f.absolutePath else null
         }
-        DroidHandTheme(settings.dark, settings.fontPath, symbols, pureBlack = settings.pureBlack) {
+        // 主题模式：浅色 / 深色 / 跟随系统（isSystemInDarkTheme 随系统 uiMode 变化触发重组）。
+        val systemDark = isSystemInDarkTheme()
+        val dark = settings.effectiveDark(systemDark)
+        val pureBlack = dark && settings.pureBlack
+        DroidHandTheme(dark, settings.fontPath, symbols, pureBlack = pureBlack, spec = settings.toThemeSpec()) {
             // 页面可用的设计宽（dp）：屏宽 px ÷ 实际 density。16:9 下是 1920，
             // 超宽屏（2400×1080）下是 2400——页面据此把左右边距按比例放大，内容铺满。
             val pageW = (widthPx / (scale * settings.uiScale)).dp
             // 不再使用 Root 硬门禁：没有 Root / 关闭增强时直接进入基础模式。
             Box(Modifier.fillMaxSize().background(LocalDroidHand.current.bg)) {
+                if (settings.wallpaperScope == 1) {
+                    GlobalWallpaperBackground(settings, LocalDroidHand.current, Modifier.fillMaxSize())
+                }
                 CompositionLocalProvider(
                     LocalPageWidth provides pageW,
                     app.droidhand.launcher.ui.LocalGlassOn provides settings.glassOn,
@@ -136,6 +149,7 @@ private fun AppRoot(
     val rootStatus by RootEnhance.status.collectAsState()
 
     RootStartupEffects(ctx, settings, rootStatus)
+    ThemeAutoEffect(settings)
 
     // 按域状态容器（ui/AppUiState.kt）。下面保留同名局部委托，页面与按键代码无需改动。
     val home = remember { HomeUiState() }
@@ -155,6 +169,11 @@ private fun AppRoot(
     val settingsCtrl = remember {
         SettingsController(ctx, scope, sfx, pageState, settingsUi, overlays, home, library, hostUi)
     }
+    val themeUi = remember { ThemeUiState() }
+    val themeCtrl = remember { ThemeController(ctx, scope, sfx, pageState, themeUi, settingsUi, overlays) }
+    val diagUi = remember { DiagUiState() }
+    val diagCtrl = remember { DiagController(ctx, scope, diagUi) }
+    val diagScrollState = rememberScrollState()
     val wallpaperPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -162,8 +181,34 @@ private fun AppRoot(
             scope.launch {
                 val path = withContext(Dispatchers.IO) { Store.importWallpaper(ctx, uri) }
                 if (path != null) {
-                    Store.update { it.copy(wallpaperKind = 2, wallpaperId = null, wallpaperPath = path) }
-                    CapsuleNotify.show(ctx, "已设置主题壁纸")
+                    val slot = settingsUi.wallpaperTarget.value
+                    Store.update { s ->
+                        when (slot) {
+                            Wallpaper.SLOT_LIGHT -> s.copy(
+                                wallpaperLightKind = Wallpaper.KIND_CUSTOM,
+                                wallpaperLightId = null,
+                                wallpaperLightPath = path,
+                            )
+                            Wallpaper.SLOT_DARK -> s.copy(
+                                wallpaperDarkKind = Wallpaper.KIND_CUSTOM,
+                                wallpaperDarkId = null,
+                                wallpaperDarkPath = path,
+                            )
+                            3 -> s.copy(lockBgPath = path)
+                            else -> s.copy(
+                                wallpaperKind = Wallpaper.KIND_CUSTOM,
+                                wallpaperId = null,
+                                wallpaperPath = path,
+                            )
+                        }
+                    }
+                    withContext(Dispatchers.IO) { Store.pruneWallpapers() }
+                    val name = when (slot) {
+                        3 -> "锁屏图片"
+                        Wallpaper.SLOT_SHARED -> "主题壁纸"
+                        else -> Wallpaper.slotTitle(slot)
+                    }
+                    CapsuleNotify.show(ctx, "已设置$name")
                 } else {
                     CapsuleNotify.show(ctx, "设置壁纸失败")
                 }
@@ -425,6 +470,25 @@ private fun AppRoot(
     settingsCtrl.pickWallpaper = {
         wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
+    settingsCtrl.openTheme = {
+        pageState.value = Page.THEME
+        themeUi.section.value = 0
+        themeUi.row.value = 0
+        themeUi.level.value = 0
+    }
+    settingsCtrl.openDiag = {
+        pageState.value = Page.DIAG
+        diagUi.tab.value = 0
+        diagUi.status.value = ""
+        diagCtrl.refresh()
+    }
+    diagCtrl.toast = { msg -> toast(ctx, msg) }
+    themeCtrl.pickWallpaper = { slot ->
+        settingsUi.wallpaperTarget.value = slot
+        wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    themeCtrl.openPick = { mode -> pickerCtrl.open(mode) }
+    themeCtrl.toast = { msg -> toast(ctx, msg) }
     infoCtrl.homeTilesProvider = { homeTiles }
     libCtrl.openSoftwareInfo = { item ->
         when (item) {
@@ -471,10 +535,11 @@ private fun AppRoot(
             ctx, scope, sfx, pageState, home, library, album, settingsUi, hostUi, overlays, picker, launch, lockUi,
             live, updScrollState, aboutScrollState, imeVisible,
             albumCtrl, moonCtrl, userCtrl, libCtrl, settingsCtrl, launchCtrl, pickerCtrl, infoCtrl, catalogCtrl, shellCtrl,
-            storeUi, shopCtrl,
+            storeUi, shopCtrl, themeUi, themeCtrl, diagUi, diagCtrl, diagScrollState,
         )
     }
     keyHandler.hideIme = hideIme
+    KeyRouter.resetInput = keyHandler::resetInput
     keyHandler.statsListSize = statsList.size
     handleKeyRef.value = keyHandler::handleKey
 
@@ -545,6 +610,10 @@ private fun AppRoot(
             } else {
                 page = Page.LIBRARY
             }
+        } else if (page == Page.DIAG) {
+            page = Page.SETTINGS
+        } else if (page == Page.THEME) {
+            if (themeUi.level.value == 1) themeUi.level.value = 0 else page = Page.SETTINGS
         } else if (page == Page.LIBRARY && libSelect) {
             libCtrl.exitLibSelect()
         } else if (page == Page.ALBUM && albumSelect) {
@@ -567,7 +636,7 @@ private fun AppRoot(
         ctx, scope, sfx, settings, running, runAlive == true, mlHosts, rootStatus,
         pageState, home, library, album, settingsUi, hostUi, overlays, picker, launch, lockUi, live,
         albumCtrl, moonCtrl, userCtrl, libCtrl, settingsCtrl, launchCtrl, pickerCtrl, infoCtrl, catalogCtrl, shellCtrl,
-        storeUi, shopCtrl,
+        storeUi, shopCtrl, themeUi, themeCtrl, diagUi, diagCtrl, diagScrollState,
         homeTiles, libColumns, libItems, shownLib, groups, rows, statsList, extraHosts, versionLabel,
         updScrollState, aboutScrollState,
     )

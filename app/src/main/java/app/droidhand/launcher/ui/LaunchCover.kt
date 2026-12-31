@@ -57,6 +57,15 @@ data class LaunchCoverSpec(
     val pureBlack: Boolean = false,
     val uiScale: Float = 1f,
     val fontScale: Float = 1f,
+    val themeSpec: ThemeSpec? = null,
+    /** 启动遮罩外观（来自主题设置）。 */
+    val launchBgMode: Int = 0,
+    val launchRadius: Int = 24,
+    val launchName: Boolean = true,
+    val launchHost: Boolean = true,
+    val launchCancel: Boolean = true,
+    val launchRing: Boolean = true,
+    val launchBlur: Int = 10,
 )
 
 /**
@@ -467,7 +476,7 @@ private class LaunchCoverView(
     private val spec: LaunchCoverSpec,
     private val onCancel: () -> Unit,
 ) : View(ctx) {
-    private val dhColors = droidHandColors(spec.dark, spec.pureBlack)
+    private val dhColors = droidHandColors(spec.dark, spec.pureBlack, spec.themeSpec)
     private val bgColor = dhColors.bg.toArgb()
     private val surfaceColor = dhColors.surface.toArgb()
     private val textColor = dhColors.text.toArgb()
@@ -576,10 +585,28 @@ private class LaunchCoverView(
         val s = base * spec.uiScale
         val fs = s * spec.fontScale
 
-        canvas.drawColor(bgColor)
+        // 启动遮罩背景：封面模糊 / 深色玻璃 / 跟随主题 / 纯色
+        canvas.drawColor(when (spec.launchBgMode) {
+            1 -> surfaceColor
+            else -> bgColor
+        })
+        if (spec.launchBgMode == 0) {
+            val bmpBg = coverBitmap
+            if (bmpBg != null) {
+                val sc = maxOf(w / bmpBg.width.toFloat(), h / bmpBg.height.toFloat())
+                val dw = bmpBg.width * sc
+                val dh = bmpBg.height * sc
+                paint.alpha = 120
+                paint.colorFilter = null
+                canvas.drawBitmap(bmpBg, (w - dw) / 2f, (h - dh) / 2f, null)
+                paint.alpha = 255
+            }
+            paint.color = Color.argb(if (spec.launchBgMode == 0) 140 else 0, 0, 0, 0)
+            canvas.drawRect(0f, 0f, w, h, paint)
+        }
 
         val coverSide = 260f * s
-        val radius = 30f * s
+        val radius = spec.launchRadius.coerceIn(0, 40) * s
         val nameSize = 40f * fs
         val hostSize = 22f * fs
         val hintSize = 19f * fs
@@ -592,8 +619,11 @@ private class LaunchCoverView(
             return fm.descent - fm.ascent
         }
 
-        val total = coverSide + 40f * s + heightOf(nameSize) + 14f * s + heightOf(hostSize) +
-            48f * s + barH + 44f * s + heightOf(hintSize)
+        val nameBlock = if (spec.launchName) heightOf(nameSize) + 14f * s else 0f
+        val hostBlock = if (spec.launchHost) heightOf(hostSize) + 34f * s else 0f
+        val ringBlock = if (spec.launchRing) (24f * s + barH + 28f * s) else 0f
+        val hintBlock = if (spec.launchCancel) heightOf(hintSize) else 0f
+        val total = coverSide + 40f * s + nameBlock + hostBlock + ringBlock + hintBlock
         var y = (h - total) / 2f
 
         // 封面（无图时画前两个字符）
@@ -637,64 +667,73 @@ private class LaunchCoverView(
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = nameSize
         textPaint.color = textColor
-        val name = TextUtils.ellipsize(
-            spec.name, textPaint, w * 0.86f, TextUtils.TruncateAt.END,
-        ).toString()
         var fm = textPaint.fontMetrics
-        canvas.drawText(name, w / 2f, y - fm.ascent, textPaint)
-        y += (fm.descent - fm.ascent) + 14f * s
+        if (spec.launchName) {
+            val name = TextUtils.ellipsize(
+                spec.name, textPaint, w * 0.86f, TextUtils.TruncateAt.END,
+            ).toString()
+            canvas.drawText(name, w / 2f, y - fm.ascent, textPaint)
+            y += (fm.descent - fm.ascent) + 14f * s
+        }
 
         // 正在启动 · 宿主
         textPaint.typeface = mediumTypeface
         textPaint.textSize = hostSize
         textPaint.color = subColor
         fm = textPaint.fontMetrics
-        canvas.drawText("正在启动 · ${spec.hostLabel}", w / 2f, y - fm.ascent, textPaint)
-        y += (fm.descent - fm.ascent) + 48f * s
+        if (spec.launchHost) {
+            canvas.drawText("正在启动 · ${spec.hostLabel}", w / 2f, y - fm.ascent, textPaint)
+            y += (fm.descent - fm.ascent) + 34f * s
+        }
 
         // 扫动条（与 LaunchOverlay.SweepBar 同款 1.4s 周期）
-        val barLeft = (w - barW) / 2f
-        val barTop = y
-        barRect.set(barLeft, barTop, barLeft + barW, barTop + barH)
-        val r = barH / 2f
-        paint.color = Color.argb(46, Color.red(titleColor), Color.green(titleColor), Color.blue(titleColor))
-        canvas.drawRoundRect(barRect, r, r, paint)
-        val seg = barW * 0.38f
-        val t = (SystemClock.uptimeMillis() % 1400L) / 1400f
-        val x = (barW + seg) * t - seg
-        barClipPath.reset()
-        barClipPath.addRoundRect(barRect, r, r, Path.Direction.CW)
-        canvas.save()
-        canvas.clipPath(barClipPath)
-        if (barShader == null || barShaderSeg != seg) {
-            barShaderSeg = seg
-            barShader = LinearGradient(
-                0f, 0f, seg, 0f,
-                intArrayOf(Color.TRANSPARENT, titleColor, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
-            )
+        if (spec.launchRing) {
+            y += 24f * s
+            val barLeft = (w - barW) / 2f
+            val barTop = y
+            barRect.set(barLeft, barTop, barLeft + barW, barTop + barH)
+            val r = barH / 2f
+            paint.color = Color.argb(46, Color.red(titleColor), Color.green(titleColor), Color.blue(titleColor))
+            canvas.drawRoundRect(barRect, r, r, paint)
+            val seg = barW * 0.38f
+            val t = (SystemClock.uptimeMillis() % 1400L) / 1400f
+            val x = (barW + seg) * t - seg
+            barClipPath.reset()
+            barClipPath.addRoundRect(barRect, r, r, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(barClipPath)
+            if (barShader == null || barShaderSeg != seg) {
+                barShaderSeg = seg
+                barShader = LinearGradient(
+                    0f, 0f, seg, 0f,
+                    intArrayOf(Color.TRANSPARENT, titleColor, Color.TRANSPARENT),
+                    floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
+                )
+            }
+            barMatrix.setTranslate(barLeft + x, 0f)
+            barShader?.setLocalMatrix(barMatrix)
+            paint.shader = barShader
+            canvas.drawRect(barLeft + x, barTop, barLeft + x + seg, barTop + barH, paint)
+            paint.shader = null
+            canvas.restore()
+            y += barH + 28f * s
         }
-        barMatrix.setTranslate(barLeft + x, 0f)
-        barShader?.setLocalMatrix(barMatrix)
-        paint.shader = barShader
-        canvas.drawRect(barLeft + x, barTop, barLeft + x + seg, barTop + barH, paint)
-        paint.shader = null
-        canvas.restore()
-        y += barH + 44f * s
 
         // 取消/关闭提示
-        textPaint.typeface = mediumTypeface
-        textPaint.textSize = hintSize
-        textPaint.color = subColor
-        fm = textPaint.fontMetrics
-        val hint = spec.cancelHint
-        canvas.drawText(hint, w / 2f, y - fm.ascent, textPaint)
-        val hintW = textPaint.measureText(hint)
-        val hintH = fm.descent - fm.ascent
-        hintRect.set(
-            w / 2f - hintW / 2f - 24f * s, y - 12f * s,
-            w / 2f + hintW / 2f + 24f * s, y + hintH + 12f * s,
-        )
+        if (spec.launchCancel) {
+            textPaint.typeface = mediumTypeface
+            textPaint.textSize = hintSize
+            textPaint.color = subColor
+            fm = textPaint.fontMetrics
+            val hint = spec.cancelHint
+            canvas.drawText(hint, w / 2f, y - fm.ascent, textPaint)
+            val hintW = textPaint.measureText(hint)
+            val hintH = fm.descent - fm.ascent
+            hintRect.set(
+                w / 2f - hintW / 2f - 24f * s, y - 12f * s,
+                w / 2f + hintW / 2f + 24f * s, y + hintH + 12f * s,
+            )
+        }
 
         if (isAttachedToWindow) postInvalidateOnAnimation()
     }

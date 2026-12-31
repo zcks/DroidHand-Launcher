@@ -30,6 +30,7 @@ import app.droidhand.launcher.data.Liveness
 import app.droidhand.launcher.data.LockGate
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.HomeKeyMonitor
+import app.droidhand.launcher.data.DiagLog
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.KeyRouter
@@ -38,6 +39,8 @@ import app.droidhand.launcher.data.ScanLog
 import app.droidhand.launcher.data.ScreenshotAccessibility
 import app.droidhand.launcher.data.ScreenShot
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.effectiveDark
+import app.droidhand.launcher.ui.toThemeSpec
 import app.droidhand.launcher.data.StreamState
 import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.ui.LaunchCover
@@ -76,6 +79,7 @@ class MainActivity : ComponentActivity() {
         if (resumePadTest) PadKeyCapture.requestHomeFlash()
         KeyLog.init(applicationContext)
         ScanLog.init(applicationContext)
+        DiagLog.init(applicationContext)
         LockGate.init(applicationContext)
         aliveInstances.incrementAndGet()
         KeyLog.write("act onCreate handler=${KeyRouter.handler != null} armed=${KeyRouter.armed}")
@@ -88,7 +92,8 @@ class MainActivity : ComponentActivity() {
         // 启动窗口不用固定白色：按持久化主题先给窗口铺上 bg 色，避免深色 / 纯黑冷启动闪白。
         run {
             val sc = Store.state.value
-            val bg = app.droidhand.launcher.ui.droidHandColors(sc.dark, sc.pureBlack).bg
+            val dark = sc.effectiveDark(applicationContext)
+            val bg = app.droidhand.launcher.ui.droidHandColors(dark, dark && sc.pureBlack, sc.toThemeSpec()).bg
             window.setBackgroundDrawable(
                 android.graphics.drawable.ColorDrawable(bg.toArgb())
             )
@@ -194,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         // 熄屏/切走都只清前台标记；是否待解锁已在 SCREEN_OFF 广播里由 LockGate 记下。
+        KeyRouter.resetInput?.invoke()
         VolumeHud.dismissOwnedBy(this)
         LockGate.setMainResumed(false)
         if (!isChangingConfigurations) {
@@ -280,6 +286,7 @@ class MainActivity : ComponentActivity() {
     private val backShot = BackShotGesture(
         onSingleBack = { replaySingleBack() },
         onDoubleBack = { ScreenShot.capture(applicationContext, "act-back") },
+        onEvent = { DiagLog.write("backshot-act", it) },
     )
 
     /** 把被吞掉的第一下 BACK 重新交给原键处理链（等价于用户按了一次 BACK）。 */
@@ -292,6 +299,7 @@ class MainActivity : ComponentActivity() {
 
     /** 前端键处理（不依赖 Compose 焦点）：弹层打开时焦点可能丢失；BACK 单按保持默认。 */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        DiagLog.key("act", event)
         // 模拟量模式已合成了 L2/R2 按下时，设备若又补发同一数字键的按下，吞掉避免一次按压触发两次。
         if (dropDuplicateTriggerKey(event)) return true
         UiIdle.poke()
@@ -306,7 +314,8 @@ class MainActivity : ComponentActivity() {
         }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (PadKeyCapture.active || app.droidhand.launcher.data.QuickCombo.capturing ||
-                !Store.state.value.backShot
+                !Store.state.value.backShot ||
+                app.droidhand.launcher.data.isGamepadFaceBack(event)
             ) {
                 backShot.reset()
                 return deliverNormalKey(event)
@@ -594,6 +603,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         VolumeKeys.cancelRepeat()
+        KeyRouter.resetInput?.invoke()
         resumed = false
         LockGate.setMainResumed(false)
         UiIdle.foreground = false

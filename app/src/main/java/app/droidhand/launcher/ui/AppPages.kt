@@ -2,10 +2,12 @@ package app.droidhand.launcher.ui
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import app.droidhand.launcher.data.AppInfo
 import app.droidhand.launcher.data.GameEntry
 import app.droidhand.launcher.data.GameIntro
@@ -26,6 +28,8 @@ import app.droidhand.launcher.data.QuickRowConfig
 import app.droidhand.launcher.data.Store
 import app.droidhand.launcher.data.UiIdle
 import app.droidhand.launcher.data.Updater
+import app.droidhand.launcher.data.Wallpaper
+import app.droidhand.launcher.data.effectiveDark
 import app.droidhand.launcher.data.kindOf
 import app.droidhand.launcher.data.libSortLabel
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +72,11 @@ internal class RenderHost(
     val shellCtrl: ShellController,
     val storeUi: StoreUiState,
     val shopCtrl: ShopController,
+    val themeUi: ThemeUiState,
+    val themeCtrl: ThemeController,
+    val diagUi: DiagUiState,
+    val diagCtrl: DiagController,
+    val diagScrollState: ScrollState,
     val homeTiles: List<HomeTile>,
     val libColumns: Pair<List<LibItem>, List<LibItem>>,
     val libItems: List<LibItem>,
@@ -276,7 +285,7 @@ internal fun AppPageContent(host: RenderHost) {
                 batteryPresent = batteryPresent,
                 loading = loading,
                 allFiles = allFiles,
-                fx = settings.homeFx,
+                fx = settings.homeFx && settings.motionMode != 2,
                 runningKey = running?.key,
                 runningAlive = runAlive == true,
                 runningAvatar = settings.avatar,
@@ -314,8 +323,12 @@ internal fun AppPageContent(host: RenderHost) {
                     }
                 },
                 onCloseSoftware = {
-                    sfx.play(Slot.CONFIRM)
-                    modal = OverlayState.CloseConfirm(index = 1)
+                    if (Store.runningOrNull() == null) {
+                        toast(ctx, "没有正在运行的软件")
+                    } else {
+                        sfx.play(Slot.CONFIRM)
+                        modal = OverlayState.CloseConfirm(index = 0)
+                    }
                 },
                 onStart = {
                     when (val tile = homeTiles.getOrNull(tileIndex)) {
@@ -324,6 +337,12 @@ internal fun AppPageContent(host: RenderHost) {
                         is HomeTile.Stream -> launchCtrl.activateStreamTile(tile.host)
                         null -> {}
                     }
+                },
+                initialScrollIndex = home.scrollIndex.value,
+                initialScrollOffset = home.scrollOffset.value,
+                onScroll = { i, o ->
+                    home.scrollIndex.value = i
+                    home.scrollOffset.value = o
                 },
             )
 
@@ -374,6 +393,12 @@ internal fun AppPageContent(host: RenderHost) {
                 },
                 onBatchRefresh = { libCtrl.batchRefreshCovers() },
                 onBatchRescan = { libCtrl.batchRescan() },
+                initialScrollIndex = library.scrollIndex.value,
+                initialScrollOffset = library.scrollOffset.value,
+                onScroll = { i, o ->
+                    library.scrollIndex.value = i
+                    library.scrollOffset.value = o
+                },
             )
 
             Page.PIN -> pinItem?.let { item ->
@@ -599,6 +624,12 @@ internal fun AppPageContent(host: RenderHost) {
                         val cur = modal as? OverlayState.AlbumMenu
                         if (cur != null) modal = cur.viewing
                     },
+                    initialScrollIndex = album.scrollIndex.value,
+                    initialScrollOffset = album.scrollOffset.value,
+                    onScroll = { i, o ->
+                        album.scrollIndex.value = i
+                        album.scrollOffset.value = o
+                    },
                 )
             }
 
@@ -617,6 +648,8 @@ internal fun AppPageContent(host: RenderHost) {
                     sfx.play(Slot.BACK)
                     page = Page.HOME
                 },
+                initialScroll = hostUi.hubScroll.value,
+                onScroll = { hostUi.hubScroll.value = it },
             )
 
             Page.MOONLIGHT -> {
@@ -644,6 +677,12 @@ internal fun AppPageContent(host: RenderHost) {
                         sfx.play(Slot.BACK)
                         page = moonBackPage
                     },
+                    initialScrollIndex = hostUi.moonScrollIndex.value,
+                    initialScrollOffset = hostUi.moonScrollOffset.value,
+                    onScroll = { i, o ->
+                        hostUi.moonScrollIndex.value = i
+                        hostUi.moonScrollOffset.value = o
+                    },
                 )
             }
 
@@ -670,6 +709,31 @@ internal fun AppPageContent(host: RenderHost) {
                     sfx.play(Slot.BACK)
                     page = Page.HOME
                 },
+                initialScrollIndex = storeUi.scrollIndex.value,
+                initialScrollOffset = storeUi.scrollOffset.value,
+                onScroll = { i, o ->
+                    storeUi.scrollIndex.value = i
+                    storeUi.scrollOffset.value = o
+                },
+            )
+
+            Page.THEME -> ThemeScreen(
+                settings = settings,
+                themeUi = themeUi,
+                ctrl = themeCtrl,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            Page.DIAG -> DiagScreen(
+                settings = settings,
+                diagUi = diagUi,
+                ctrl = diagCtrl,
+                scrollState = diagScrollState,
+                onBack = {
+                    sfx.play(Slot.BACK)
+                    page = Page.SETTINGS
+                },
+                modifier = Modifier.fillMaxSize(),
             )
 
             Page.SETTINGS -> SettingsScreen(
@@ -697,6 +761,12 @@ internal fun AppPageContent(host: RenderHost) {
                     setIndex = 0
                 },
                 onBack = { sfx.play(Slot.BACK); page = Page.HOME },
+                initialScrollIndex = settingsUi.scrollIndex.value,
+                initialScrollOffset = settingsUi.scrollOffset.value,
+                onScroll = { i, o ->
+                    settingsUi.scrollIndex.value = i
+                    settingsUi.scrollOffset.value = o
+                },
             )
         }
     }
@@ -833,18 +903,17 @@ internal fun AppBoxOverlays(host: RenderHost) {
         }
 
         (modal as? OverlayState.CloseConfirm)?.let { m ->
-            val tile = homeTiles.getOrNull(tileIndex)
-            val closeTitle = when (tile) {
-                is HomeTile.Game -> tile.e.name
-                is HomeTile.App -> tile.a.label
-                is HomeTile.Stream -> tile.host.label
-                null -> null
-            }
-            val closeCover = when (tile) {
-                is HomeTile.Game -> settings.covers[tile.e.key] ?: tile.e.iconPath
-                is HomeTile.App -> settings.covers[tile.a.key] ?: tile.a.artPath
-                is HomeTile.Stream -> streamCoverFile(ctx, tile.host.online)
-                null -> null
+            // 按「正在游玩」记录展示真正要关闭的游戏，而不是当前选中的磁贴。
+            val run = Store.runningOrNull()
+            val closeTitle = run?.label?.takeIf { it.isNotBlank() }
+                ?: run?.key?.let { k ->
+                    library.games.value.firstOrNull { it.key == k }?.name
+                        ?: library.apps.value.firstOrNull { it.key == k }?.label
+                }
+            val closeCover = run?.key?.let { k ->
+                settings.covers[k]
+                    ?: library.games.value.firstOrNull { it.key == k }?.iconPath
+                    ?: library.apps.value.firstOrNull { it.key == k }?.artPath
             }
             CloseSoftwareDialog(
                 title = closeTitle,
@@ -1178,12 +1247,35 @@ internal fun AppTopOverlays(host: RenderHost) {
         )
     }
 
+    (modal as? OverlayState.ColorPicker)?.let { m ->
+        ColorPickerOverlay(
+            field = m.field,
+            argb = m.argb,
+            sel = m.sel,
+            onUpdate = { v -> modal = m.copy(argb = v) },
+            onApply = { v ->
+                applyThemeColor(m.field, v)
+                modal = null
+            },
+            onReset = {
+                applyThemeColor(m.field, themeColorDefault(m.field))
+                modal = null
+            },
+            onClose = { modal = null },
+        )
+    }
+
     (modal as? OverlayState.WallpaperPick)?.let { m ->
-        val count = app.droidhand.launcher.data.Wallpaper.builtins.size + 2
+        val slot = m.slot
+        val count = Wallpaper.itemCount(slot)
         val idx = m.index.coerceIn(0, count - 1)
+        val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
         WallpaperPickOverlay(
             index = idx,
-            onPick = { i -> settingsCtrl.applyWallpaperPick(i) },
+            slot = slot,
+            settings = settings,
+            activeDark = settings.effectiveDark(systemDark),
+            onPick = { i -> settingsCtrl.applyWallpaperPick(i, slot) },
             onClose = { modal = null },
         )
     }
@@ -1272,6 +1364,7 @@ internal fun AppTopOverlays(host: RenderHost) {
     // 锁屏永远画在最顶层：亮屏锁屏时必须盖住底层所有弹层（含快速设置项目等 top overlay）。
     if (lockOpen) {
         LockScreen(
+            settings = settings,
             count = lockCount,
             fading = lockFade,
             taps = settings.unlockTaps.coerceIn(2, 5),

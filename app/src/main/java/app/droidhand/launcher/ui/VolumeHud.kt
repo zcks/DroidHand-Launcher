@@ -21,10 +21,12 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.Settings
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.effectiveDark
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -83,6 +85,8 @@ object VolumeKeys {
     /** 返回 true 表示事件已消费（调用方直接 return true）；非音量键返回 false。 */
     fun handle(ctx: Context, event: KeyEvent): Boolean {
         if (!isVolumeKey(event.keyCode)) return false
+        // 主题设置关闭「接管系统音量面板」：交回系统默认处理。
+        if (!Store.state.value.volHudEnabled) return false
         val code = event.keyCode
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
@@ -170,6 +174,7 @@ object VolumeHud {
     }
 
     private fun showOnMain(ctx: Context, volume: Int, max: Int, muted: Boolean) {
+        if (!Store.state.value.volHudEnabled) return
         val app = ctx.applicationContext ?: ctx
         val activity = ctx as? Activity
         val wm = ctx.getSystemService(WindowManager::class.java)
@@ -201,7 +206,7 @@ object VolumeHud {
         val byWidth = screenW / 1920f
         val byHeight = screenH / 1080f
         val base = if (byHeight >= byWidth * 0.92f) byWidth else byHeight
-        val s = (base * st.uiScale.coerceIn(0.5f, 2f)).coerceAtLeast(0.35f)
+        val s = (base * st.uiScale.coerceIn(0.5f, 2f) * (st.volHudScale.coerceIn(80, 120) / 100f)).coerceAtLeast(0.35f)
 
         val w = (DESIGN_W * s).roundToInt().coerceAtLeast(1)
         val h = (DESIGN_H * s).roundToInt().coerceAtLeast(1)
@@ -219,7 +224,11 @@ object VolumeHud {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = 0
-            y = (TOP_MARGIN * s).roundToInt()
+            y = when (st.volHudPos) {
+                1 -> ((screenH - h) / 2).coerceAtLeast(0)
+                2 -> (screenH - h - (120f * s).roundToInt()).coerceAtLeast(0)
+                else -> (TOP_MARGIN * s).roundToInt()
+            }
             title = "DroidHandVolumeHud"
             if (token != null) this.token = token
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -243,7 +252,8 @@ object VolumeHud {
         hideRunnable?.let { main.removeCallbacks(it) }
         val r = Runnable { removeCurrent() }
         hideRunnable = r
-        main.postDelayed(r, HOLD_MS)
+        val holdMs = Store.state.value.volHudHideSec.coerceIn(1, 5) * 1000L
+        main.postDelayed(r, holdMs)
     }
 
     private fun removeCurrent() {
@@ -277,16 +287,25 @@ private class VolumeHudView(
     private val trackColor: Int
     private val accentStart: Int
     private val accentEnd: Int
+    private val shape: Int = st.volHudShape.coerceIn(0, 2)
+    private val showPct: Boolean = st.volHudPct
+    private val showIcon: Boolean = st.volHudIcon
+    private val showTicks: Boolean = st.volHudTicks
 
     init {
-        val dh = droidHandColors(st.dark, st.pureBlack)
-        bgColor = if (st.dark) dh.surface.copy(alpha = 0.95f).toArgb() else dh.surface.toArgb()
-        strokeColor = if (st.dark) dh.text.copy(alpha = 0.19f).toArgb() else dh.divider.toArgb()
+        val dark = st.effectiveDark(ctx)
+        val dh = droidHandColors(dark, dark && st.pureBlack, st.toThemeSpec())
+        val alpha = st.volHudAlpha.coerceIn(30, 100) / 100f
+        val baseBg = if (st.volHudBgColor != 0) Color(st.volHudBgColor) else dh.surface
+        bgColor = baseBg.copy(alpha = alpha).toArgb()
+        strokeColor = if (dark) dh.text.copy(alpha = 0.19f).toArgb() else dh.divider.toArgb()
         textColor = dh.text.toArgb()
         subColor = dh.sub.toArgb()
-        trackColor = if (st.dark) dh.text.copy(alpha = 0.24f).toArgb() else dh.divider.toArgb()
-        accentStart = dh.name.toArgb()
-        accentEnd = dh.nameEnd.toArgb()
+        trackColor = if (dark) dh.text.copy(alpha = 0.24f).toArgb() else dh.divider.toArgb()
+        val acc = if (st.volHudAccentColor != 0) Color(st.volHudAccentColor) else dh.name
+        val accEnd = if (st.volHudAccentColor != 0) Color(st.volHudAccentColor) else dh.nameEnd
+        accentStart = acc.toArgb()
+        accentEnd = accEnd.toArgb()
     }
 
     private val boldTf = loadDroidHandTypeface(ctx, st.fontPath, bold = true)
@@ -344,7 +363,7 @@ private class VolumeHudView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val cy = h / 2f
-        val radius = h / 2f
+        val radius = when (shape) { 1 -> 18f * s; 2 -> 2f * s; else -> h / 2f }
         val inset = 0.75f * s
         capsuleRect.set(inset, inset, w - inset, h - inset)
         canvas.drawRoundRect(capsuleRect, radius, radius, bgPaint)
@@ -360,8 +379,10 @@ private class VolumeHudView(
         val progress = if (muted) 0f else (volume.toFloat() / max).coerceIn(0f, 1f)
 
         var x = padH
-        drawSpeaker(canvas, x + iconBox / 2f, cy, progress)
-        x += iconBox + gap
+        if (showIcon) {
+            drawSpeaker(canvas, x + iconBox / 2f, cy, progress)
+            x += iconBox + gap
+        }
 
         val barTop = cy - barH / 2f
         val barBottom = cy + barH / 2f
@@ -382,11 +403,20 @@ private class VolumeHudView(
         }
         x += barW + gap
 
-        val pct = ((volume.toFloat() * 100f / max).roundToInt()).coerceIn(0, 100)
-        val label = if (muted) "静音" else "$pct%"
-        textPaint.color = if (muted) subColor else textColor
-        val baseY = cy - (textPaint.ascent() + textPaint.descent()) / 2f
-        canvas.drawText(label, x + textW, baseY, textPaint)
+        if (showTicks) {
+            val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor }
+            for (k in 1 until 10) {
+                val tx = x + barW * k / 10f
+                canvas.drawRect(tx - 1f * s, barTop - 4f * s, tx + 1f * s, barBottom + 4f * s, tickPaint)
+            }
+        }
+        if (showPct) {
+            val pct = ((volume.toFloat() * 100f / max).roundToInt()).coerceIn(0, 100)
+            val label = if (muted) "静音" else "$pct%"
+            textPaint.color = if (muted) subColor else textColor
+            val baseY = cy - (textPaint.ascent() + textPaint.descent()) / 2f
+            canvas.drawText(label, x + textW, baseY, textPaint)
+        }
     }
 
     private fun drawSpeaker(canvas: Canvas, cx: Float, cy: Float, progress: Float) {

@@ -447,40 +447,53 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         }
     }
 
-    // 十字键上下长按：先走一步，按住约 0.42 秒后开始连续快速滚动，松手即停。
-    LaunchedEffect(navDir, wifiSub, bleSub, perfSub, hudSub) {
-        val d = navDir
-        if (d == 0) return@LaunchedEffect
-        delay(420L)
-        while (true) {
-            delay(70L)
-            sfx.play(Slot.MOVE)
-            stepQuickNav(d)
-        }
+    // 十字键上下长按：按下立即走一步 + 启动 job ticker（不依赖 LaunchedEffect 状态同步）；
+    // 约 0.42 秒后每 70ms 连续滚动，松手/关闭面板立即取消。
+    var navJob by remember { mutableStateOf<Job?>(null) }
+    var slideJob by remember { mutableStateOf<Job?>(null) }
+    fun cancelNav() {
+        navJob?.cancel(); navJob = null; navDir = 0
     }
-
-    // 亮度 / 音量：按住左右键无级调节（50%/秒 → 0.55 秒后 115%/秒），松手即停。
-    LaunchedEffect(slideDir, safeIndex, hudSub, perfSub, wifiSub, bleSub) {
-        val dir = slideDir
-        if (dir == 0 || hudSub || perfSub || wifiSub || bleSub) return@LaunchedEffect
-        val item = safeIndex
-        if (item != QuickItems.BRIGHT && item != QuickItems.VOLUME) return@LaunchedEffect
-        var acc = 0f
-        var heldMs = 0
-        val tickMs = 32L
-        while (true) {
-            delay(tickMs)
-            heldMs += tickMs.toInt()
-            val rate = if (heldMs < 550) 50f else 115f
-            acc += dir * rate * (tickMs / 1000f)
-            val step = acc.toInt()
-            if (step != 0) {
-                acc -= step
-                val cur = if (item == QuickItems.BRIGHT) bright else volume
-                val nv = (cur + step).coerceIn(0, 100)
-                if (nv != cur) slideQuick(item, nv)
+    fun startNav(d: Int) {
+        navJob?.cancel()
+        navDir = d
+        navJob = scope.launch {
+            delay(420L)
+            while (true) {
+                delay(70L)
+                sfx.play(Slot.MOVE)
+                stepQuickNav(d)
             }
         }
+    }
+    fun cancelSlide() {
+        slideJob?.cancel(); slideJob = null; slideDir = 0
+    }
+    fun startSlide(dir: Int) {
+        slideJob?.cancel()
+        slideDir = dir
+        val item = safeIndex
+        slideJob = scope.launch {
+            var acc = 0f
+            var heldMs = 0
+            val tickMs = 32L
+            while (true) {
+                delay(tickMs)
+                heldMs += tickMs.toInt()
+                val rate = if (heldMs < 550) 50f else 115f
+                acc += dir * rate * (tickMs / 1000f)
+                val step = acc.toInt()
+                if (step != 0) {
+                    acc -= step
+                    val cur = if (item == QuickItems.BRIGHT) bright else volume
+                    val nv = (cur + step).coerceIn(0, 100)
+                    if (nv != cur) slideQuick(item, nv)
+                }
+            }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { navJob?.cancel(); slideJob?.cancel() }
     }
 
     fun openLauncherSettings() {
@@ -519,7 +532,8 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
     fun activateQuick(i: Int) {
         if (quickRows.none { it.id == i }) return
         sfx.play(Slot.CONFIRM)
-        slideDir = 0
+        cancelSlide()
+        cancelNav()
         index = i
         when (i) {
             QuickItems.BRIGHT, QuickItems.VOLUME -> Unit
@@ -618,14 +632,14 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             val dir = if (right) 1 else -1
             when (ev.action) {
                 KeyEvent.ACTION_UP -> {
-                    if (slideDir == dir) slideDir = 0
+                    if (slideDir == dir) cancelSlide()
                     return@handler true
                 }
                 KeyEvent.ACTION_DOWN -> {
                     if (slideDir != dir) {
-                        slideDir = dir
                         sfx.play(Slot.MOVE)
                         nudgeQuickSlider(safeIndex, dir)
+                        startSlide(dir)
                     }
                     return@handler true
                 }
@@ -641,14 +655,15 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             return@handler true
         }
         if (ev.action == KeyEvent.ACTION_UP) {
-            if (up || down) navDir = 0
+            if (up || down) cancelNav()
             // 面板打开时按键可能已经按着（长按 BACK 呼出）：配对 DOWN 没经过面板也不能放给系统，
             // 否则 BACK 的 UP 可能触发一次多余返回；自己的按键全部吞掉。
             return@handler owned
         }
         if (ev.action != KeyEvent.ACTION_DOWN) return@handler false
         if (!owned) return@handler false
-        // 按住产生的重复 DOWN 只吞掉：长按连续滚动由上面的 navDir ticker 驱动，不依赖系统重复事件。
+        if (!up && !down) cancelNav()
+        // 按住产生的重复 DOWN 只吞掉：长按连续滚动由应用内 ticker 驱动，不依赖系统重复事件。
         if (ev.repeatCount > 0) return@handler true
         val ok = code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER ||
             code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
@@ -660,8 +675,9 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             when {
                 up || down -> {
                     sfx.play(Slot.MOVE)
-                    navDir = if (down) 1 else -1
-                    stepQuickNav(navDir)
+                    val d = if (down) 1 else -1
+                    stepQuickNav(d)
+                    startNav(d)
                 }
                 ok -> {
                     sfx.play(Slot.CONFIRM)
@@ -683,8 +699,9 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             when {
                 up || down -> {
                     sfx.play(Slot.MOVE)
-                    navDir = if (down) 1 else -1
-                    stepQuickNav(navDir)
+                    val d = if (down) 1 else -1
+                    stepQuickNav(d)
+                    startNav(d)
                 }
                 ok -> {
                     sfx.play(Slot.CONFIRM)
@@ -708,8 +725,9 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             when {
                 up || down -> {
                     sfx.play(Slot.MOVE)
-                    navDir = if (down) 1 else -1
-                    stepQuickNav(navDir)
+                    val d = if (down) 1 else -1
+                    stepQuickNav(d)
+                    startNav(d)
                 }
                 left || right -> {
                     sfx.play(Slot.MOVE)
@@ -738,8 +756,9 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
             when {
                 up || down -> {
                     sfx.play(Slot.MOVE)
-                    navDir = if (down) 1 else -1
-                    stepQuickNav(navDir)
+                    val d = if (down) 1 else -1
+                    stepQuickNav(d)
+                    startNav(d)
                 }
                 left || right -> {
                     sfx.play(Slot.MOVE)
@@ -772,14 +791,16 @@ fun GlobalQuickPanel(activity: QuickPanelActivity, openHud: Boolean = false) {
         when {
             up || down -> {
                 sfx.play(Slot.MOVE)
-                navDir = if (down) 1 else -1
-                stepQuickNav(navDir)
+                val d = if (down) 1 else -1
+                stepQuickNav(d)
+                startNav(d)
             }
             left || right -> Unit   // 亮度/音量行在上面已按「按住无级调节」处理
             ok -> activateQuick(safeIndex)
             back -> {
                 sfx.play(Slot.BACK)
-                slideDir = 0
+                cancelSlide()
+                cancelNav()
                 activity.closePanel()
             }
         }

@@ -10,6 +10,7 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import app.droidhand.launcher.data.BackShotGesture
+import app.droidhand.launcher.data.DiagLog
 import app.droidhand.launcher.data.KeyLog
 import app.droidhand.launcher.data.PadKeyCapture
 import app.droidhand.launcher.data.QuickCombo
@@ -120,6 +121,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
         instance = this
         try {
             Store.ensureInit(applicationContext)
+            DiagLog.init(applicationContext)
         } catch (_: Throwable) {
         }
         try {
@@ -205,6 +207,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
             }
         },
         onDoubleBack = { ScreenShot.capture(applicationContext, "a11y-back") },
+        onEvent = { DiagLog.write("backshot-a11y", it) },
     )
 
     private fun trackCustomCombos(event: KeyEvent) {
@@ -349,6 +352,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        DiagLog.key("a11y", event)
         // 录制自定义组合键期间：组合键 / 背键都不拦截，按键原样交回启动器录制弹层。
         if (QuickCombo.capturing) {
             m1Gesture.reset()
@@ -361,7 +365,7 @@ class ScreenshotAccessibilityService : AccessibilityService() {
         }
         // 双击 BACK 截图（先吞后补版）：启动器前台交给 MainActivity；面板/测试页/录制中不参与。
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (!Store.state.value.backShot) {
+            if (!Store.state.value.backShot || app.droidhand.launcher.data.isGamepadFaceBack(event)) {
                 backShot.reset()
                 return false
             }

@@ -34,6 +34,11 @@ import app.droidhand.launcher.data.PerfSnapshot
 import app.droidhand.launcher.data.RootEnhance
 import app.droidhand.launcher.data.SessionGuard
 import app.droidhand.launcher.data.Store
+import app.droidhand.launcher.data.effectiveDark
+import app.droidhand.launcher.ui.ThemeSpec
+import app.droidhand.launcher.ui.droidHandColors
+import androidx.compose.ui.graphics.toArgb
+import app.droidhand.launcher.ui.toThemeSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -236,7 +241,8 @@ class PerfHudService : Service() {
         // 二级页里调透明度 / 栏位 / 布局时，HUD 实时跟随（Store.state 是 StateFlow）。
         scope.launch {
             Store.state.collect { s ->
-                view?.applyTheme(s.dark, s.pureBlack, s.fontPath, s.uiScale, s.fontScale)
+                val dNow = s.effectiveDark(applicationContext)
+                view?.applyTheme(dNow, s.pureBlack && dNow, s.fontPath, s.uiScale, s.fontScale, s.perfHudFollowTheme, s.toThemeSpec())
                 view?.applySettings(s.perfHudAlpha, s.perfHudItems, s.perfHudLayout)
             }
         }
@@ -443,24 +449,58 @@ private class HudView(
     private var themeFont: String? = null
     private var uiScale: Float = 1f
     private var fontScale: Float = 1f
+    private var followTheme: Boolean = false
+    private var bgR = 12
+    private var bgG = 14
+    private var bgB = 18
 
     /**
      * HUD 是常驻悬浮层，固定用深色高对比玻璃胶囊（0.7.0 观感）：不随浅色主题变白，
      * 否则在浅色页面/亮画面上字发灰、不直观。字体跟随用户自定义字体，整体等比跟随界面/字体缩放。
      */
-    fun applyTheme(dark: Boolean, pureBlack: Boolean, fontPath: String?, ui: Float = 1f, fs: Float = 1f) {
+    fun applyTheme(
+        dark: Boolean, pureBlack: Boolean, fontPath: String?, ui: Float = 1f, fs: Float = 1f,
+        followTheme: Boolean = false, spec: ThemeSpec? = null,
+    ) {
         val uiNow = ui.coerceIn(0.5f, 2f)
         val fsNow = fs.coerceIn(0.5f, 2f)
-        if (themeReady && themeFont == fontPath && uiScale == uiNow && fontScale == fsNow) return
+        if (themeReady && themeFont == fontPath && uiScale == uiNow && fontScale == fsNow && this.followTheme == followTheme && (!followTheme || true)) {
+            // 颜色仍可能随主题色变化：继续更新颜色后返回缩放重排
+            applyFollowColors(dark, pureBlack, followTheme, spec)
+            invalidate()
+            return
+        }
         themeReady = true
         themeFont = fontPath
         uiScale = uiNow
         fontScale = fsNow
+        this.followTheme = followTheme
         applyScale(computeFitScale() * uiScale * fontScale)
         labelPaint.typeface = loadDroidHandTypeface(context, fontPath, bold = false)
         valuePaint.typeface = loadDroidHandTypeface(context, fontPath, bold = true)
+        applyFollowColors(dark, pureBlack, followTheme, spec)
         applyBgColor()
         invalidate()
+    }
+
+    private fun applyFollowColors(dark: Boolean, pureBlack: Boolean, follow: Boolean, spec: ThemeSpec?) {
+        if (!follow) {
+            labelPaint.color = Color.argb(235, 196, 202, 210)
+            valuePaint.color = Color.argb(255, 242, 244, 247)
+            borderPaint.color = Color.argb(36, 255, 255, 255)
+            sepPaint.color = Color.argb(40, 255, 255, 255)
+            rowLinePaint.color = Color.argb(24, 255, 255, 255)
+            bgR = 12; bgG = 14; bgB = 18
+        } else {
+            val dh = droidHandColors(dark, pureBlack, spec)
+            labelPaint.color = dh.sub.toArgb()
+            valuePaint.color = dh.text.toArgb()
+            borderPaint.color = dh.divider.toArgb()
+            sepPaint.color = dh.divider.toArgb()
+            rowLinePaint.color = dh.divider.toArgb()
+            bgR = (dh.surface.red * 255).toInt(); bgG = (dh.surface.green * 255).toInt(); bgB = (dh.surface.blue * 255).toInt()
+        }
+        applyBgColor()
     }
     private val bgRect = RectF()
     private val borderRect = RectF()
@@ -532,7 +572,8 @@ private class HudView(
 
     init {
         val s = Store.state.value
-        applyTheme(s.dark, s.pureBlack, s.fontPath, s.uiScale, s.fontScale)
+        val dNow = s.effectiveDark(context)
+        applyTheme(dNow, s.pureBlack && dNow, s.fontPath, s.uiScale, s.fontScale, s.perfHudFollowTheme, s.toThemeSpec())
     }
 
     fun attachWindow(w: WindowManager, p: WindowManager.LayoutParams) {
@@ -577,7 +618,7 @@ private class HudView(
     }
 
     private fun applyBgColor() {
-        bgPaint.color = Color.argb(Math.round(alphaPct * 255f / 100f), 12, 14, 18)
+        bgPaint.color = Color.argb(Math.round(alphaPct * 255f / 100f), bgR, bgG, bgB)
     }
 
     fun update(s: PerfSnapshot) {

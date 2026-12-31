@@ -24,6 +24,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,15 +65,33 @@ internal fun ShopScreen(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onScroll: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val c = LocalDroidHand.current
     val all = catalog?.items.orEmpty()
     val installedCount = all.count { GameShop.isInstalled(it, games) }
     val shown = shopVisible(catalog, games, filter)
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = initialScrollOffset.coerceAtLeast(0),
+    )
+    LaunchedEffect(gridState) {
+        androidx.compose.runtime.snapshotFlow {
+            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        }.collect { (i, o) -> onScroll(i, o) }
+    }
+    var skipRestoreScroll by remember {
+        androidx.compose.runtime.mutableStateOf(initialScrollIndex > 0 || initialScrollOffset > 0)
+    }
 
     LaunchedEffect(filter, selected, shown.size) {
         if (shown.isNotEmpty()) {
+            if (skipRestoreScroll) {
+                skipRestoreScroll = false
+                return@LaunchedEffect
+            }
             gridState.scrollToItem((selected.coerceIn(0, shown.lastIndex) / SHOP_COLS) * SHOP_COLS)
         }
     }

@@ -106,6 +106,9 @@ fun MoonlightHostsScreen(
     onSelectHost: (Int) -> Unit,
     onAction: (String) -> Unit,
     onBack: () -> Unit,
+    initialScrollIndex: Int = 0,
+    initialScrollOffset: Int = 0,
+    onScroll: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val c = LocalDroidHand.current
     val angle = sweepAngle()
@@ -137,14 +140,29 @@ fun MoonlightHostsScreen(
             delay(500)
         }
     }
-    val hostListState = rememberLazyListState()
+    val hostListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = initialScrollOffset.coerceAtLeast(0),
+    )
+    LaunchedEffect(hostListState) {
+        androidx.compose.runtime.snapshotFlow {
+            hostListState.firstVisibleItemIndex to hostListState.firstVisibleItemScrollOffset
+        }.collect { (i, o) -> onScroll(i, o) }
+    }
+    var skipRestoreScroll by remember {
+        mutableStateOf(initialScrollIndex > 0 || initialScrollOffset > 0)
+    }
     LaunchedEffect(selectedHost, hosts.size) {
         if (hosts.isNotEmpty()) {
-            hostListState.animateScrollToItem(selectedHost.coerceIn(0, hosts.lastIndex))
+            if (skipRestoreScroll) {
+                skipRestoreScroll = false
+            } else {
+                hostListState.animateScrollToItem(selectedHost.coerceIn(0, hosts.lastIndex))
+            }
         }
     }
 
-    Column(Modifier.fillMaxSize().background(c.bg)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("Moonlight 主机", "已配对主机、在线状态与串流入口", onBack)
         Spacer(Modifier.height(14.dp))
         Row(
@@ -511,6 +529,8 @@ fun HostsHubScreen(
     onOpenMoonlight: () -> Unit,
     onOpenLocal: (LocalHost) -> Unit,
     onBack: () -> Unit,
+    initialScroll: Int = 0,
+    onScroll: (Int) -> Unit = {},
 ) {
     val c = LocalDroidHand.current
     val angle = sweepAngle()
@@ -520,9 +540,12 @@ fun HostsHubScreen(
     val onlineCount = moonHosts.count { !it.waking && it.online }
     val offlineCount = moonHosts.count { !it.waking && !it.online }
     val desktopCount = moonHosts.count { it.desktopAppId != null }
-    val scroll = rememberScrollState()
+    val scroll = rememberScrollState(initialScroll.coerceAtLeast(0))
+    LaunchedEffect(scroll) {
+        androidx.compose.runtime.snapshotFlow { scroll.value }.collect { onScroll(it) }
+    }
 
-    Column(Modifier.fillMaxSize().background(c.bg)) {
+    Column(Modifier.fillMaxSize()) {
         BackHeader("宿主", "管理串流主机与本地游戏宿主", onBack)
         Spacer(Modifier.height(14.dp))
         Column(

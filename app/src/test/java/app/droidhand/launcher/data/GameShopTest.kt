@@ -39,7 +39,7 @@ class GameShopTest {
 
     @Test
     fun urlAllowedAcceptsHttpsAndPrivateLanHttpOnly() {
-        assertTrue(GameShop.urlAllowed("https://droidhand.lifang.asia/store/store.json"))
+        assertTrue(GameShop.urlAllowed("https://droidhand.lifang.bond/store/store.json"))
         assertTrue(GameShop.urlAllowed("http://192.168.31.15:5012/store.json"))
         assertTrue(GameShop.urlAllowed("http://10.0.0.5:5012/store.json"))
         assertTrue(GameShop.urlAllowed("http://172.16.1.2:5012/store.json"))
@@ -47,7 +47,7 @@ class GameShopTest {
         assertTrue(GameShop.urlAllowed("http://127.0.0.1:5012/store.json"))
         assertTrue(GameShop.urlAllowed("http://nas.local:5012/store.json"))
 
-        assertFalse(GameShop.urlAllowed("http://droidhand.lifang.asia/store.json"))
+        assertFalse(GameShop.urlAllowed("http://droidhand.lifang.bond/store.json"))
         assertFalse(GameShop.urlAllowed("http://172.32.0.1/store.json"))
         assertFalse(GameShop.urlAllowed("http://8.8.8.8/store.json"))
         assertFalse(GameShop.urlAllowed("ftp://192.168.31.15/store.json"))
